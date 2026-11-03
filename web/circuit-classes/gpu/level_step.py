@@ -44,8 +44,8 @@ class State:
         self.pre[:, 1:] = np.cumsum(self.per_edge, axis=1)
         self.type_base = np.zeros(len(per_edge) + 1, dtype=np.int64)
         self.type_base[1:] = np.cumsum(self.pre[:, 6])
-        self.mate = np.concatenate(mates).astype(np.int32)
-        self.chords = np.concatenate(chords).astype(np.int64)
+        self.mate = mates if isinstance(mates, np.ndarray) else np.concatenate(mates).astype(np.int32)
+        self.chords = chords if isinstance(chords, np.ndarray) else np.concatenate(chords).astype(np.int64)
 
     def border(self, t: int) -> tuple[np.ndarray, np.ndarray]:
         a, b = self.type_base[t], self.type_base[t + 1]
@@ -95,7 +95,7 @@ class Parent:
 # --------------------------------------------------------------------------- walks
 # Plain Python bodies, compiled twice: by numba for the CPU and by numba.cuda as device functions.
 
-def _route(p, kid, base, kind, at, part_s, part_e, parts, pre, type_base, mate, chords, seen, new_mate, new_chords):
+def _route(p, store, kid, base, kind, at, part_s, part_e, parts, pre, type_base, mate, chords, seen, new_mate, new_chords):
     k = 0
     while parts[k, 2] + parts[k, 3] <= p:
         k += 1
@@ -107,15 +107,17 @@ def _route(p, kid, base, kind, at, part_s, part_e, parts, pre, type_base, mate, 
         kt = kid[s]
         seen[base[s] + pos] = 1
         out = mate[type_base[kt] + pos]
-        n += chords[type_base[kt] + pos]
+        if store:
+            n += chords[type_base[kt] + pos]
         seen[base[s] + out] = 1
         e = 0
         while pre[kt, e + 1] <= out:
             e += 1
         back = pre[kt, e + 1] - 1 - out                               # from the far end of the edge
         if kind[s, e] == 0:
-            new_mate[p] = at[s, e] + back
-            new_chords[p] = n
+            if store:
+                new_mate[p] = at[s, e] + back
+                new_chords[p] = n
             return
         s2 = part_s[s, e]
         pos = pre[kid[s2], part_e[s, e]] + back                       # glued edges meet in reverse order
@@ -185,9 +187,9 @@ class CPU:
         route, lead, circuit = (numba.njit(f) for f in (_route, _lead, _circuit))
 
         @numba.njit(parallel=True)
-        def routes(size, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc):
+        def routes(size, store, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc):
             for p in numba.prange(size):
-                route(p, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc)
+                route(p, store, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc)
 
         @numba.njit(parallel=True)
         def leads(n, kid, base, kind, ps, pe, pre, tb, mate, seen, flag):
@@ -201,12 +203,13 @@ class CPU:
 
         self.routes, self.leads, self.circuits = routes, leads, circuits
 
-    def step(self, prev: State, P: Parent, keep: bool = True):
+    def step(self, prev: State, P: Parent, out=None):
+        """Births of P's type; with `out` = (mate, chords) slices, its new border is written there too."""
         seen = np.zeros(P.base[8], dtype=np.uint8)
-        nm = np.zeros(P.size, dtype=np.int32)
-        nc = np.zeros(P.size, dtype=np.int64)
+        store = out is not None
+        nm, nc = out if store else (np.zeros(1, dtype=np.int32), np.zeros(1, dtype=np.int64))
         args = (P.kid, P.base, P.kind)
-        self.routes(P.size, *args, P.at, P.part_s, P.part_e, P.parts, prev.pre, prev.type_base,
+        self.routes(P.size, store, *args, P.at, P.part_s, P.part_e, P.parts, prev.pre, prev.type_base,
                     prev.mate, prev.chords, seen, nm, nc)
         flag = np.zeros(P.base[8], dtype=np.uint8)
         self.leads(P.base[8], *args, P.part_s, P.part_e, prev.pre, prev.type_base, prev.mate, seen, flag)
@@ -214,7 +217,7 @@ class CPU:
         tiles, slots, length = (np.zeros(starts.size, dtype=np.int64) for _ in range(3))
         self.circuits(starts, P.kid, P.base, P.part_s, P.part_e, prev.pre, prev.type_base,
                       prev.mate, prev.chords, tiles, slots, length)
-        return (nm, nc) if keep else (None, None), np.stack([tiles, slots, length, starts], axis=1)
+        return np.stack([tiles, slots, length, starts], axis=1)
 
 
 class GPU:
@@ -227,9 +230,9 @@ class GPU:
         route, lead, circuit = (cuda.jit(device=True)(f) for f in (_route, _lead, _circuit))
 
         @cuda.jit
-        def routes(size, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc):
+        def routes(size, store, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc):
             for p in range(cuda.grid(1), size, cuda.gridsize(1)):
-                route(p, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc)
+                route(p, store, kid, base, kind, at, ps, pe, parts, pre, tb, mate, chords, seen, nm, nc)
 
         @cuda.jit
         def leads(n, kid, base, kind, ps, pe, pre, tb, mate, seen, flag):
@@ -242,12 +245,15 @@ class GPU:
                 circuit(i, starts, kid, base, ps, pe, pre, tb, mate, chords, tiles, slots, length)
 
         self.routes, self.leads, self.circuits = routes, leads, circuits
-        self.on = None   # (State, device mate, device chords): the previous level, uploaded once
+        self.on = None   # (State, device mate, device chords or None): the previous level, uploaded once
 
-    def step(self, prev: State, P: Parent, keep: bool = True):
+    def step(self, prev: State, P: Parent, out=None):
         cuda = self.cuda
+        store = out is not None
         if self.on is None or self.on[0] is not prev:
-            self.on = (prev, cuda.to_device(prev.mate), cuda.to_device(prev.chords))
+            self.on = None
+            # A run's top level reads chords only for the circuits, so they stay on the host until then.
+            self.on = (prev, cuda.to_device(prev.mate), cuda.to_device(prev.chords) if store else None)
         _, mate, chords = self.on
         grid, block = 1024, 256
         if os.environ.get("NUMBA_ENABLE_CUDASIM") == "1":
@@ -255,23 +261,31 @@ class GPU:
         d = {k: cuda.to_device(v) for k, v in dict(kid=P.kid, base=P.base, kind=P.kind, at=P.at, ps=P.part_s,
                                                   pe=P.part_e, parts=P.parts, pre=prev.pre, tb=prev.type_base).items()}
         seen = cuda.to_device(np.zeros(P.base[8], dtype=np.uint8))
-        nm = cuda.device_array(P.size, dtype=np.int32)
-        nc = cuda.device_array(P.size, dtype=np.int64)
-        self.routes[grid, block](P.size, d["kid"], d["base"], d["kind"], d["at"], d["ps"], d["pe"], d["parts"],
-                                 d["pre"], d["tb"], mate, chords, seen, nm, nc)
+        if store:
+            nm = cuda.device_array(P.size, dtype=np.int32)
+            nc = cuda.device_array(P.size, dtype=np.int64)
+        else:
+            nm, nc = cuda.device_array(1, dtype=np.int32), cuda.device_array(1, dtype=np.int64)
+        self.routes[grid, block](P.size, store, d["kid"], d["base"], d["kind"], d["at"], d["ps"], d["pe"],
+                                 d["parts"], d["pre"], d["tb"], mate, chords if store else nc, seen, nm, nc)
+        if store:
+            nm.copy_to_host(out[0])
+            nc.copy_to_host(out[1])
+        del nm, nc
         flag = cuda.to_device(np.zeros(P.base[8], dtype=np.uint8))
         self.leads[grid, block](P.base[8], d["kid"], d["base"], d["kind"], d["ps"], d["pe"], d["pre"], d["tb"],
                                 mate, seen, flag)
         del seen
         starts = np.flatnonzero(flag.copy_to_host()).astype(np.int64)
         del flag
-        out = [cuda.device_array(max(1, starts.size), dtype=np.int64) for _ in range(3)]
+        res = [cuda.device_array(max(1, starts.size), dtype=np.int64) for _ in range(3)]
         if starts.size:
+            ch = chords if store else cuda.to_device(prev.chords)
             self.circuits[grid, block](cuda.to_device(starts), d["kid"], d["base"], d["ps"], d["pe"], d["pre"],
-                                       d["tb"], mate, chords, *out)
-        tiles, slots, length = (o.copy_to_host()[:starts.size] for o in out)
-        border = (nm.copy_to_host(), nc.copy_to_host()) if keep else (None, None)
-        return border, np.stack([tiles, slots, length, starts], axis=1)
+                                       d["tb"], mate, ch, *res)
+            del ch
+        tiles, slots, length = (o.copy_to_host()[:starts.size] for o in res)
+        return np.stack([tiles, slots, length, starts], axis=1)
 
 
 # --------------------------------------------------------------------------- driver
@@ -286,17 +300,27 @@ def state_of(sub: dict, border: dict) -> State:
                  [np.array(border[t]["chords"]) for t in ts])
 
 
-def step(prev: State, sub: dict, backend, keep: bool = True) -> tuple[State | None, list[np.ndarray]]:
-    """The next level's borders (None when not kept: the top level of a run) and each type's births."""
-    per_edge, mates, chords, births = [], [], [], []
-    for t in range(len(sub["types"])):
-        P = Parent(t, sub, prev)
-        (nm, nc), born = backend.step(prev, P, keep)
-        per_edge.append(P.per_edge)
-        mates.append(nm)
-        chords.append(nc)
-        births.append(born)
-    return (State(per_edge, mates, chords) if keep else None), births
+def step(prev: State, sub: dict, backend, keep: bool = True, spill: Path | None = None):
+    """The next level's borders (None when not kept: the top level of a run) and each type's births.
+
+    Kept borders go straight into one array per field; with `spill`, those are files there
+    (np.memmap), so a level larger than host memory can be kept."""
+    parents = [Parent(t, sub, prev) for t in range(len(sub["types"]))]
+    total = sum(P.size for P in parents)
+    mate = chords = None
+    if keep:
+        if spill:
+            spill.mkdir(parents=True, exist_ok=True)
+            mate = np.lib.format.open_memmap(spill / "mate.npy", mode="w+", dtype=np.int32, shape=(total,))
+            chords = np.lib.format.open_memmap(spill / "chords.npy", mode="w+", dtype=np.int64, shape=(total,))
+        else:
+            mate, chords = np.empty(total, dtype=np.int32), np.empty(total, dtype=np.int64)
+    births, at = [], 0
+    for P in parents:
+        out = (mate[at:at + P.size], chords[at:at + P.size]) if keep else None
+        births.append(backend.step(prev, P, out))
+        at += P.size
+    return (State([P.per_edge for P in parents], mate, chords) if keep else None), births
 
 
 def family(mask: int) -> str:
@@ -342,7 +366,8 @@ def cmd_run(a) -> int:
     for n in range(start + 1, a.to + 1):
         t0 = time.time()
         crossings = s.crossings
-        s, births = step(s, sub, backend, keep=n < a.to)
+        spill = a.spill / f"level{n}" if a.spill and crossings * 4.3 > 1e9 else None
+        s, births = step(s, sub, backend, keep=n < a.to, spill=spill)
         rows = [[sub["types"][t], int(tl), family(int(m)), int(L)] for t, b in enumerate(births) for tl, m, L, _ in b]
         new = {}
         for typ, tl, f, L in rows:
@@ -372,7 +397,7 @@ def main(argv=None) -> int:
     p.add_argument("--backend", choices=["cpu", "sim", "gpu"], default="gpu")
     p.add_argument("--from-level", type=int, help="start from this level of the export (default: its last)")
     p.add_argument("--out", type=Path)
-    p.add_argument("--resume", action="store_true", help="keep levels already in the births file")
+    p.add_argument("--spill", type=Path, help="keep levels above 1e9 crossings in memory-mapped files here")
     a = ap.parse_args(argv)
     return cmd_check(a) if a.cmd == "check" else cmd_run(a)
 
