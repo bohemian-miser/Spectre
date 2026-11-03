@@ -74,6 +74,32 @@ export function explorerCircuitHref(base: string, link: CircuitLink): string {
   return `${base.endsWith('/') ? base : `${base}/`}#/explorer?${q.toString()}`;
 }
 
+/** A circuit's first tile as the Harmonics job sends it: the slot path (top first) and the chord as four numbers. */
+export interface FirstTile {
+  readonly path: readonly (readonly [string, number])[];
+  readonly chord: readonly number[];
+}
+
+/** The Explorer's hash route for a hex circuit known by its first tile (`CircuitShapes.firstTile`, `firstTileOf`). */
+export function explorerFirstTileHref(
+  base: string,
+  rule: { subset: readonly number[]; combo: string },
+  c: { type: string; level: number; first: FirstTile },
+): string {
+  return explorerCircuitHref(base, {
+    family: 'hex',
+    subset: rule.subset,
+    combo: rule.combo,
+    type: c.type as TileTypeId,
+    level: c.level,
+    path: c.first.path.map(([type, pos]) => ({ type: type as TileTypeId, pos })),
+    chord: [
+      { x: c.first.chord[0], y: c.first.chord[1] },
+      { x: c.first.chord[2], y: c.first.chord[3] },
+    ],
+  });
+}
+
 /** The Explorer's hash route for a combination: the rooted patch of a supertile of `root` at `level`, under its rule and combination. */
 export function explorerComboHref(base: string, link: { family: TileFamilyId; subset: readonly number[]; combo: string; root: TileTypeId; level: number }): string {
   const q = encodeExplorerState({

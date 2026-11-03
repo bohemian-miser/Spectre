@@ -37,25 +37,16 @@ import level_step as LS  # noqa: E402
 MAX_DEPTH = 16
 
 
-class Counts:
-    """Crossings per edge of every type at one level: all a virtual level needs."""
-
-    def __init__(self, per_edge):
-        self.per_edge = np.array(per_edge, dtype=np.int64)
-        self.pre = np.zeros((len(per_edge), 7), dtype=np.int64)
-        self.pre[:, 1:] = np.cumsum(self.per_edge, axis=1)
-
-
 class Tables:
     """Per level L above the stored level K and per type: how it is made of its children at L - 1."""
 
     def __init__(self, sub: dict, stored: LS.State, K: int, top: int):
         nt = len(sub["types"])
-        counts = {K: Counts(stored.per_edge)}
+        counts = {K: LS.Counts(stored.per_edge)}
         parents = {}
         for L in range(K + 1, top + 1):
             parents[L] = [LS.Parent(t, sub, counts[L - 1]) for t in range(nt)]
-            counts[L] = Counts([P.per_edge for P in parents[L]])
+            counts[L] = LS.Counts([P.per_edge for P in parents[L]])
         mp = max(len(P.parts) for ps in parents.values() for P in ps) if parents else 1
         self.K, self.top = K, top
         self.kid = np.full((top + 1, nt, 8), -1, dtype=np.int64)
@@ -333,14 +324,7 @@ def cmd_run(a) -> int:
     known = {lv["level"]: lv for lv in sub["levels"]}
     start = max(k for k in known if k <= a.stored)
     if a.stored_dir:
-        # mate.npy and chords.npy as level_step.py --spill writes them; crossings per edge by the substitution
-        counts = Counts([known[start]["border"][t]["perEdge"] for t in sub["types"]])
-        for _ in range(start, a.stored):
-            counts = Counts([LS.Parent(t, sub, counts).per_edge for t in range(len(sub["types"]))])
-        stored = LS.State(counts.per_edge.tolist(), np.load(a.stored_dir / "mate.npy", mmap_mode="r"),
-                          np.load(a.stored_dir / "chords.npy", mmap_mode="r"))
-        if stored.crossings != stored.mate.size:
-            raise SystemExit(f"{a.stored_dir} holds {stored.mate.size:,} crossings, level {a.stored} has {stored.crossings:,}")
+        stored = LS.spilled(sub, a.stored, a.stored_dir)
     else:
         stored = LS.state_of(sub, known[start]["border"])
         step = LS.make_backend(a.backend)

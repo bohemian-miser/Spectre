@@ -56,6 +56,32 @@ class State:
         return int(self.type_base[-1])
 
 
+class Counts:
+    """Crossings per edge of every type at one level, without the borders."""
+
+    def __init__(self, per_edge):
+        self.per_edge = np.array(per_edge, dtype=np.int64)
+        self.pre = np.zeros((len(per_edge), 7), dtype=np.int64)
+        self.pre[:, 1:] = np.cumsum(self.per_edge, axis=1)
+
+
+def counts_at(sub: dict, level: int, start: int = 0, per_edge=None) -> Counts:
+    """Crossings per edge at `level`, by the substitution from `start` (level 0 or a known level's)."""
+    c = Counts(per_edge if per_edge is not None else [sub["base"][t]["perEdge"] for t in sub["types"]])
+    for _ in range(start, level):
+        c = Counts([Parent(t, sub, c).per_edge for t in range(len(sub["types"]))])
+    return c
+
+
+def spilled(sub: dict, level: int, folder: Path) -> "State":
+    """A level kept with --spill: mate.npy and chords.npy in `folder`, memory-mapped."""
+    s = State(counts_at(sub, level).per_edge.tolist(), np.load(folder / "mate.npy", mmap_mode="r"),
+              np.load(folder / "chords.npy", mmap_mode="r"))
+    if s.crossings != s.mate.size:
+        raise SystemExit(f"{folder} holds {s.mate.size:,} crossings; level {level} has {s.crossings:,}")
+    return s
+
+
 class Parent:
     """How a parent type is made of its children at any level, given the children's crossings per edge."""
 
@@ -359,27 +385,36 @@ def cmd_run(a) -> int:
     backend = make_backend(a.backend)
     known = {lv["level"]: lv for lv in sub["levels"]}
     start = a.from_level if a.from_level is not None else max(known, default=0)
+    if a.from_dir:
+        s = spilled(sub, start, a.from_dir)
+    else:
+        s = state_of(sub, known[start]["border"] if start else sub["base"])
     seen = {c[0] for lv in sub["levels"] if lv["level"] <= start for cs in lv["circuits"].values() for c in cs}
-    s = state_of(sub, known[start]["border"] if start else sub["base"])
     out_path = a.out or a.export.with_name(a.export.stem + "-births.json")
-    found = {}
+    found = json.loads(out_path.read_text()) if out_path.exists() else {}
+    seen |= {x for k, v in found.items() if int(k) <= start for x in v.get("tiles", [])}
     for n in range(start + 1, a.to + 1):
         t0 = time.time()
         crossings = s.crossings
         spill = a.spill / f"level{n}" if a.spill and crossings * 4.3 > 1e9 else None
         s, births = step(s, sub, backend, keep=n < a.to, spill=spill)
-        rows = [[sub["types"][t], int(tl), family(int(m)), int(L)] for t, b in enumerate(births) for tl, m, L, _ in b]
+        tiles = np.unique(np.concatenate([b[:, 0] for b in births]))
+        fresh = [int(x) for x in tiles if int(x) not in seen]
         new = {}
-        for typ, tl, f, L in rows:
-            if tl not in seen:
-                new.setdefault(tl, set()).add((typ, f, L))
-        seen |= {r[1] for r in rows}
-        found[str(n)] = {"births": len(rows), "tiles": sorted({r[1] for r in rows}),
-                         "new": {str(tl): sorted(map(list, v)) for tl, v in sorted(new.items())}}
+        for t, b in enumerate(births):
+            for x in fresh:
+                for m, L in {(int(m), int(L)) for m, L in b[b[:, 0] == x][:, 1:3]}:
+                    new.setdefault(x, set()).add((sub["types"][t], family(m), L))
+        seen |= {int(x) for x in tiles}
+        total = sum(len(b) for b in births)
+        found[str(n)] = {"births": total, "tiles": [int(x) for x in tiles],
+                         "new": {str(x): sorted(map(list, v)) for x, v in sorted(new.items())}}
         out_path.write_text(json.dumps(found, indent=1))
-        print(f"level {n}: from {crossings:,} crossings, {len(rows):,} born in {time.time() - t0:.0f} s; new: "
-              + ("; ".join(f"{tl:,} ({', '.join(sorted({f'{typ} slots {f} length {L:,}' for typ, f, L in v}))})"
-                           for tl, v in sorted(new.items())) or "none"), flush=True)
+        print(f"level {n}: from {crossings:,} crossings, {total:,} born in {time.time() - t0:.0f} s, "
+              f"{len(tiles)} tile counts; new: "
+              + ("; ".join(f"{x:,} (length {', '.join(sorted({f'{L:,}' for _, _, L in v}))};"
+                           f" slots {' '.join(sorted({f for _, f, _ in v}))})" for x, v in sorted(new.items())) or "none"),
+              flush=True)
     print(f"wrote {out_path}")
     return 0
 
@@ -398,6 +433,7 @@ def main(argv=None) -> int:
     p.add_argument("--from-level", type=int, help="start from this level of the export (default: its last)")
     p.add_argument("--out", type=Path)
     p.add_argument("--spill", type=Path, help="keep levels above 1e9 crossings in memory-mapped files here")
+    p.add_argument("--from-dir", type=Path, help="start from --from-level's borders kept with --spill in this folder")
     a = ap.parse_args(argv)
     return cmd_check(a) if a.cmd == "check" else cmd_run(a)
 

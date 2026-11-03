@@ -4,6 +4,11 @@
  * that the pyramid's windows are the full rasterization's, pixel for pixel.
  *
  *   node --max-old-space-size=12000 node_modules/.bin/vite-node trail-scale/biggie.ts -- <points each way> [outDir] [--levels]
+ *     [--spec <file>#<n>] [--no-check]
+ *
+ * --spec walks circuit n of a `circuit-classes/circuit-links.ts` file (its `spec`) instead of the
+ * seam strand; a strand that closes going back is not walked forward again. --no-check skips the
+ * reference rasterizations and writes the zooms from the pyramid alone (zoom-<s>.png).
  *
  * Writes, into outDir:
  *   whole.png            the whole strand from the pyramid, the rainbow along it
@@ -15,7 +20,7 @@
  * The strand's float trail is never held: the walk is trimmed as it goes and
  * every point goes into the store as it is passed.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { comboToMatchingIndices, unrootedEngineFor } from '../src/core';
 import { buildLeafChordTable } from '../src/pages/map/chords';
@@ -27,7 +32,14 @@ import { CHUNK, latticeOf, SQRT3, TrailStore } from '../src/pages/map/trail/stor
 import { SEAM_STRAND, type WalkSpec } from '../src/pages/map/trail/__tests__/walkFixture';
 
 const LEVELS = process.argv.includes('--levels');
-const args = process.argv.slice(2).filter((a) => a !== '--' && a !== '--levels');
+const CHECK = !process.argv.includes('--no-check');
+const specAt = process.argv.indexOf('--spec');
+const SPEC: WalkSpec = specAt < 0 ? SEAM_STRAND : (() => {
+  const [file, n = '0'] = process.argv[specAt + 1].split('#');
+  const list = JSON.parse(readFileSync(file, 'utf8'));
+  return (Array.isArray(list) ? list[Number(n)] : list).spec ?? list;
+})();
+const args = process.argv.slice(2).filter((a, i, all) => a !== '--' && a !== '--levels' && a !== '--no-check' && a !== '--spec' && all[i - 1] !== '--spec');
 const EACH = Number(args[0] ?? 2e7);
 const OUT = args[1] ?? 'trail-scale/out/biggie';
 mkdirSync(OUT, { recursive: true });
@@ -89,7 +101,7 @@ let backStore: TrailStore | null = null;
 const backLevels = LEVELS ? new Int8Array(EACH) : null;
 const fwdLevels = LEVELS ? new Int8Array(EACH) : null;
 let nb = 0;
-const backStatus = walk(SEAM_STRAND, true, EACH, (i, j) => {
+const backStatus = walk(SPEC, true, EACH, (i, j) => {
   if (!backStore) backStore = new TrailStore(i, j);
   else backStore.append(i, j);
 }, backLevels ? (l) => { backLevels[nb++] = l; } : undefined);
@@ -114,7 +126,8 @@ const S = store!;
 // both already in the store.
 let skip = 2;
 let nf = 0;
-const fwdStatus = walk(SEAM_STRAND, false, EACH, (i, j) => {
+// A circuit closed going back is already whole.
+const fwdStatus = backStatus === 'closed' ? 'closed' : walk(SPEC, false, EACH, (i, j) => {
   if (skip > 0) skip--;
   else S.append(i, j);
 }, fwdLevels ? (l) => { fwdLevels[nf++] = l; } : undefined);
@@ -305,9 +318,18 @@ for (let s = sWhole; s >= -2; s--) {
   const g = s === sWhole
     ? pixelGrid(s, Math.floor(minX / 2 ** s) - 8, Math.floor(minY / 2 ** s) - 8, Math.ceil((maxX - minX) / 2 ** s) + 16, Math.ceil((maxY - minY) / 2 ** s) + 16, ruleAt(s))
     : centred(x, y, s, 640, 420);
+  if (!CHECK) {
+    const t = performance.now();
+    const pic = pyr.draw(g).picture.idx;
+    const rgb = new Uint8Array(3 * g.w * g.h);
+    paint(rgb, g.w, 0, g, pic);
+    png(`${OUT}/zoom-${s}.png`, g.w, g.h, rgb);
+    log(`zoom-${s}.png: ${s === sWhole ? 'whole' : name}, ${2 ** s} tile edges a pixel, ${g.w} by ${g.h}, ${sec(t)} s`);
+    continue;
+  }
   const r = comparison(`${OUT}/level-${s}.png`, g);
   wrongAll += r.wrong;
   log(`${String(s).padStart(5)}  ${String(2 ** s).padStart(13)}  ${(s === sWhole ? 'whole' : name).padEnd(12)}  ${String(r.wrong).padStart(8)}  ${r.refSec.padStart(11)}  ${r.pyrSec.padStart(9)}`);
 }
-log(`\nmismatched pixels, all comparisons: ${wrongAll}`);
+if (CHECK) log(`\nmismatched pixels, all comparisons: ${wrongAll}`);
 writeFileSync(`${OUT}/summary.txt`, lines.join('\n') + '\n');

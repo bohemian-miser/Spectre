@@ -23,9 +23,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TileTypeId } from '../core';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
-import { explorerCircuitHref } from './shapes/explorerLink';
+import { explorerFirstTileHref } from './shapes/explorerLink';
 import { describeCircuit } from './compare/CompareView';
 import { ReadingsTable } from './compare/ReadingsTable';
 import { compareHref } from './compare/refs';
@@ -56,20 +55,6 @@ function fromAddress(): ComboChoice {
 const circuitKey = levelKey;
 const findKey = (r: HarmonicsResult, key: string | null) => (key ? r.circuits.findIndex((c) => circuitKey(c) === key) : -1);
 
-function explorerHref(base: string, choice: ComboChoice, c: CircuitInfo): string {
-  return explorerCircuitHref(base, {
-    family: 'hex',
-    subset: choice.subset,
-    combo: choice.combo,
-    type: c.type as TileTypeId,
-    level: c.level,
-    path: c.first.path.map(([type, pos]) => ({ type: type as TileTypeId, pos })),
-    chord: [
-      { x: c.first.chord[0], y: c.first.chord[1] },
-      { x: c.first.chord[2], y: c.first.chord[3] },
-    ],
-  });
-}
 
 const describe = describeCircuit;
 
@@ -399,7 +384,7 @@ export default function HarmonicsPage(props: { forceSync?: boolean }): JSX.Eleme
                         <Thumb pts={isFound(m) ? read?.thumbs[m - n] : thumbs.get(m)} size={120} label={describe(c)} />
                       </button>
                       <figcaption>
-                        {describe(c)}. {isFound(m) ? 'Brute-forced. ' : ''}<a href={explorerHref(base, choice, c)}>Explorer</a>
+                        {describe(c)}. {isFound(m) ? 'Brute-forced. ' : ''}<a href={explorerFirstTileHref(base, choice, c)}>Explorer</a>
                       </figcaption>
                     </figure>
                   );
