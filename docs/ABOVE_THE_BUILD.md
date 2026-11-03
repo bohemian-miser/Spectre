@@ -44,6 +44,29 @@ its agreement in its level-13 placement is not yet checked.
 **Open question.** A circuit that looks like the 87, the 126 or the 180
 grown has been seen in this combination. It is neither of the two above.
 
+## Every circuit born to level 13
+
+`circuit-classes/gpu/level_step.py` (below, "A level step for a GPU") lists
+every circuit closing in every type at each level, not a sample. Run from
+level 8 to 13 on an RTX 3090 in under five minutes (level 13: 222 s), it
+finds these tile counts closing for the first time:
+
+| level | circuits closing | new | length in child crossings |
+|---|---|---|---|
+| 9 | 225,314 | 101,271, 130,434 | 138, 414 |
+| 10 | 955,422 | none | |
+| 11 | 4,048,530 | 5,592,396, 7,261,917 | 1,806, 5,358 |
+| 12 | 17,151,142 | none | |
+| 13 | 72,655,018 | 310,031,859, 402,626,814 | 23,646, 69,390 |
+
+At level 13 only the two the tails found are new: no other circuit closes
+there, so the one like the 87, the 126 or the 180 grown is born above 13 if
+at all. Each new circuit closes in all nine types, so the slots it enters
+when it closes (07, 12, 13, 14, 17, 45, 46, 47) say where the seams fall,
+not its family. The lengths grow by 13.1 and 12.9 every two levels; if
+that holds, level 15 adds two more, near 310,000 and 900,000 crossings
+long, and level 14 none.
+
 ## The searches from the 87, the 126 and the 180
 
 `gap-search.ts` with the build to level 9 known by its words:
@@ -134,6 +157,16 @@ Checks for the port: its borders equal `period.ts`'s at every level both
 reach, and the circuits closing per type agree; its births up to level 11
 include every circuit of the build above, and its births at 13 the
 402,626,814 and the 310,031,859.
+
+`circuit-classes/gpu/level_step.py` is this port and passes all three:
+`export-step.ts` writes the substitution and `period.ts`'s levels, and
+`level_step.py check` compares borders, chords and every circuit (tiles,
+slots, length) at levels 1 to 8; `level_step.py run --to 13` gives the
+table above. Level 13 needs 4.2 GB of GPU memory for level 12's borders
+and about 10 GB of host memory; level 14 needs level 13's borders with
+chords (17.6 GB) beside the step's own arrays, more than a 24 GB card
+holds without the changes above. On Salad: `python:3.12-slim` with
+`pip install "numpy<2.3" "numba-cuda[cu12]"`.
 
 ## Tools
 
