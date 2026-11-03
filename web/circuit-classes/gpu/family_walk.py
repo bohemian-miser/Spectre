@@ -147,10 +147,11 @@ def _vmate(T, L, p, K, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk)
         t = kid[lv + 1, stk[d - 1, 0], stk[d - 1, 1]]
 
 
-def _family(i, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk, res):
-    """mode 0: res[i, 0] = 1 if start i leads a circuit inside `slots`;
+def _family(i, mode, off, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk,
+            flag, res):
+    """mode 0: flag[i] = 1 if start off + i leads a circuit inside `slots`;
     mode 1: res[i] = tiles, slots and length of the circuit led by start ids[i]."""
-    g = ids[i] if mode == 1 else i
+    g = ids[i] if mode == 1 else off + i
     r = 0
     while starts[r, 2] + starts[r, 3] <= g:
         r += 1
@@ -163,11 +164,13 @@ def _family(i, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, 
     while True:
         kt = kid[L, T, s]
         if mode == 0 and (s << 44) + pos < key0:
-            res[i, 0] = 0
+            if mode == 0:
+                flag[i] = 0
             return
         out, c = _vmate_dev(kt, L - 1, pos, K, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk)
         if mode == 0 and (s << 44) + out < key0:
-            res[i, 0] = 0
+            if mode == 0:
+                flag[i] = 0
             return
         n += c
         m |= 1 << s
@@ -176,15 +179,18 @@ def _family(i, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, 
         while pre[L - 1, kt, e + 1] <= out:
             e += 1
         if kind[L, T, s, e] != 1 or not (slots >> ps[L, T, s, e]) & 1:
-            res[i, 0] = 0
+            if mode == 0:
+                flag[i] = 0
             return
         s2 = ps[L, T, s, e]
         pos = pre[L - 1, kid[L, T, s2], pe[L, T, s, e]] + pre[L - 1, kt, e + 1] - 1 - out
         s = s2
         if (s << 44) + pos == key0:
             break
-    res[i, 0] = 1 if mode == 0 else n
-    if mode == 1:
+    if mode == 0:
+        flag[i] = 1
+    else:
+        res[i, 0] = n
         res[i, 1] = m
         res[i, 2] = length
 
@@ -203,10 +209,11 @@ class CPU:
         fam = _compile(numba.njit, numba.njit)
 
         @numba.njit(parallel=True)
-        def walk(count, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, res):
+        def walk(count, mode, off, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, flag, res):
             for i in numba.prange(count):
                 stk = np.empty((16, 4), dtype=np.int64)
-                fam(np.int64(i), mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk, res)
+                fam(np.int64(i), mode, off, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords,
+                    stk, flag, res)
 
         self.walk = walk
 
@@ -217,13 +224,12 @@ class CPU:
         if not count:
             return np.zeros((0, 4), dtype=np.int64)
         rest = (*tab.arrays(), stored.type_base, stored.mate, stored.chords)
-        lead = np.zeros((count, 3), dtype=np.int64)
-        none = np.zeros(1, dtype=np.int64)
-        self.walk(count, 0, T, L, slots, tab.K, starts, none, *rest, lead)
-        idx = np.flatnonzero(lead[:, 0])
+        none, flag = np.zeros(1, dtype=np.int64), np.zeros(count, dtype=np.uint8)
+        self.walk(count, 0, 0, T, L, slots, tab.K, starts, none, *rest, flag, np.zeros((1, 3), dtype=np.int64))
+        idx = np.flatnonzero(flag)
         res = np.zeros((idx.size, 3), dtype=np.int64)
         if idx.size:
-            self.walk(idx.size, 1, T, L, slots, tab.K, starts, idx, *rest, res)
+            self.walk(idx.size, 1, 0, T, L, slots, tab.K, starts, idx, *rest, flag, res)
         return np.concatenate([res, idx[:, None]], axis=1)
 
 
@@ -235,10 +241,11 @@ class GPU:
         fam = _compile(cuda.jit(device=True), cuda.jit(device=True))
 
         @cuda.jit
-        def walk(count, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, res):
+        def walk(count, mode, off, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, flag, res):
             stk = cuda.local.array((16, 4), dtype=np.int64)
             for i in range(cuda.grid(1), count, cuda.gridsize(1)):
-                fam(i, mode, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords, stk, res)
+                fam(i, mode, off, T, L, slots, K, starts, ids, kid, kind, at, ps, pe, parts, pre, tb, mate, chords,
+                    stk, flag, res)
 
         self.walk = walk
         self.on = None
@@ -257,16 +264,21 @@ class GPU:
         if not count:
             return np.zeros((0, 4), dtype=np.int64)
         dstarts = cuda.to_device(starts)
-        lead = cuda.to_device(np.zeros((count, 3), dtype=np.int64))
-        self.walk[grid, block](count, 0, T, L, slots, tab.K, dstarts, cuda.to_device(np.zeros(1, dtype=np.int64)),
-                               *self.dtab, tb, mate, chords, lead)
-        idx = np.flatnonzero(lead.copy_to_host()[:, 0])
-        del lead
+        none, dummy = cuda.to_device(np.zeros(1, dtype=np.int64)), cuda.device_array((1, 3), dtype=np.int64)
+        batch = 1 << 28
+        flag = cuda.device_array(min(count, batch), dtype=np.uint8)
+        found = []
+        for off in range(0, count, batch):
+            n = min(batch, count - off)
+            self.walk[grid, block](n, 0, off, T, L, slots, tab.K, dstarts, none, *self.dtab, tb, mate, chords, flag, dummy)
+            found.append(off + np.flatnonzero(flag.copy_to_host()[:n]))
+        del flag
+        idx = np.concatenate(found)
         if not idx.size:
             return np.zeros((0, 4), dtype=np.int64)
         res = cuda.device_array((idx.size, 3), dtype=np.int64)
-        self.walk[grid, block](idx.size, 1, T, L, slots, tab.K, dstarts, cuda.to_device(idx),
-                               *self.dtab, tb, mate, chords, res)
+        self.walk[grid, block](idx.size, 1, 0, T, L, slots, tab.K, dstarts, cuda.to_device(idx),
+                               *self.dtab, tb, mate, chords, cuda.device_array(1, dtype=np.uint8), res)
         return np.concatenate([res.copy_to_host(), idx[:, None]], axis=1)
 
 
@@ -320,13 +332,23 @@ def cmd_run(a) -> int:
     backend = make_backend(a.backend)
     known = {lv["level"]: lv for lv in sub["levels"]}
     start = max(k for k in known if k <= a.stored)
-    stored = LS.state_of(sub, known[start]["border"])
-    step = LS.make_backend(a.backend)
-    for n in range(start + 1, a.stored + 1):
-        t0 = time.time()
-        stored, _ = LS.step(stored, sub, step)
-        print(f"stored level {n}: {stored.crossings:,} crossings ({time.time() - t0:.0f} s)", flush=True)
-    del step
+    if a.stored_dir:
+        # mate.npy and chords.npy as level_step.py --spill writes them; crossings per edge by the substitution
+        counts = Counts([known[start]["border"][t]["perEdge"] for t in sub["types"]])
+        for _ in range(start, a.stored):
+            counts = Counts([LS.Parent(t, sub, counts).per_edge for t in range(len(sub["types"]))])
+        stored = LS.State(counts.per_edge.tolist(), np.load(a.stored_dir / "mate.npy", mmap_mode="r"),
+                          np.load(a.stored_dir / "chords.npy", mmap_mode="r"))
+        if stored.crossings != stored.mate.size:
+            raise SystemExit(f"{a.stored_dir} holds {stored.mate.size:,} crossings, level {a.stored} has {stored.crossings:,}")
+    else:
+        stored = LS.state_of(sub, known[start]["border"])
+        step = LS.make_backend(a.backend)
+        for n in range(start + 1, a.stored + 1):
+            t0 = time.time()
+            stored, _ = LS.step(stored, sub, step)
+            print(f"stored level {n}: {stored.crossings:,} crossings ({time.time() - t0:.0f} s)", flush=True)
+        del step
     tab = Tables(sub, stored, a.stored, a.top)
     slots = mask(a.slots)
     out_path = a.out or a.export.with_name(f"{a.export.stem}-slots{a.slots}.json")
@@ -367,6 +389,7 @@ def main(argv=None) -> int:
     p.add_argument("--top", type=int, required=True)
     p.add_argument("--slots", default="147")
     p.add_argument("--backend", choices=["cpu", "sim", "gpu"], default="gpu")
+    p.add_argument("--stored-dir", type=Path, help="load the stored level from level_step.py --spill files")
     p.add_argument("--out", type=Path)
     a = ap.parse_args(argv)
     return cmd_check(a) if a.cmd == "check" else cmd_run(a)
