@@ -67,6 +67,31 @@ not its family. The lengths grow by 13.1 and 12.9 every two levels; if
 that holds, level 15 adds two more, near 310,000 and 900,000 crossings
 long, and level 14 none.
 
+Level 14, every circuit (`level_step.py run --to 14`, level 13's borders
+kept on disk with `--spill`): 307,773,206 close, no tile count new.
+
+## Inside slots 1, 4 and 7, to level 15
+
+`circuit-classes/gpu/family_walk.py` stores one level's borders and walks
+the levels above it without building them: a mate above the stored level
+is found by descending through the substitution. A walk starts only at a
+weld between slots 1, 4 and 7 and is dropped when it enters any other slot,
+so it finds every circuit whose slots at its birth lie in 147 (the 87's,
+the 126's and the 180's families, or any part of them). Stored level 13 on
+an RTX 3090:
+
+| level | starts, each type | born, all types | tile counts | new | length in child crossings |
+|---|---|---|---|---|---|
+| 14 | 204,668,318 | 106,395,948 | 12 | none | |
+| 15 | 866,988,882 | 450,701,100 | 14 | 17,188,416,912, 22,321,985,073 | 308,214, 902,334 |
+
+The two new ones are the next members of the two chains: 55.44 times the
+310,031,859 and the 402,626,814, as those are of the 5,592,396 and the
+7,261,917, at the lengths the growth above predicts. Every circuit born
+inside 147 to level 15 is one of the build's or a chain member; the
+circuit like the 87, the 126 or the 180 grown is not among them. A level
+takes about 45 minutes (level 15, nine types at five minutes each).
+
 ## The searches from the 87, the 126 and the 180
 
 `gap-search.ts` with the build to level 9 known by its words:
