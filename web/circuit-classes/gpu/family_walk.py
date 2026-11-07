@@ -339,19 +339,24 @@ def cmd_run(a) -> int:
     found = json.loads(out_path.read_text()) if out_path.exists() else {}
     for L in range(a.stored + 1, a.top + 1):
         t0 = time.time()
-        rows = []
+        # Saved after every type, so a run stopped part way resumes at the next type.
+        done = found.get(str(L), {"born": 0, "types": [], "circuits": {}})
+        tiles = {int(x): {tuple(v) for v in vs} for x, vs in done["circuits"].items()}
         for t, name in enumerate(sub["types"]):
+            if name in done.get("types", sub["types"]):
+                continue
             starts = tab.starts(L, t, slots)
             b = backend.births(tab, stored, t, L, slots)
-            rows += [[name, int(x), LS.family(int(m)), int(n)] for x, m, n, _ in b]
+            for x, m, n in np.unique(b[:, :3], axis=0):
+                tiles.setdefault(int(x), set()).add((LS.family(int(m)), int(n)))
+            done = {"born": done["born"] + len(b), "types": done.get("types", []) + [name],
+                    "circuits": {str(x): sorted(map(list, v)) for x, v in sorted(tiles.items())}}
+            found[str(L)] = done
+            out_path.write_text(json.dumps(found, indent=1))
             print(f"  level {L} {name}: {int(starts[:, 3].sum()) if len(starts) else 0:,} starts, {len(b)} born"
                   f" ({time.time() - t0:.0f} s)", flush=True)
-        tiles = {}
-        for name, x, f, n in rows:
-            tiles.setdefault(x, set()).add((f, n))
-        found[str(L)] = {"born": len(rows), "circuits": {str(x): sorted(map(list, v)) for x, v in sorted(tiles.items())}}
-        out_path.write_text(json.dumps(found, indent=1))
-        print(f"level {L}, slots {a.slots}: {len(rows):,} born in {time.time() - t0:.0f} s; tile counts: "
+            del b
+        print(f"level {L}, slots {a.slots}: {done['born']:,} born in {time.time() - t0:.0f} s; tile counts: "
               + (", ".join(f"{x:,} ({'/'.join(sorted({f for f, _ in v}))})" for x, v in sorted(tiles.items())) or "none"),
               flush=True)
     print(f"wrote {out_path}")
