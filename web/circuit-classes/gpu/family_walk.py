@@ -350,7 +350,8 @@ def cmd_run(a) -> int:
             for x, m, n in np.unique(b[:, :3], axis=0):
                 tiles.setdefault(int(x), set()).add((LS.family(int(m)), int(n)))
             done = {"born": done["born"] + len(b), "types": done.get("types", []) + [name],
-                    "circuits": {str(x): sorted(map(list, v)) for x, v in sorted(tiles.items())}}
+                    "circuits": {str(x): sorted(map(list, v)) for x, v in sorted(tiles.items())},
+                    "count": {**done.get("count", {}), name: LS.tally(b)}}
             found[str(L)] = done
             out_path.write_text(json.dumps(found, indent=1))
             print(f"  level {L} {name}: {int(starts[:, 3].sum()) if len(starts) else 0:,} starts, {len(b)} born"

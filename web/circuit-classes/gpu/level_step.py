@@ -349,6 +349,12 @@ def step(prev: State, sub: dict, backend, keep: bool = True, spill: Path | None 
     return (State([P.per_edge for P in parents], mate, chords) if keep else None), births
 
 
+def tally(b: np.ndarray) -> dict[str, int]:
+    """Circuits born in one type, by tiles: how many of each."""
+    x, c = np.unique(b[:, 0], return_counts=True)
+    return {str(int(k)): int(n) for k, n in zip(x, c)}
+
+
 def family(mask: int) -> str:
     return "".join(str(s) for s in range(8) if mask >> s & 1)
 
@@ -408,7 +414,8 @@ def cmd_run(a) -> int:
         seen |= {int(x) for x in tiles}
         total = sum(len(b) for b in births)
         found[str(n)] = {"births": total, "tiles": [int(x) for x in tiles],
-                         "new": {str(x): sorted(map(list, v)) for x, v in sorted(new.items())}}
+                         "new": {str(x): sorted(map(list, v)) for x, v in sorted(new.items())},
+                         "count": {sub["types"][t]: tally(b) for t, b in enumerate(births)}}
         out_path.write_text(json.dumps(found, indent=1))
         print(f"level {n}: from {crossings:,} crossings, {total:,} born in {time.time() - t0:.0f} s, "
               f"{len(tiles)} tile counts; new: "
