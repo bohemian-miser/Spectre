@@ -92,6 +92,58 @@ inside 147 to level 15 is one of the build's or a chain member; the
 circuit like the 87, the 126 or the 180 grown is not among them. A level
 takes about 45 minutes (level 15, nine types at five minutes each).
 
+## Every slot to level 15, and 111000001
+
+`family_walk.py --slots 01234567` walks from every weld, so its births are
+all the circuits closing at a level. The eight types other than Gamma have
+the same glued table and so the same births; Gamma and Delta cover them.
+
+- **110000001.** Level 14, every slot: 307,773,206 born, no tile count
+  new. Level 15 (six types, the other three Delta's table): only the
+  17,188,416,912 and the 22,321,985,073 are new.
+- **111000001** is the twin of 110000001: the same lengths and the same
+  births at every level, with tile counts a little smaller. New are
+  5,336,319 and 6,929,367 at 11; 295,834,845 and 384,189,657 at 13; none at
+  14; 16,401,322,407 and 21,299,813,439 at 15. Rendered whole, its
+  295,834,845 has the 310,031,859's extent (57,830 by 57,488) and differs
+  from it in 311 pixels.
+
+## Every tile accounted for
+
+`level_step.py` and `family_walk.py` record, per type and level, how many
+circuits of each tile count are born. `account.py` turns these into the
+share of a level-L supertile's tiles on each circuit, and the share still
+on an open strand, weighted by how often each supertile type occurs; the
+open and closed shares sum to every tile exactly.
+
+For 110000001 (`~/kb/inbox/2026-11-07-110000001-known-circuits-take-all-chords-in-the-limit.md`):
+
+- The number of a circuit's copies obeys a(L) = 4a(L−1) + a(L−2) + c, the
+  root 2 + √5; a chain member at L + 2 closes as often as its parent at L.
+- Both chains grow by 55.4408 a step of two levels (not yet identified).
+- In the limit the tiles are on the 219 (22.44%), the 126 (11.03%), the
+  180 (2.68%), the 87 (1.30%), the 57's chain (27.68%) and the 60's chain
+  (34.87%), with about 2×10⁻⁶ left open.
+
+What this does not rule out: a circuit of about 10⁷ tiles born at level 17
+or above. Tiles alone are not a key for a circuit; key on tiles and length.
+
+## The open strands at levels 14 and 15
+
+`open_routes.py curve` measures, for one level, the share of tiles on open
+strands longer than x; `plot` lays level L over level L − 2 with sizes
+divided by 55.44. If what is still open is the chains growing, the curves
+coincide. For 111000001, Delta, the largest gap between the curves is 0.227
+for 9 against 7, 0.063 for 11 against 9 and 0.039 for 13 against 11, and
+the number of open routes grows by (2 + √5)² = 17.944 a step. The open
+strands at the top of the build look like the chains' next members,
+not something else.
+
+Next: level 17, Gamma and Delta only, with births counted on the GPU and a
+checkpoint within each type (about 8 hours a combination). The chains
+predict exactly two new tile counts, near 9.53×10¹¹ and 1.238×10¹²; any
+other is a find.
+
 ## The searches from the 87, the 126 and the 180
 
 `gap-search.ts` with the build to level 9 known by its words:
