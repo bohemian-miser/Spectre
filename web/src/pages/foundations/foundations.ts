@@ -183,6 +183,58 @@ export function readCircuit(cs: CircuitShapes, c: BornCircuit, lowest = 0, maxRa
   return { levels, raw, lowest: read };
 }
 
+/** A circuit's visits at one level: every raw visit's address and token, and the visits kept once backtracks are cancelled, in the order read. */
+export interface LevelVisits {
+  readonly rawIds: number[];
+  readonly rawToks: number[];
+  /** Each raw visit's route through its supertile (the place `route` takes), and the index of the raw visit one level up it lies in (-1 at the top). */
+  readonly rawPlaces: number[];
+  readonly rawParents: number[];
+  /** Each raw visit's supertile type (index into the hexagon types). */
+  readonly rawTypes: number[];
+  /** Indices into the raw visits of the visits kept. */
+  readonly kept: Int32Array;
+}
+
+/**
+ * A born circuit's visits at every level from the one below its birth down
+ * to `lowest`, as `readCircuit` makes them but without making them
+ * canonical: each visit keeps its address (`id`, the slots from the
+ * circuit's own supertile down, eight to a level), so a visit at level m has
+ * its parent at level m + 1 at address floor(id / 8).
+ */
+export function readVisits(cs: CircuitShapes, c: BornCircuit, lowest = 0): (LevelVisits | null)[] {
+  const n = c.level;
+  const ids: number[][] = Array.from({ length: n }, () => []);
+  const toks: number[][] = Array.from({ length: n }, () => []);
+  const places: number[][] = Array.from({ length: n }, () => []);
+  const parents: number[][] = Array.from({ length: n }, () => []);
+  const types: number[][] = Array.from({ length: n }, () => []);
+  const visit = (m: number, ti: number, place: number, id: number, slot: number, parent: number, up: number): void => {
+    const me = ids[m].length;
+    ids[m].push(id);
+    toks[m].push(tokenCode(m <= n - 2 ? ti : NONE, slot, m <= n - 3 ? parent : NONE));
+    places[m].push(place);
+    parents[m].push(up);
+    types[m].push(ti);
+    if (m === lowest) return;
+    const T = cs.levels[m][TYPES[ti]];
+    const { steps, forward } = T.route(place);
+    const kids = kidsOf(cs, m)[ti];
+    const len = steps.length;
+    for (let q = 0; q < len; q++) {
+      const s = steps[forward ? q : len - 1 - q];
+      const sl = slotOf(s);
+      const ct = kids[sl];
+      const cp = forward ? placeOf(s) : cs.levels[m - 1][TYPES[ct]].mate(placeOf(s));
+      visit(m - 1, ct, cp, id * 8 + sl, sl, ti, me);
+    }
+  };
+  const top = kidsOf(cs, n)[typeIndex.get(c.type)!];
+  for (const s of c.steps) visit(n - 1, top[slotOf(s)], placeOf(s), slotOf(s), slotOf(s), typeIndex.get(c.type)!, -1);
+  return ids.map((x, k) => (k < lowest ? null : { rawIds: x, rawToks: toks[k], rawPlaces: places[k], rawParents: parents[k], rawTypes: types[k], kept: cancelCyclic(x) }));
+}
+
 /** How far down B (`gap` levels up, two by default) reads as A: the lowest level of A from which every level up to A's top agrees, A's level when the top differs, and whether the agreement reaches the lowest level both were read at. */
 export function agreement(a: TopReadings, aLevel: number, b: TopReadings, gap = 2): { floor: number; limited: boolean } {
   let k = aLevel - 1;
