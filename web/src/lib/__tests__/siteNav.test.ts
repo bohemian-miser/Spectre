@@ -43,6 +43,9 @@ describe('siteNav', () => {
       'line',
       'limit',
       'identify',
+      'repeats',
+      'pieces',
+      'breakdowns',
       'legacy',
     ]);
     expect(new Set(SITE_NAV.map((i) => i.id)).size).toBe(SITE_NAV.length);
@@ -75,6 +78,9 @@ describe('siteNav', () => {
       'line',
       'limit',
       'identify',
+      'repeats',
+      'pieces',
+      'breakdowns',
       'legacy',
     ]);
   });

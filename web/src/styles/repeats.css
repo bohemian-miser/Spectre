@@ -1,0 +1,137 @@
+/* Repeats: a circuit's turn word cut into repeated stretches. Page frame,
+   picker, tables and notes come from shapes.css; chips and the pan and zoom
+   surface from widgets.css. A piece's colour arrives as --tone. */
+
+.rp {
+  --tone: var(--muted);
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 16px 48px;
+}
+.rp__lengths,
+.rp__bar,
+.rp__layers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.rp__lengths { gap: 6px 18px; }
+.rp__bar { gap: 6px 16px; margin-bottom: 8px; }
+.rp__layers { gap: 4px; }
+.rp__layers button[aria-pressed='true'] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.rp .length-chip { font: inherit; font-size: 12px; }
+.rp__body.is-busy { opacity: 0.5; }
+
+.rp__main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(20rem, 30rem);
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 900px) {
+  .rp__main { grid-template-columns: minmax(0, 1fr); }
+}
+/* .panzoom sets its own height; this one is the page's */
+.rp .rp__picture {
+  height: min(72vh, 820px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  user-select: none;
+}
+.rp__picture svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.rp__near {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 0.04;
+}
+.rp__tiles {
+  fill: var(--tone);
+  fill-opacity: 0.3;
+  stroke: var(--tone);
+  stroke-opacity: 0.55;
+  stroke-width: 0.04;
+}
+.rp-none .rp__tiles { fill-opacity: 0.12; }
+.rp__strand {
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: var(--rp-strand);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.rp__boundary {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.rp__cuts {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: var(--rp-cut);
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
+.rp__side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.rp__legend {
+  display: grid;
+  gap: 10px;
+  max-height: 44vh;
+  overflow-y: auto;
+}
+.rp__legend tbody tr { cursor: default; }
+.rp__classes th { white-space: normal; vertical-align: bottom; }
+.rp__classes th:last-child { min-width: 7em; }
+.rp__swatch {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--tone);
+}
+.rp-none .rp__swatch { opacity: 0.45; }
+
+.rp__word {
+  margin: 0;
+  max-height: 32vh;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.75;
+  word-break: break-all;
+  padding-right: 6px;
+}
+.rp__letters {
+  margin-right: 0.3em;
+  padding: 0.1em;
+  border-radius: 3px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--tone) 32%, transparent);
+  box-shadow: inset 0 -2px 0 var(--tone);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+.rp-none.rp__letters {
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+/* copies drawn over the cut shown */
+.rp__lit { pointer-events: none; }
+.rp__lit .rp__tiles { fill-opacity: 0.45; }
