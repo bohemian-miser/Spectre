@@ -37,9 +37,13 @@ describe('HarmonicsPage', () => {
     expect(screen.getAllByTestId('harm-step')[0].textContent).toBe('=');
     // The rows of visits: hovering the 8,784's Delta lights its run below and, through the readings, the 441's Delta and its run.
     fireEvent.change(screen.getByTestId('harm-k'), { target: { value: '2' } });
-    await waitFor(() => expect(screen.getAllByTestId('harm-row')).toHaveLength(4), { timeout: 10000 });
+    // Both members are listed down to level 0 of the 441, a row a level; the row at level 2 of the 441 is the one drawn.
+    await waitFor(() => expect(screen.getAllByTestId('harm-row')).toHaveLength(8), { timeout: 10000 });
+    await waitFor(() => expect(screen.getAllByTestId('harm-row').map((x) => x.classList.contains('is-drawn'))).toEqual([false, false, true, true, false, false, false, false]), { timeout: 10000 });
+    expect(screen.getAllByTestId('harm-row').map((x) => Number(x.dataset.level))).toEqual([3, 5, 2, 4, 1, 3, 0, 2]);
+    expect(screen.getAllByTestId('harm-draw-row')).toHaveLength(6);
     const [top441, low441, top8784, low8784] = [0, 2, 1, 3].map((q) => screen.getAllByTestId('harm-row')[q]);
-    expect(top8784.textContent).toMatch(/^level 5 · 183 visits, 180 back and forth/);
+    expect(top8784.textContent).toMatch(/^level 5 · 183 visits, 180 folded/);
     const delta = [...top8784.querySelectorAll('[data-testid="harm-item"]')].find((x) => x.textContent === 'Delta 1')!;
     fireEvent.mouseEnter(delta);
     await waitFor(() => expect(top441.querySelector('.is-lit')?.textContent).toBe('Delta 1'), { timeout: 10000 });

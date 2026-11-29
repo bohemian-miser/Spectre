@@ -29,9 +29,11 @@ describe('IdentifyPage', () => {
     expect(screen.getByTestId('identify-harmonics-link').getAttribute('href')).toContain('c=4-303');
 
     // hovering a visit of the strand lights the visit of the candidate its reading is matched with
-    await waitFor(() => expect(screen.getAllByTestId('harm-row').length).toBe(9), { timeout: 20000 });
+    await waitFor(() => expect(screen.getAllByTestId('harm-row').length).toBe(12), { timeout: 20000 });
     const rows = screen.getAllByTestId('harm-row');
-    // three members a row: the strand's row at level 3 is the seventh
+    // three members a row, listed down to level 0 of the 303; the row drawn, the third, is level 3 of the strand and of the candidate
+    expect(rows.map((x) => Number(x.dataset.level))).toEqual([5, 5, 3, 4, 4, 2, 3, 3, 1, 2, 2, 0]);
+    expect(rows.map((x) => x.classList.contains('is-drawn'))).toEqual([false, false, false, false, false, false, true, true, true, false, false, false]);
     const strandRow = rows[6], candidateRow = rows[7];
     expect(strandRow.dataset.level).toBe('3');
     expect(candidateRow.dataset.level).toBe('3');
