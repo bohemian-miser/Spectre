@@ -235,6 +235,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'A strand named by one of its tiles, followed up level by level: the circuit it closes into, or the chain it most likely belongs to.',
   },
   {
+    id: 'repeats',
+    label: 'Repeats',
+    short: 'Repeats',
+    entry: 'repeats.html',
+    status: 'ready',
+    blurb: 'A circuit read as a word of turns, cut layer by layer at its longest repeated stretches and drawn on its tiles.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
