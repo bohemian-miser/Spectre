@@ -1,0 +1,85 @@
+built 023468-120000001 to level 7: 0 s, rss 155 MB
+PAIR rows (type entry>exit): Gamma 2>5, Gamma 3>4, Gamma 4>3, Gamma 5>2, Delta 0>5, Delta 1>4, Delta 4>1, Delta 5>0, Theta 0>3, Theta 1>2, Theta 2>1, Theta 3>0, Theta 4>5, Theta 5>4, Lambda 0>1, Lambda 1>0, Lambda 4>5, Lambda 5>4, Xi 2>3, Xi 3>2, Xi 4>5, Xi 5>4, Pi 4>5, Pi 5>4, Sigma 0>1, Sigma 1>0, Sigma 4>5, Sigma 5>4, Phi 0>1, Phi 1>0, Phi 4>5, Phi 5>4, Psi 4>5, Psi 5>4
+UP rows 426 (inside 230), DOWN rows 196, DOWN states 54
+
+== 516@5 family 13: machine walk 516 tiles; against the builder (address, type, entry edge per tile): identical
+   a tile of it: 10030 entered by edge 4
+
+== 23988@7 family 13: machine walk 23988 tiles; against the builder (address, type, entry edge per tile): identical
+   a tile of it: 1001303 entered by edge 4
+one-pass transducer: 243 states, 1926 transitions, 241 classes after merging
+
+-- 516@5 family 13
+  rows fired: PAIR 30, UP 185, DOWN 74
+  heights 1..5: 369 90 24 11 22
+  level 4 poke lengths in tiles (length x count): 4x12 12x2 15x2 19x2 38x2 64x1 236x1
+  level 4: 22 visits, 2 supertiles, 0 passes, 22 pokes holding 516 tiles, 2 kept; in and out at one height 22 (pokes 22); at height 5 both 22 (pokes 22)
+  level 3 poke lengths in tiles (length x count): 4x18 15x3 19x3
+  level 3: 33 visits, 6 supertiles, 9 passes, 24 pokes holding 174 tiles, 3 kept; in and out at one height 31 (pokes 24); at height 4 both 10 (pokes 8)
+      pass 36 Phi: in 4:002  out 3:112  (12 tiles)
+      pass 11 Delta: in 2:212  out 3:001  (64 tiles)
+      pass 11 Delta: in 3:142  out 4:212  (38 tiles)
+      pass 11 Delta: in 4:102  out 3:112  (12 tiles)
+      pass 12 Xi: in 0:112  out 1:001  (64 tiles)
+      pass 12 Xi: in 1:142  out 2:112  (38 tiles)
+      pass 12 Xi: in 2:002  out 1:112  (12 tiles)
+      pass 36 Phi: in 2:212  out 3:001  (64 tiles)
+      pass 36 Phi: in 3:142  out 4:112  (38 tiles)
+  level 2 poke lengths in tiles (length x count): 4x21 10x3 19x3
+  level 2: 57 visits, 12 supertiles, 30 passes, 27 pokes holding 171 tiles, 21 kept; in and out at one height 45 (pokes 27); at height 3 both 18 (pokes 9)
+  level 1 poke lengths in tiles (length x count): 1x6 5x12
+  level 1: 147 visits, 72 supertiles, 129 passes, 18 pokes holding 66 tiles, 93 kept; in and out at one height 93 (pokes 18); at height 2 both 63 (pokes 18)
+  level 0: 516 visits, 354 supertiles, 516 passes, 0 pokes holding 0 tiles, 516 kept; in and out at one height 288 (pokes 0); at height 1 both 255 (pokes 0)
+  one-pass transducer: 89 states and 302 transitions used, 89 classes after merging; steps where its output is not the next tile: 0
+  tile-set acceptor, states by level 0..5: 32 17 4 4 2 1 (total 60)
+
+-- 23988@7 family 13
+  rows fired: PAIR 34, UP 413, DOWN 182
+  heights 1..7: 17253 4080 1578 687 165 75 150
+  level 6 poke lengths in tiles (length x count): 4x60 15x12 19x30 87x10 141x12 207x10 313x5 316x2 376x4 1470x2 1708x2 8309x1
+  level 6: 150 visits, 2 supertiles, 0 passes, 150 pokes holding 23988 tiles, 2 kept; in and out at one height 150 (pokes 150); at height 7 both 150 (pokes 150)
+  level 5 poke lengths in tiles (length x count): 4x90 15x18 19x45 87x15 141x18 207x15 313x5 316x3 376x4 1470x3
+  level 5: 225 visits, 6 supertiles, 9 passes, 216 pokes holding 16860 tiles, 3 kept; in and out at one height 223 (pokes 216); at height 6 both 74 (pokes 72)
+      pass 36 Phi: in 4:00101  out 3:01242  (1708 tiles)
+      pass 36 Phi: in 3:01101  out 2:21112  (313 tiles)
+      pass 12 Xi: in 1:31242  out 2:00112  (376 tiles)
+      pass 12 Xi: in 2:00101  out 1:01242  (1708 tiles)
+      pass 12 Xi: in 1:01101  out 0:11112  (313 tiles)
+      pass 11 Delta: in 3:11112  out 4:01101  (313 tiles)
+      pass 11 Delta: in 4:10101  out 3:01242  (1708 tiles)
+      pass 11 Delta: in 3:01101  out 2:21112  (313 tiles)
+      pass 36 Phi: in 3:31242  out 4:00112  (376 tiles)
+  level 4 poke lengths in tiles (length x count): 4x153 10x3 15x33 19x75 64x3 87x12 141x27 207x12 342x3
+  level 4: 390 visits, 18 supertiles, 69 passes, 321 pokes holding 11115 tiles, 12 kept; in and out at one height 370 (pokes 321); at height 5 both 156 (pokes 126)
+  level 3 poke lengths in tiles (length x count): 4x372 5x6 10x42 15x105 19x189 64x21
+  level 3: 1077 visits, 84 supertiles, 342 passes, 735 pokes holding 8448 tiles, 75 kept; in and out at one height 909 (pokes 735); at height 4 both 606 (pokes 468)
+  level 2 poke lengths in tiles (length x count): 4x567 10x321 14x84 15x36 19x111
+  level 2: 2655 visits, 393 supertiles, 1536 passes, 1119 pokes holding 9303 tiles, 819 kept; in and out at one height 2217 (pokes 1119); at height 3 both 1386 (pokes 633)
+  level 1 poke lengths in tiles (length x count): 1x174 5x696
+  level 1: 6735 visits, 2364 supertiles, 5865 passes, 870 pokes holding 3654 tiles, 4077 kept; in and out at one height 3963 (pokes 870); at height 2 both 2703 (pokes 870)
+  level 0: 23988 visits, 14874 supertiles, 23988 passes, 0 pokes holding 0 tiles, 23988 kept; in and out at one height 13488 (pokes 0); at height 1 both 12027 (pokes 0)
+  one-pass transducer: 174 states and 1059 transitions used, 174 classes after merging; steps where its output is not the next tile: 0
+  tile-set acceptor, states by level 0..7: 47 55 35 18 6 4 2 1 (total 168)
+
+== 516@5 -> 23988@7 (family 13, 2 levels up), tiles x46.488
+  PAIR: rows 30 -> 34, new 4, gone 0, count ratios 14.00 to 112.50
+      new: Theta 1 (90); Theta 5 (141); Lambda 0 (90); Lambda 4 (90)
+  UP: rows 185 -> 413, new 228, gone 0, count ratios 5.00 to 159.00
+  DOWN: rows 74 -> 182, new 108, gone 0, count ratios 5.00 to 151.00
+  heights: A 369 90 24 11 22 | B 17253 4080 1578 687 165 75 150 | B[h+2]/A[h]: 4.28 7.63 6.88 6.82 6.82
+  crossings of A above f / of B above f+2 (same = equal as cyclic words after adding 2): f=0: 516/2655, f=1: 147/1077, f=2: 57/390, f=3: 33/225, f=4: 22/150
+  letter-to-word map from A's symbols (height; 5 symbols) onto B's heights: same way: none, longest run of A read before a contradiction 140 of 516; reversed: none, longest run of A read before a contradiction 171 of 516;
+  letter-to-word map from A's symbols (type entry exit height; 38 symbols) onto B's heights: same way: none (search capped), longest run of A read before a contradiction 59 of 516; reversed: none (search capped), longest run of A read before a contradiction 96 of 516;
+  acceptor states of B by level also in A at the same level: 32/47 16/55 2/35 0/18 0/6 0/4 0/2 0/1
+  A level 4 / B level 6: kept visits agree (2, same way); A stretches 2 distinct, B stretches 2 distinct, pairs 2, most images of one A stretch 1  => B stretch is a function of A stretch
+      111221121115111511151112112211131111211121111221113111311112...(512) -> 1117111711122111122111711171117111221121114111411141112211112211141111211121111221114111411112111141...(23612)
+      1115 -> 1112211112111331113111311121122111311112111211112211131113111121111311122111121112111141112211112111...(376)
+  A level 3 / B level 5: kept visits agree (3, reversed); A stretches 3 distinct, B stretches 3 distinct, pairs 3, most images of one A stretch 1  => B stretch is a function of A stretch
+      111121112111122111311112111131113111221111211121111311122112...(172) -> 1111211121111221113111121111311131112211112111331113111311122111122111311131111211113111221121113111...(7996)
+      111121112111122111311112111131113111221111211121111311122112...(72) -> 1111211121111221113111121111311131112211112111331113111311122111122111311131111211113111221121113111...(1661)
+      111211221115111511151112211112211151115111511122111122111311...(272) -> 1112211112111331113111311121122111311112111211112211131113111121111311122111121112111141112211112111...(14331)
+  A level 2 / B level 4: kept visits differ (21 against 12)
+  A level 1 / B level 3: kept visits differ (93 against 75)
+  A level 0 / B level 2: kept visits differ (516 against 819)
+
+rss 167 MB, 9 s

@@ -1,0 +1,38 @@
+57@5: 57 tiles, 5 pokes over levels 1..4, 3 distinct words, 3 not in the circuits before it; by level (pokes/distinct): 1: 3/1  2: 0/0  3: 0/0  4: 2/2
+447@6: 447 tiles, 64 pokes over levels 1..5, 7 distinct words, 5 not in the circuits before it; by level (pokes/distinct): 1: 12/1  2: 18/3  3: 12/3  4: 12/3  5: 10/5
+3090@7: 3090 tiles, 516 pokes over levels 1..6, 11 distinct words, 5 not in the circuits before it; by level (pokes/distinct): 1: 84/1  2: 141/3  3: 129/5  4: 60/7  5: 60/7  6: 42/9
+21705@8: 21705 tiles, 3764 pokes over levels 1..7, 16 distinct words, 6 not in the circuits before it; by level (pokes/distinct): 1: 597/1  2: 996/3  3: 900/5  4: 597/9  5: 252/12  6: 252/12  7: 170/14
+303@4: 303 tiles, 35 pokes over levels 1..3, 7 distinct words, 3 not in the circuits before it; by level (pokes/distinct): 1: 7/1  2: 14/3  3: 14/6
+14679@6: 14679 tiles, 2381 pokes over levels 1..5, 23 distinct words, 8 not in the circuits before it; by level (pokes/distinct): 1: 405/1  2: 674/3  3: 605/5  4: 427/9  5: 270/22
+
+poke words by length (levels they occur at; count per circuit: 57@5 447@6 3090@7 21705@8 303@4 14679@6)
+       4  levels 2,3,4,5,6,7  0 28 254 1944 19 1258
+       5  levels 1  3 12 84 597 7 405
+       5  levels 3,5  0 0 0 0 1 1
+      10  levels 2,3,4,5  0 3 30 201 3 134
+      15  levels 3,4,5,6,7  0 8 25 169 0 92
+      15  levels 3,4,5,6,7  0 0 28 254 0 160
+      19  levels 2,3,4,5,6,7  1 11 69 451 3 271
+      31  levels 3,5  0 0 0 0 1 1
+      38  levels 4  1 0 0 0 0 0
+      38  levels 5  0 0 0 0 0 1
+      38  levels 5  0 0 0 0 0 1
+      48  levels 4,5,6,7  0 0 0 22 0 11
+      58  levels 3  0 0 0 0 1 0
+      82  levels 5  0 0 0 0 0 2
+     107  levels 4,5,6,7  0 1 8 39 0 15
+     116  levels 4,5,6,7  0 0 8 25 0 9
+     128  levels 4,5,6,7  0 0 8 28 0 10
+     141  levels 5  0 0 0 0 0 1
+     185  levels 5,6,7  0 0 0 8 0 2
+     197  levels 5  0 0 0 0 0 1
+     218  levels 5  0 0 0 0 0 1
+     256  levels 5  0 1 0 0 0 0
+     522  levels 5,6,7  0 0 1 8 0 1
+     703  levels 5,6,7  0 0 0 8 0 2
+     829  levels 5  0 0 0 0 0 1
+     845  levels 5,6,7  0 0 0 8 0 0
+    1552  levels 6  0 0 1 0 0 0
+    1876  levels 5  0 0 0 0 0 1
+    3428  levels 7  0 0 0 1 0 0
+   10663  levels 7  0 0 0 1 0 0

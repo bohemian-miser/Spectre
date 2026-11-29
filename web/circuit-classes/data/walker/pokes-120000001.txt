@@ -1,0 +1,28 @@
+516@5: 516 tiles, 91 pokes over levels 1..4, 10 distinct words, 10 not in the circuits before it; by level (pokes/distinct): 1: 18/2  2: 27/3  3: 24/3  4: 22/7
+23988@7: 23988 tiles, 3411 pokes over levels 1..6, 21 distinct words, 14 not in the circuits before it; by level (pokes/distinct): 1: 870/2  2: 1119/6  3: 735/6  4: 321/9  5: 216/11  6: 150/13
+
+poke words by length (levels they occur at; count per circuit: 516@5 23988@7)
+       1  levels 1  6 174
+       4  levels 2,3,4,5,6  51 1242
+       5  levels 1  12 696
+       5  levels 3  0 6
+      10  levels 2,3,4  3 324
+      10  levels 2  0 42
+      12  levels 4  2 0
+      14  levels 2  0 84
+      15  levels 2,3,4,5,6  5 204
+      19  levels 2,3,4,5,6  8 450
+      38  levels 4  2 0
+      64  levels 3,4  1 24
+      87  levels 4,5,6  0 37
+     141  levels 4,5,6  0 57
+     207  levels 4,5,6  0 37
+     236  levels 4  1 0
+     313  levels 5,6  0 5
+     313  levels 5,6  0 5
+     316  levels 5,6  0 5
+     342  levels 4  0 3
+     376  levels 5,6  0 8
+    1470  levels 5,6  0 5
+    1708  levels 6  0 2
+    8309  levels 6  0 1

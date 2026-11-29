@@ -1,0 +1,374 @@
+# 023468-140000001 303@4 family 147 in Delta: height of each crossing in walk order, from just after the first top crossing
+111221111221114111121112111122111411112111141113111221111211121111311122111113311131113111221111221114111411134111112211
+131113111331111122111411141114111221111221113111311112111131112211112111211114111221111211121111411122111122111411141114
+111221111221114111411144111112211131113111331111122111411141114
+
+# UP rows fired (type slot edge -> result: count)
+Gamma 0 0 -> in 7 1: 1
+Gamma 0 4 -> out 3 4/5: 4
+Gamma 0 5 -> in 1 1: 1
+Gamma 1 0 -> in 7 2: 1
+Gamma 1 1 -> in 0 5: 4
+Gamma 1 2 -> out 3 3/5: 1
+Gamma 1 3 -> out 3 2/5: 1
+Gamma 1 4 -> in 3 0: 4
+Gamma 1 5 -> in 4 0: 5
+Gamma 3 0 -> in 1 4: 6
+Gamma 3 1 -> out 3 1/5: 3
+Gamma 3 2 -> out 3 0/5: 4
+Gamma 3 3 -> out 2 4/5: 1
+Gamma 3 4 -> out 2 3/5: 2
+Gamma 3 5 -> in 4 1: 3
+Gamma 4 0 -> in 1 5: 2
+Gamma 4 1 -> in 3 5: 5
+Gamma 4 2 -> out 2 2/5: 1
+Gamma 4 4 -> in 6 0: 3
+Gamma 4 5 -> in 7 3: 1
+Gamma 5 2 -> out 2 0/5: 3
+Gamma 5 3 -> out 1 2/3: 2
+Gamma 5 4 -> out 1 1/3: 1
+Gamma 5 5 -> in 6 1: 1
+Gamma 6 0 -> in 4 4: 1
+Gamma 6 1 -> in 5 5: 1
+Gamma 6 2 -> out 1 0/3: 2
+Gamma 6 4 -> out 0 1/3: 3
+Gamma 6 5 -> in 7 4: 1
+Gamma 7 0 -> out 5 1/2: 1
+Gamma 7 2 -> in 1 0: 4
+Gamma 7 3 -> in 4 5: 3
+Gamma 7 4 -> in 6 5: 1
+Gamma 7 5 -> out 0 0/3: 1
+Delta 0 0 -> in 7 1: 1
+Delta 0 1 -> out 5 1/3: 2
+Delta 0 2 -> out 5 0/3: 1
+Delta 0 3 -> out 4 4/5: 2
+Delta 0 4 -> out 4 3/5: 1
+Delta 0 5 -> in 1 1: 2
+Delta 1 0 -> in 7 2: 5
+Delta 1 1 -> in 0 5: 1
+Delta 1 3 -> in 2 0: 1
+Delta 1 4 -> in 3 0: 4
+Delta 1 5 -> in 4 0: 3
+Delta 2 0 -> in 1 3: 1
+Delta 2 1 -> out 4 1/5: 1
+Delta 2 2 -> out 4 0/5: 3
+Delta 2 4 -> out 3 1/3: 2
+Delta 3 0 -> in 1 4: 1
+Delta 3 1 -> in 2 5: 2
+Delta 3 2 -> out 3 0/3: 1
+Delta 3 4 -> out 2 2/4: 1
+Delta 3 5 -> in 4 1: 2
+Delta 4 0 -> in 1 5: 5
+Delta 4 4 -> in 6 0: 2
+Delta 4 5 -> in 7 3: 9
+Delta 5 3 -> out 1 0/2: 2
+Delta 5 4 -> out 0 4/5: 2
+Delta 5 5 -> in 6 1: 1
+Delta 6 0 -> in 4 4: 1
+Delta 6 1 -> in 5 5: 2
+Delta 6 4 -> out 0 1/5: 2
+Delta 6 5 -> in 7 4: 2
+Delta 7 0 -> out 5 2/3: 1
+Delta 7 1 -> in 0 0: 2
+Delta 7 2 -> in 1 0: 4
+Delta 7 3 -> in 4 5: 9
+Delta 7 4 -> in 6 5: 1
+Delta 7 5 -> out 0 0/5: 2
+Theta 0 0 -> in 7 1: 1
+Theta 0 1 -> out 5 0/2: 1
+Theta 1 0 -> in 7 2: 1
+Theta 2 3 -> out 3 0/2: 1
+Theta 3 3 -> out 2 3/6: 1
+Theta 4 2 -> out 2 1/6: 1
+Theta 4 3 -> in 5 0: 1
+Theta 4 4 -> in 6 0: 1
+Theta 4 5 -> in 7 3: 1
+Theta 5 0 -> in 4 3: 1
+Theta 5 2 -> out 1 1/2: 1
+Theta 5 3 -> out 1 0/2: 1
+Theta 5 4 -> out 0 4/5: 1
+Theta 6 0 -> in 4 4: 2
+Theta 6 3 -> out 0 2/5: 1
+Theta 7 0 -> out 5 1/2: 1
+Theta 7 1 -> in 0 0: 1
+Theta 7 2 -> in 1 0: 1
+Theta 7 3 -> in 4 5: 1
+Lambda 0 2 -> out 4 5/6: 1
+Lambda 0 4 -> out 4 3/6: 1
+Lambda 1 0 -> in 7 2: 2
+Lambda 1 4 -> in 3 0: 1
+Lambda 2 2 -> out 4 0/6: 1
+Lambda 3 2 -> out 3 0/3: 1
+Lambda 3 4 -> out 2 2/4: 1
+Lambda 4 0 -> in 1 5: 1
+Lambda 4 5 -> in 7 3: 2
+Lambda 5 5 -> in 6 1: 1
+Lambda 6 0 -> in 4 4: 1
+Lambda 6 4 -> out 0 1/5: 1
+Lambda 7 1 -> in 0 0: 1
+Lambda 7 2 -> in 1 0: 1
+Lambda 7 3 -> in 4 5: 1
+Lambda 7 4 -> in 6 5: 1
+Xi 0 4 -> out 4 2/5: 1
+Xi 0 5 -> in 1 1: 4
+Xi 1 0 -> in 7 2: 1
+Xi 1 1 -> in 0 5: 1
+Xi 1 4 -> in 3 0: 4
+Xi 1 5 -> in 4 0: 1
+Xi 2 4 -> out 2 5/6: 4
+Xi 2 5 -> in 3 1: 1
+Xi 3 0 -> in 1 4: 1
+Xi 3 1 -> in 2 5: 4
+Xi 3 4 -> out 2 2/6: 1
+Xi 3 5 -> in 4 1: 1
+Xi 4 0 -> in 1 5: 1
+Xi 4 1 -> in 3 5: 1
+Xi 4 4 -> in 6 0: 3
+Xi 5 3 -> out 1 2/4: 2
+Xi 5 4 -> out 1 1/4: 1
+Xi 6 1 -> in 5 5: 1
+Xi 6 2 -> out 1 0/4: 2
+Xi 6 4 -> out 0 1/3: 2
+Xi 6 5 -> in 7 4: 1
+Xi 7 2 -> in 1 0: 1
+Xi 7 3 -> in 4 5: 3
+Xi 7 5 -> out 0 0/3: 1
+Pi 0 4 -> out 4 3/6: 1
+Pi 0 5 -> in 1 1: 1
+Pi 1 0 -> in 7 2: 1
+Pi 1 1 -> in 0 5: 1
+Pi 1 4 -> in 3 0: 1
+Pi 1 5 -> in 4 0: 1
+Pi 2 2 -> out 4 0/6: 1
+Pi 2 3 -> out 3 2/3: 4
+Pi 2 4 -> out 3 1/3: 1
+Pi 2 5 -> in 3 1: 1
+Pi 3 0 -> in 1 4: 1
+Pi 3 1 -> in 2 5: 1
+Pi 3 4 -> out 2 2/4: 1
+Pi 3 5 -> in 4 1: 1
+Pi 4 0 -> in 1 5: 1
+Pi 4 1 -> in 3 5: 1
+Pi 4 4 -> in 6 0: 1
+Pi 4 5 -> in 7 3: 2
+Pi 5 4 -> out 1 1/4: 1
+Pi 5 5 -> in 6 1: 2
+Pi 6 0 -> in 4 4: 2
+Pi 6 1 -> in 5 5: 1
+Pi 6 4 -> out 0 1/3: 2
+Pi 6 5 -> in 7 4: 1
+Pi 7 2 -> in 1 0: 1
+Pi 7 3 -> in 4 5: 1
+Pi 7 4 -> in 6 5: 2
+Pi 7 5 -> out 0 0/3: 1
+Sigma 0 0 -> in 7 1: 1
+Sigma 0 1 -> out 5 1/5: 2
+Sigma 0 2 -> out 5 0/5: 1
+Sigma 0 3 -> out 4 4/5: 4
+Sigma 0 4 -> out 4 3/5: 1
+Sigma 0 5 -> in 1 1: 1
+Sigma 1 0 -> in 7 2: 2
+Sigma 1 1 -> in 0 5: 2
+Sigma 1 4 -> in 3 0: 1
+Sigma 1 5 -> in 4 0: 1
+Sigma 2 2 -> out 4 0/5: 1
+Sigma 2 3 -> out 3 2/3: 1
+Sigma 2 4 -> out 3 1/3: 1
+Sigma 2 5 -> in 3 1: 1
+Sigma 3 0 -> in 1 4: 1
+Sigma 3 1 -> in 2 5: 1
+Sigma 3 4 -> out 2 2/4: 1
+Sigma 3 5 -> in 4 1: 2
+Sigma 4 0 -> in 1 5: 2
+Sigma 4 1 -> in 3 5: 1
+Sigma 4 3 -> in 5 0: 1
+Sigma 4 4 -> in 6 0: 3
+Sigma 5 0 -> in 4 3: 1
+Sigma 5 1 -> out 2 0/4: 1
+Sigma 5 3 -> out 1 0/2: 1
+Sigma 5 4 -> out 0 2/3: 3
+Sigma 6 0 -> in 4 4: 1
+Sigma 6 1 -> in 5 5: 2
+Sigma 6 2 -> out 0 1/3: 1
+Sigma 6 3 -> out 0 0/3: 1
+Sigma 6 4 -> out 5 4/5: 3
+Sigma 6 5 -> in 7 4: 2
+Sigma 7 0 -> out 5 2/5: 1
+Sigma 7 1 -> in 0 0: 1
+Sigma 7 2 -> in 1 0: 2
+Sigma 7 3 -> in 4 5: 2
+Sigma 7 5 -> out 5 3/5: 3
+Phi 0 4 -> out 4 2/5: 6
+Phi 0 5 -> in 1 1: 2
+Phi 1 0 -> in 7 2: 1
+Phi 1 1 -> in 0 5: 6
+Phi 1 3 -> in 2 0: 1
+Phi 1 4 -> in 3 0: 3
+Phi 1 5 -> in 4 0: 6
+Phi 2 0 -> in 1 3: 1
+Phi 2 1 -> out 4 0/5: 1
+Phi 2 4 -> out 3 1/4: 2
+Phi 2 5 -> in 3 1: 6
+Phi 3 0 -> in 1 4: 7
+Phi 3 1 -> in 2 5: 2
+Phi 3 4 -> out 2 2/4: 6
+Phi 3 5 -> in 4 1: 1
+Phi 4 0 -> in 1 5: 1
+Phi 4 1 -> in 3 5: 6
+Phi 4 4 -> in 6 0: 1
+Phi 4 5 -> in 7 3: 2
+Phi 5 4 -> out 0 4/5: 1
+Phi 5 5 -> in 6 1: 2
+Phi 6 0 -> in 4 4: 2
+Phi 6 1 -> in 5 5: 1
+Phi 6 4 -> out 0 1/5: 2
+Phi 6 5 -> in 7 4: 1
+Phi 7 2 -> in 1 0: 6
+Phi 7 3 -> in 4 5: 1
+Phi 7 4 -> in 6 5: 2
+Phi 7 5 -> out 0 0/5: 1
+Psi 0 4 -> out 4 2/5: 1
+Psi 0 5 -> in 1 1: 2
+Psi 1 0 -> in 7 2: 2
+Psi 1 1 -> in 0 5: 1
+Psi 1 4 -> in 3 0: 2
+Psi 1 5 -> in 4 0: 1
+Psi 2 4 -> out 3 1/4: 2
+Psi 2 5 -> in 3 1: 1
+Psi 3 0 -> in 1 4: 1
+Psi 3 1 -> in 2 5: 2
+Psi 3 4 -> out 2 2/4: 1
+Psi 3 5 -> in 4 1: 2
+Psi 4 0 -> in 1 5: 2
+Psi 4 1 -> in 3 5: 1
+Psi 4 4 -> in 6 0: 2
+Psi 5 4 -> out 1 1/4: 2
+Psi 6 1 -> in 5 5: 2
+Psi 6 5 -> in 7 4: 2
+Psi 7 2 -> in 1 0: 1
+Psi 7 3 -> in 4 5: 2
+Psi 7 5 -> out 0 0/3: 2
+
+# DOWN rows fired (type edge [mark] -> slot edge: count)
+Gamma 0 [0/3] -> 7 5: 4
+Gamma 0 [1/3] -> 6 4: 1
+Gamma 0 [2/3] -> 6 3: 2
+Gamma 1 [1/3] -> 5 4: 3
+Gamma 1 [2/3] -> 5 3: 1
+Gamma 2 [0/5] -> 5 2: 2
+Gamma 2 [3/5] -> 3 4: 2
+Gamma 2 [4/5] -> 3 3: 2
+Gamma 3 [0/5] -> 3 2: 3
+Gamma 3 [1/5] -> 3 1: 3
+Gamma 3 [2/5] -> 1 3: 1
+Gamma 3 [3/5] -> 1 2: 2
+Gamma 3 [4/5] -> 0 4: 1
+Gamma 5 [0/2] -> 0 1: 1
+Gamma 5 [1/2] -> 7 0: 2
+Delta 0 [0/5] -> 7 5: 1
+Delta 0 [1/5] -> 6 4: 2
+Delta 0 [2/5] -> 6 3: 1
+Delta 0 [4/5] -> 5 4: 3
+Delta 2 [1/4] -> 4 2: 1
+Delta 2 [2/4] -> 3 4: 2
+Delta 2 [3/4] -> 3 3: 1
+Delta 3 [1/3] -> 2 4: 1
+Delta 3 [2/3] -> 2 3: 2
+Delta 4 [0/5] -> 2 2: 1
+Delta 4 [2/5] -> 1 2: 1
+Delta 4 [3/5] -> 0 4: 2
+Delta 5 [0/3] -> 0 2: 3
+Delta 5 [1/3] -> 0 1: 1
+Delta 5 [2/3] -> 7 0: 1
+Theta 0 [1/5] -> 6 4: 1
+Theta 0 [3/5] -> 6 2: 1
+Theta 0 [4/5] -> 5 4: 1
+Theta 1 [0/2] -> 5 3: 1
+Theta 2 [0/6] -> 5 1: 1
+Theta 2 [2/6] -> 3 4: 1
+Theta 3 [0/2] -> 2 3: 1
+Theta 4 [4/5] -> 0 2: 1
+Theta 5 [1/2] -> 7 0: 1
+Lambda 0 [4/5] -> 5 4: 1
+Lambda 2 [1/4] -> 4 2: 1
+Lambda 2 [3/4] -> 3 3: 1
+Lambda 3 [1/3] -> 2 4: 1
+Lambda 4 [2/6] -> 1 2: 1
+Lambda 4 [4/6] -> 0 3: 1
+Xi 0 [0/3] -> 7 5: 1
+Xi 0 [1/3] -> 6 4: 1
+Xi 0 [2/3] -> 6 3: 2
+Xi 1 [1/4] -> 5 4: 2
+Xi 2 [2/6] -> 3 4: 1
+Xi 3 [0/2] -> 2 3: 1
+Xi 4 [2/5] -> 0 4: 4
+Xi 5 [1/2] -> 7 0: 2
+Pi 0 [0/3] -> 7 5: 1
+Pi 0 [1/3] -> 6 4: 1
+Pi 1 [1/4] -> 5 4: 2
+Pi 2 [2/4] -> 3 4: 1
+Pi 3 [1/3] -> 2 4: 1
+Pi 3 [2/3] -> 2 3: 1
+Pi 4 [0/6] -> 2 2: 4
+Pi 4 [3/6] -> 0 4: 1
+Sigma 0 [0/3] -> 6 3: 1
+Sigma 0 [1/3] -> 6 2: 2
+Sigma 0 [2/3] -> 5 4: 1
+Sigma 1 [0/2] -> 5 3: 1
+Sigma 1 [1/2] -> 5 2: 1
+Sigma 2 [2/4] -> 3 4: 2
+Sigma 3 [1/3] -> 2 4: 1
+Sigma 3 [2/3] -> 2 3: 1
+Sigma 4 [0/5] -> 2 2: 1
+Sigma 4 [3/5] -> 0 4: 1
+Sigma 4 [4/5] -> 0 3: 1
+Sigma 5 [0/5] -> 0 2: 4
+Sigma 5 [1/5] -> 0 1: 1
+Sigma 5 [2/5] -> 7 0: 1
+Sigma 5 [3/5] -> 7 5: 3
+Sigma 5 [4/5] -> 6 4: 4
+Phi 0 [0/5] -> 7 5: 6
+Phi 0 [1/5] -> 6 4: 1
+Phi 0 [4/5] -> 5 4: 2
+Phi 2 [2/4] -> 3 4: 1
+Phi 3 [1/4] -> 2 4: 6
+Phi 3 [3/4] -> 2 2: 1
+Phi 4 [2/5] -> 0 4: 2
+Psi 0 [0/3] -> 7 5: 1
+Psi 0 [1/3] -> 6 4: 2
+Psi 2 [2/4] -> 3 4: 2
+Psi 3 [1/4] -> 2 4: 1
+Psi 4 [2/5] -> 0 4: 2
+
+# PAIR rows fired
+Gamma 2>5: 10
+Gamma 3>4: 7
+Gamma 4>3: 10
+Gamma 5>2: 14
+Delta 0>5: 14
+Delta 1>4: 13
+Delta 4>1: 14
+Delta 5>0: 10
+Theta 0>5: 1
+Theta 1>4: 2
+Theta 3>2: 2
+Theta 4>1: 1
+Theta 5>0: 4
+Lambda 0>1: 2
+Lambda 4>5: 2
+Xi 2>3: 13
+Xi 3>2: 6
+Xi 4>5: 6
+Xi 5>4: 6
+Pi 4>5: 6
+Pi 5>4: 13
+Sigma 0>1: 14
+Sigma 1>0: 10
+Sigma 4>5: 7
+Sigma 5>4: 10
+Phi 0>1: 20
+Phi 1>0: 17
+Phi 4>5: 17
+Phi 5>4: 17
+Psi 4>5: 18
+Psi 5>4: 17
