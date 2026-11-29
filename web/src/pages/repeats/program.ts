@@ -42,28 +42,54 @@ export interface Program {
   readonly start: number;
 }
 
-/** The program for layers 0 to `layer` (0 is the first). */
+/**
+ * The program for layers 0 to `layer` (0 is the first): the breakdown the
+ * page shows. `main` is written in the pieces of layer 0, and a piece in the
+ * pieces it is cut into at the next layer, down to `layer`, where it is
+ * written in letters. A piece with a class is drawn by the class's name; one
+ * with none is written out where it stands, in its own pieces. Every class
+ * keeps its name however few times it is written, since it has at least two
+ * copies in the circuit. Only names `main` leads to are defined.
+ */
 export function programOf(a: Analysis, layer: number): Program {
   const n = a.word.length;
+  const layers = a.layers.slice(0, layer + 1).map((l) => l.pieces);
   const wordAt = (p: Piece): string => (p.start + p.length <= n ? a.word.slice(p.start, p.start + p.length) : a.word.slice(p.start) + a.word.slice(0, p.start + p.length - n));
-  const item = (p: Piece): string => (p.cls === null ? wordAt(p) : MARK[p.drawing!](className(p.cls)));
-  const defs = new Map<number, string>();
-  for (let k = 0; k <= layer; k++) {
-    const pieces = a.layers[k].pieces;
-    const below = k < layer ? a.layers[k + 1].pieces : null;
+  // per layer and piece: the pieces of the next layer it is cut into, as a range of indices
+  const parts = layers.slice(0, -1).map((pieces, k) => {
     let j = 0;
-    for (const p of pieces) {
-      // the pieces of the next layer that this one is cut into
-      const parts: Piece[] = [];
-      if (below) for (let len = 0; len < p.length; j++) { parts.push(below[j]); len += below[j].length; }
-      if (p.cls === null || defs.has(p.cls) || p.drawing !== 'forwards') continue;
-      if (parts.length > 1) defs.set(p.cls, body(parts.map(item)));
-      else if (!below) defs.set(p.cls, a.classes[p.cls].word);
+    return pieces.map((p): [number, number] => {
+      const from = j;
+      for (let len = 0; len < p.length; j++) len += layers[k + 1][j].length;
+      return [from, j];
+    });
+  });
+  // per class: its first piece drawn forwards, which is the one its word is read from
+  const home = new Map<number, [number, number]>();
+  layers.forEach((pieces, k) => pieces.forEach((p, i) => { if (p.cls !== null && p.drawing === 'forwards' && !home.has(p.cls)) home.set(p.cls, [k, i]); }));
+
+  const defs = new Map<number, string>();
+  /** A piece written in the pieces below it. */
+  const inside = (k: number, i: number): string[] => {
+    if (k === layer) return [wordAt(layers[k][i])];
+    const [from, to] = parts[k][i];
+    if (to - from === 1) return inside(k + 1, from);
+    return Array.from({ length: to - from }, (_, d) => item(k + 1, from + d)).flat();
+  };
+  /** A piece as it is written in its parent. */
+  const item = (k: number, i: number): string[] => {
+    const p = layers[k][i];
+    if (p.cls === null) return inside(k, i);
+    if (!defs.has(p.cls)) {
+      defs.set(p.cls, '');
+      defs.set(p.cls, body(inside(...home.get(p.cls)!)));
     }
-  }
+    return [MARK[p.drawing!](className(p.cls))];
+  };
+  const main = body(layers[0].flatMap((_, i) => item(0, i)));
   const lines = [...defs].sort((x, y) => x[0] - y[0]).map(([id, text]) => `${className(id)} = ${text}`);
-  lines.push(`main = ${body(a.layers[0].pieces.map(item))}`);
-  return { text: lines.join('\n') + '\n', start: a.layers[0].pieces[0].start };
+  lines.push(`main = ${main}`);
+  return { text: lines.join('\n') + '\n', start: layers[0][0].start };
 }
 
 /** The program as hexturtle reads it from an address: UTF-8, then base64url without padding. */

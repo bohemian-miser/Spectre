@@ -161,6 +161,34 @@ describe('the hexturtle program', () => {
     expect(payloadOf('~A?>')).not.toMatch(/[+/=]/);
   });
 
+  it('defines only pieces that main leads to, each once', () => {
+    for (const a of analyses.values()) {
+      a.layers.forEach((_, k) => {
+        const defs = new Map(programOf(a, k).text.trim().split('\n').map((l) => l.split(' = ') as [string, string]));
+        const reached = new Set(['main']);
+        const todo = ['main'];
+        while (todo.length) {
+          for (const name of defs.get(todo.pop()!)!.match(/[A-Za-z][A-Za-z0-9]*/g) ?? []) {
+            if (defs.has(name) && !reached.has(name)) { reached.add(name); todo.push(name); }
+          }
+        }
+        expect([...defs.keys()].filter((name) => !reached.has(name))).toEqual([]);
+        expect(new Set(defs.values()).size).toBe(defs.size);
+        // every class of the layer shown has its name in the program
+        for (const c of legend(a, k).classes) expect(defs.has(className(c.cls))).toBe(true);
+      });
+    }
+  });
+
+  it('writes a stretch with no class in the pieces below it', () => {
+    // the 303 has two stretches with no copy at layer 1; at layer 2 they hold pieces E and F
+    const a = analyses.get(303)!;
+    expect(programOf(a, 0).text.split('\n')).toHaveLength(3);
+    const main = programOf(a, 1).text.trim().split('\n').pop()!;
+    expect(main).toMatch(/\bE\b/);
+    expect(main).toMatch(/\bF\b/);
+  });
+
   it.skipIf(!there)('expands back to the turn word at every layer', () => {
     const turtle = createRequire(import.meta.url)(file) as { parse(t: string): unknown; expand(p: unknown): { turns: number[] }; wordOf(t: number[]): string };
     for (const a of analyses.values()) {
