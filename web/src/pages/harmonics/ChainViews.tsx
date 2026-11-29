@@ -15,9 +15,9 @@ import { Viewer, type Lines, type Mark, type ViewerApi } from '../buildup/Viewer
 import type { PointSource } from '../buildup/viewer';
 import { linkBox, supertileAt } from './chainLink';
 import type { HarmonicsClient, HarmonicsResult } from './harmonicsJob';
-import { SUPERTILE_CAP, type Agreement, type ChainPicture, type Side } from './pairView';
+import { PLACE_CAP, SUPERTILE_CAP, type Agreement, type ChainPicture, type Side, type Supertile, type ViewOutlines } from './pairView';
 import { DRAW_WARN } from './levelWalk';
-import { FOLDS, holds, lit, runLines, type ChainRows, type Fold, type Hovered, type Ranges, type Run, type RunAt, type RunLine, type Stop } from './rows';
+import { FOLDS, LIST_CAP, holds, lit, runLines, type ChainRows, type Fold, type Hovered, type Ranges, type Run, type RunAt, type RunLine, type Stop } from './rows';
 import { memberWidth, useStickyRow, useWidth } from './stickyRow';
 import type { Scored } from './similarity';
 import '../../styles/buildup.css';
@@ -38,7 +38,7 @@ const nameOf = (c: MemberInfo): string => c.label ?? short(c);
 const linkOf = (s: { path: string; link?: string }): string => s.link ?? s.path;
 
 /** What the views ask of the engine: the members over their supertiles, their rows, and one drawn finer for a view. */
-export type ChainSource = Pick<HarmonicsClient, 'picture' | 'rows' | 'detail'>;
+export type ChainSource = Pick<HarmonicsClient, 'picture' | 'rows' | 'detail'> & Partial<Pick<HarmonicsClient, 'tiles'>>;
 /** Points a thumbnail is drawn through, at most. */
 export const THUMB_POINTS = 3000;
 /** Crossings in view a member is drawn through before the drawing stops at a coarser level. */
@@ -305,6 +305,11 @@ export function CircuitTable(props: {
 }
 
 const NONE: ReadonlySet<number> = new Set();
+const EMPTY: readonly Float64Array[] = [];
+/** Supertile boundaries: a mid grey, apart from the circuit's line (the text colour) in either theme and from every type's fill. */
+const SEAM = 'rgba(128,128,128,0.9)';
+/** Supertiles by place: only this member runs through it; only the neighbour does. */
+const PLACE = { alone: '#d03b2f', absent: '#2a78d6', differ: '#d9930d' };
 
 const STEP: Record<Agreement, { mark: string; title: string }> = {
   same: {
@@ -327,6 +332,7 @@ interface Detail {
   readonly stop: number;
   readonly pts: Float64Array;
   readonly capped: boolean;
+  readonly outlines?: ViewOutlines;
 }
 
 /** One member over its supertiles in a pan and zoom view. */
@@ -337,6 +343,10 @@ function MemberView(props: {
   detail: Detail | null;
   /** Supertiles lit by a hover (indices into `side.supertiles`). */
   lit: ReadonlySet<number>;
+  /** The supertiles of the visits hovered in the rows, at their own level. */
+  shown: readonly Float64Array[];
+  /** Colour the supertiles by place against the neighbour's, not by type. */
+  byPlace: boolean;
   fitKey: string;
   apiRef: React.MutableRefObject<ViewerApi | null>;
   onView: (b: Box, resized: boolean) => void;
@@ -360,28 +370,51 @@ function MemberView(props: {
     }),
     [pts, detail, props.fitKey],
   );
+  // the boundaries worked out for the view, where they follow the tiles further down than the picture's
+  const finer = useMemo(() => {
+    const o = detail?.outlines;
+    return o && o.straight < side.straight ? { straight: o.straight, by: new Map(o.list.map((x) => [x.path, x])) } : null;
+  }, [detail, side]);
+  const shapeOf = (s: Supertile): Float64Array => closed(finer?.by.get(s.path)?.outline ?? s.outline);
   const marks = useMemo(() => {
-    const out: Mark[] = side.supertiles.map((s) => ({
-      pts: closed(s.outline),
-      color: rgba(tileColorHex(s.type), 0.9),
+    // supertiles in view the picture leaves out, past its first `SUPERTILE_CAP`
+    const drawn = new Set(side.supertiles.map((s) => s.path));
+    const extra = finer ? [...finer.by.values()].filter((x) => !drawn.has(x.path)) : [];
+    if (props.byPlace && side.places) {
+      const hue = (s: Supertile) => (s.alone ? PLACE.alone : s.passes && s.passes[0] !== s.passes[1] ? PLACE.differ : null);
+      const out: Mark[] = side.supertiles.map((s) => {
+        const h = hue(s);
+        return { pts: shapeOf(s), color: h ?? SEAM, width: h ? 1.4 : 0.6, fill: h ? rgba(h, s.alone ? 0.6 : 0.4) : 'rgba(120,130,125,0.13)' };
+      });
+      for (const x of extra) out.push({ pts: closed(x.outline), color: SEAM, width: 0.6 });
+      for (const g of side.ghosts ?? []) out.push({ pts: closed(g.outline), color: PLACE.absent, width: 1.4, fill: rgba(PLACE.absent, 0.45) });
+      return () => out;
+    }
+    const out: Mark[] = [...side.supertiles.map((s) => ({ type: s.type, pts: shapeOf(s) })), ...extra.map((x) => ({ type: x.type, pts: closed(x.outline) }))].map((s) => ({
+      pts: s.pts,
+      color: SEAM,
       width: 0.7,
       fill: rgba(tileColorHex(s.type), 0.32),
     }));
-    for (const s of side.supertiles) if (s.unshared) out.push({ pts: closed(s.outline), color: '#eb6834', width: 2.6 });
-    for (const s of side.supertiles) if (s.matched) out.push({ pts: closed(s.outline), color: '#6250d6', width: 2.6 });
+    for (const s of side.supertiles) if (s.unshared) out.push({ pts: shapeOf(s), color: '#eb6834', width: 2.6 });
+    for (const s of side.supertiles) if (s.matched) out.push({ pts: shapeOf(s), color: '#6250d6', width: 2.6 });
     return () => out;
-  }, [side]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side, props.byPlace, finer]);
   const live = useMemo(
     () =>
-      [...props.lit].map(
+      props.shown.length
+        ? props.shown.map((o): Mark => ({ pts: closed(o), color: '#2a78d6', width: 2.6, fill: 'rgba(42,120,214,0.28)' }))
+        : [...props.lit].map(
         (t): Mark => ({
-          pts: closed(side.supertiles[t].outline),
+          pts: shapeOf(side.supertiles[t]),
           color: '#2a78d6',
           width: 2.6,
           fill: 'rgba(42,120,214,0.28)',
         }),
       ),
-    [props.lit, side],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.lit, props.shown, side, finer],
   );
   const h = props.lit.size === 1 ? side.supertiles[[...props.lit][0]] : null;
   const unshared = side.supertiles.filter((s) => s.unshared).length;
@@ -406,6 +439,17 @@ function MemberView(props: {
         {side.supertiles.length && side.count > side.supertiles.length ? ` (the first ${nf(SUPERTILE_CAP)} drawn)` : ''}
         {unshared ? `; ${nf(unshared)} hold visits its neighbour lacks` : ''}
         {matched ? `; ${nf(matched)} matched with its neighbour's` : ''}.
+        {side.places ? (
+          <span data-testid="harm-places">
+            {' '}
+            By place: {nf(side.places.same)} entered as often as in its neighbour,{' '}
+            <b style={{ color: PLACE.differ }}>{nf(side.places.differ)} more or less often</b>, <b style={{ color: PLACE.alone }}>{nf(side.places.alone)} only here</b>,{' '}
+            <b style={{ color: PLACE.absent }}>{nf(side.places.absent)} only in its neighbour</b>.
+          </span>
+        ) : props.byPlace ? (
+          <span data-testid="harm-places"> Not compared by place: born in another type than its neighbour, or over {nf(PLACE_CAP)} visits at this level.</span>
+        ) : null}
+        {side.supertiles.length && (finer?.straight ?? side.straight) > 0 ? ` Boundaries straight below level ${finer?.straight ?? side.straight}; zoom in for the tiles' edges.` : ''}
         {detail ? (
           <span className="harm-detail-note">
             {' '}
@@ -413,7 +457,13 @@ function MemberView(props: {
             {detail.capped ? `, through ${nf(detail.pts.length / 2 - 1)} of its crossings` : ''}.
           </span>
         ) : null}
-        {h ? <span className="harm-hover-note"> {`${h.type} ${h.path}`}</span> : null}
+        {h ? (
+          <span className="harm-hover-note">
+            {' '}
+            {`${h.type} ${h.path}`}
+            {h.passes ? `: entered ${nf(h.passes[0])} time${h.passes[0] === 1 ? '' : 's'}, ${nf(h.passes[1])} in its neighbour` : ''}
+          </span>
+        ) : null}
       </figcaption>
       <Viewer
         frame={frame}
@@ -466,6 +516,8 @@ export function ChainCanvas(props: {
   setK: (k: number) => void;
   /** Supertiles lit by a hover, per member. */
   lit: readonly ReadonlySet<number>[];
+  /** Per member, the supertiles of the visits hovered in the rows, at their own level; these are lit when given. */
+  shown?: readonly (readonly Float64Array[])[];
   onHover: (path: string | null) => void;
   onPicture: (p: ChainPicture) => void;
   /** What the readings fold, for the =/≠ marks and the outlined supertiles. */
@@ -474,6 +526,7 @@ export function ChainCanvas(props: {
   brief?: boolean;
 }): JSX.Element {
   const { client, members, circuits, hi } = props;
+  const [byPlace, setByPlace] = useState(false);
   const [picture, setPicture] = useState<ChainPicture | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [link, setLink] = useState(true);
@@ -572,6 +625,11 @@ export function ChainCanvas(props: {
           <label className="harm-check">
             <input type="checkbox" checked={link} onChange={(e) => setLink(e.target.checked)} data-testid="harm-link" /> Link views
           </label>
+          {members.length > 1 ? (
+            <label className="harm-check" title="Colour each supertile by whether the neighbouring member (two levels apart) runs through the supertile at the same slot path">
+              <input type="checkbox" checked={byPlace} onChange={(e) => setByPlace(e.target.checked)} data-testid="harm-by-place" /> Differences by place
+            </label>
+          ) : null}
           <button
             type="button"
             onClick={() =>
@@ -627,6 +685,8 @@ export function ChainCanvas(props: {
                 step={j ? current.steps[j - 1] : null}
                 detail={details[j] ?? null}
                 lit={props.lit[j] ?? NONE}
+                shown={props.shown?.[j] ?? EMPTY}
+                byPlace={byPlace}
                 fitKey={`${key} ${at}`}
                 apiRef={apis.current[j]}
                 onView={(b, resized) => onView(j, b, resized)}
@@ -816,10 +876,24 @@ function ReadingRows(props: {
   circuits: readonly MemberInfo[];
   ranges: readonly (readonly (Ranges | undefined)[])[] | null;
   onHover: (h: Hovered | null) => void;
+  /** Draw the row at this depth above. */
+  onDraw: (d: number) => void;
+  /** Whether the lighting comes from the drawing: lit visits are then scrolled into view in their rows. */
+  follow: boolean;
   /** Leave out the runs summary. */
   brief?: boolean;
 }): JSX.Element {
   const { rows, members, circuits } = props;
+  const wrap = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!props.follow || !props.ranges) return;
+    for (const box of wrap.current?.querySelectorAll<HTMLElement>('.harm-tokens') ?? []) {
+      const first = box.querySelector<HTMLElement>('.is-lit');
+      if (!first) continue;
+      const top = first.offsetTop - box.offsetTop;
+      if (top < box.scrollTop || top + first.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = Math.max(0, top - box.clientHeight / 3);
+    }
+  }, [props.follow, props.ranges]);
   const depth = rows.members[0].levels.length;
   const cols = {
     gridTemplateColumns: `repeat(${members.length}, minmax(0, 1fr))`,
@@ -852,7 +926,7 @@ function ReadingRows(props: {
   };
   return (
     <>
-      <div className="harm-rows" data-testid="harm-rows">
+      <div className="harm-rows" data-testid="harm-rows" ref={wrap}>
         <div className="harm-cols" style={cols}>
           {members.map((m) => (
             <div key={m} className="harm-col-head">
@@ -864,11 +938,20 @@ function ReadingRows(props: {
               const lv = mr.levels[d];
               const r = props.ranges?.[j]?.[d];
               return (
-                <div key={`${j} ${d}`} className={`harm-row${d === depth - 1 ? ' is-drawn' : ''}`} data-testid="harm-row" data-level={lv.level}>
+                <div key={`${j} ${d}`} className={`harm-row${d === rows.drawn ? ' is-drawn' : ''}`} data-testid="harm-row" data-level={lv.level}>
                   <div className="harm-xhead">
                     level {lv.level} · {nf(lv.raw)} visit{lv.raw === 1 ? '' : 's'}
-                    {lv.raw > lv.keep.length ? `, ${nf(lv.raw - lv.keep.length)} back and forth` : ''}
-                    {d === depth - 1 ? ' · drawn above' : ''}
+                    {lv.raw > lv.keep.length ? `, ${nf(lv.raw - lv.keep.length)} folded` : ''}
+                    {d === rows.drawn ? (
+                      ' · drawn above'
+                    ) : (
+                      <>
+                        {' · '}
+                        <button type="button" className="harm-draw-row" onClick={() => props.onDraw(d)} data-testid="harm-draw-row">
+                          draw
+                        </button>
+                      </>
+                    )}
                   </div>
                   <div className="harm-tokens" onMouseLeave={() => props.onHover(null)}>
                     {lv.items.map((it, q) => {
@@ -935,6 +1018,11 @@ function ReadingRows(props: {
             }),
           )}
         </div>
+        {rows.lowest > 0 ? (
+          <p className="shapes-note">
+            Rows below level {rows.lowest} of the {nameOf(circuits[members[0]])} are not listed: a member has over {nf(LIST_CAP)} visits there.
+          </p>
+        ) : null}
       </div>
       {props.brief ? null : (
         <RunSummary
@@ -1001,6 +1089,26 @@ export function ChainWorkspace(props: {
     [picture, at, members.length],
   );
   const lighting = useMemo(() => (current && paths && hover ? lit(current, hover, paths) : null), [current, paths, hover]);
+  // a visit hovered in the rows: its supertile at its own level, and the visits lit with it in the other members', whatever level is drawn
+  const [shown, setShown] = useState<readonly (readonly Float64Array[])[]>([]);
+  useEffect(() => {
+    if (!current || !lighting || hover?.kind !== 'visit' || !client.tiles) {
+      setShown([]);
+      return;
+    }
+    let on = true;
+    const d = hover.d;
+    Promise.all(
+      members.map((m, j) => {
+        const r = lighting.ranges[j]?.[d];
+        return r?.length ? client.tiles!(m, current.members[j].levels[d].level, r).catch(() => []) : Promise.resolve([]);
+      }),
+    ).then((all) => on && setShown(all.map((list) => list.map((g) => g.outline))));
+    return () => {
+      on = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [client, current, lighting, hover]);
   return (
     <>
       <ChainCanvas
@@ -1012,6 +1120,7 @@ export function ChainWorkspace(props: {
         hi={hi}
         setK={setK}
         lit={lighting?.tiles ?? []}
+        shown={shown}
         onHover={(p) => setHover(p ? { kind: 'tile', path: p } : null)}
         onPicture={setPicture}
         fold={fold}
@@ -1019,8 +1128,8 @@ export function ChainWorkspace(props: {
       />
       <h3>Rows of visits</h3>
       <div className="harm-canvas-controls">
-        <span className="harm-show" role="radiogroup" aria-label="What the readings fold">
-          Fold:
+        <span className="harm-show" role="radiogroup" aria-label="What these rows fold">
+          Fold in these rows and the drawing&apos;s = and ≠:
           {FOLDS.map((f) => (
             <label key={f.id} className="harm-check">
               <input
@@ -1038,19 +1147,18 @@ export function ChainWorkspace(props: {
           ))}
         </span>
       </div>
-      {props.brief ? null : (
-        <p className="shapes-note">
-          Each member read level by level, from the children of its birth supertile down to the level drawn above: every visit to a supertile in order, as type
-          and slot, with what the fold removes gathered into chips: ↔ for weaving back and forth across a seam, a dotted ⤳ for a detour that leaves and comes
-          back the same way. Folding weaving only keeps the detours as visits, dotted, and outlines in dashed red those the neighbouring member has no visit to
-          match. Hovering a visit lights the visits it expands into below and the supertiles it reaches in the drawing, in every member through the readings.
-          Clicking a chip opens the run and the runs matched with it in the other members, between the same two kept visits; a dashed red chip has no match in
-          the neighbouring member.
-        </p>
-      )}
       {error ? <p className="shapes-note">Could not read the rows: {error}</p> : null}
       {current ? (
-        <ReadingRows rows={current} members={members} circuits={circuits} ranges={lighting?.ranges ?? null} onHover={setHover} brief={props.brief} />
+        <ReadingRows
+          rows={current}
+          members={members}
+          circuits={circuits}
+          ranges={lighting?.ranges ?? null}
+          onHover={setHover}
+          onDraw={(d) => setK(hi - d)}
+          follow={hover?.kind === 'tile'}
+          brief={props.brief}
+        />
       ) : error ? null : (
         <p className="shapes-note">Reading…</p>
       )}

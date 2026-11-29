@@ -32,8 +32,8 @@ describe('the row of views', () => {
       expect(h).toBeLessThanOrEqual(last);
       last = h;
     }
-    // about 35 to 40 per cent of the screen, captions included
-    expect((min + 50) / vh).toBeGreaterThanOrEqual(0.35);
-    expect((min + 50) / vh).toBeLessThanOrEqual(0.4);
+    // about half the screen, captions included
+    expect((min + 50) / vh).toBeGreaterThanOrEqual(0.45);
+    expect((min + 50) / vh).toBeLessThanOrEqual(0.52);
   });
 });

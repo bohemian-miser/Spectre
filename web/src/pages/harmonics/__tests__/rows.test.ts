@@ -14,7 +14,7 @@ import { wordKey } from '../../foundations/foundations';
 import { THUMB_VISITS } from '../found';
 import { THUMB_POINTS } from '../ChainViews';
 import { alignReadings, sameCyclic, visitsAt, type Visit } from '../readings';
-import { below, lit, pairReadings, runLines, RUN_ENDS, weaveKeep } from '../rows';
+import { below, lit, pairPlaces, pairReadings, runLines, RUN_ENDS, weaveKeep } from '../rows';
 
 type Tagged = Visit & { at: number };
 
@@ -202,7 +202,8 @@ describe.each(['000100000', '140000001'])('rows of 023468 / %s', (combo) => {
         const a = r.circuits[chain.members[j]], b = r.circuits[chain.members[j + 1]];
         const ta = r.circuits[chain.members[j]].readings.find((x) => x.level === a.level - 1 - d)!.tokens;
         const tb = r.circuits[chain.members[j + 1]].readings.find((x) => x.level === b.level - 1 - d)!.tokens;
-        if (!sameCyclic(ta, tb)) expect(p).toEqual(pairReadings(ta, tb));
+        // members born in the same type are paired by place, whatever their readings
+        if (!sameCyclic(ta, tb)) expect(p).not.toBeNull();
         if (!p) return;
         // the same readings: a rotation, either way round
         if (sameCyclic(ta, tb)) {
@@ -210,7 +211,8 @@ describe.each(['000100000', '140000001'])('rows of 023468 / %s', (combo) => {
           p.ab.forEach((q, i) => expect(q).toBe((p.ab[0] + i * step) % tb.length));
         }
         p.ab.forEach((q, i) => { if (q >= 0) { expect(tb[q]).toBe(ta[i]); paired++; } });
-        if (!sameCyclic(ta, tb)) expect(Array.from(p.ab, (q) => q >= 0)).toEqual(alignReadings(ta, tb)!.matchedA);
+        // by place no fewer are paired than the alignment of the readings matches
+        if (!sameCyclic(ta, tb)) expect(p.ab.filter((q) => q >= 0).length).toBeGreaterThanOrEqual(alignReadings(ta, tb)!.matchedA.filter(Boolean).length);
       }),
     );
     expect(paired).toBeGreaterThan(0);
@@ -251,5 +253,20 @@ describe('pairing readings', () => {
     expect(Array.from(p.ab)).toEqual([2, 1, 0]);
     const q = pairReadings(a, ['D<1', 'X<5', 'S<4'])!;
     expect(Array.from(q.ab)).toEqual([0, -1, 2]);
+  });
+});
+
+describe('pairing by place', () => {
+  it('pairs visits to the same supertile, in order round the loop, either way round', () => {
+    // the same loop read backwards from another start
+    expect([...pairPlaces([1, 2, 3, 4], [4, 3, 2, 1]).ab]).toEqual([3, 2, 1, 0]);
+    // a supertile visited twice: its visits paired in order from the supertiles visited once
+    const p = pairPlaces([1, 2, 1, 3], [1, 3, 1, 2]);
+    expect([...p.ab]).toEqual([2, 3, 0, 1]);
+    expect([...p.ba]).toEqual([2, 3, 0, 1]);
+    // a supertile only one visits is left unpaired, and an extra visit to a shared one
+    const q = pairPlaces([1, 2, 3], [1, 9, 2, 3, 2]);
+    expect([...q.ab]).toEqual([0, 2, 3]);
+    expect([...q.ba]).toEqual([0, -1, 1, 2, -1]);
   });
 });

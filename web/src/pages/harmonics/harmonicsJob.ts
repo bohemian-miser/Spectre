@@ -10,7 +10,7 @@ import type { Box } from '../../lib/viewport';
 import { CircuitShapes, distinctCircuits, familyOf, type BornCircuit } from '../shapes/circuitShapes';
 import { Geometry, walkedLine } from '../buildup/viewer';
 import { chainRows, CircuitRows, READ_CAP, type ChainRows, type Fold } from './rows';
-import { chainPicture, SUPERTILE_CAP, type ChainPicture } from './pairView';
+import { chainPicture, fineFor, ghostAt, outlinesIn, SUPERTILE_CAP, type Ghost, type ChainPicture, type ViewOutlines } from './pairView';
 import { arcsOf, circuitDescent, levelLine, visitsIn, type Descent } from './levelWalk';
 import { chainsOf, closestInFamily, harmonicLinks, nearLinks, type Chain, type Link, type Near } from './chains';
 import { alignReadings, extraRuns, readDown, sameCyclic, type Alignment, type Reading } from './readings';
@@ -75,6 +75,9 @@ interface FoundMember {
   readonly descent: Descent;
   readonly info: CircuitInfo;
 }
+
+/** Supertiles lit for a hover in the rows, at most. */
+export const TILES_LIT = 200;
 
 export class HarmonicsEngine {
   /** The renormalisation, built up level by level. */
@@ -275,11 +278,36 @@ export class HarmonicsEngine {
 
   /**
    * Circuit `ci` drawn down to a level for a view (y up, its birth frame):
-   * as fine as `level - 2` while the crossings in view stay within about
-   * `budget`, children out of view passed over (`buildup/viewer.ts`). At
+   * the lowest level, down to the tiles, whose crossings in view stay within
+   * about `budget`, children out of view passed over (`buildup/viewer.ts`). At
    * `level` itself it is thinned to `budget` points when over, and `capped`.
    */
-  detail(ci: number, level: number, view: Box | null, budget: number): { stop: number; pts: Float64Array; capped: boolean } {
+  detail(ci: number, level: number, view: Box | null, budget: number): { stop: number; pts: Float64Array; capped: boolean; outlines?: ViewOutlines } {
+    const line = this.detailLine(ci, level, view, budget);
+    const outlines = view ? outlinesIn(this.descentOf(ci), level, view) : null;
+    return outlines ? { ...line, outlines } : line;
+  }
+
+  /**
+   * The supertiles circuit `ci` runs through in visits [from, to) of its
+   * row at a level (`rows.ts`), each once, the first `TILES_LIT` of them,
+   * with their boundaries: what a visit hovered in the rows is, whatever
+   * level is drawn. None for a member whose visits are not placed under a
+   * birth supertile.
+   */
+  tiles(ci: number, level: number, ranges: readonly (readonly [number, number])[]): Ghost[] {
+    const rows = this.circuitRows(ci);
+    if (!rows.placed()) return [];
+    const c = this.bornOf(ci);
+    const ids = rows.visits(level).id;
+    const seen = new Set<number>();
+    for (const [a, b] of ranges) for (let i = a; i < b && seen.size < TILES_LIT; i++) seen.add(ids[i]);
+    const fine = fineFor(level, seen.size, level);
+    const d = this.descentOf(ci);
+    return [...seen].flatMap((id) => ghostAt(d, c, id, c.level - level, fine) ?? []);
+  }
+
+  private detailLine(ci: number, level: number, view: Box | null, budget: number): { stop: number; pts: Float64Array; capped: boolean } {
     const m = this.extraOf(ci);
     if (m) return foundDetail(m.placed, m.descent, level, view, budget);
     const c = this.bornOf(ci);
@@ -292,7 +320,7 @@ export class HarmonicsEngine {
       const w = Math.max(0, Math.min(x1, view.max.x) - Math.max(x0, view.min.x)), h = Math.max(0, Math.min(y1, view.max.y) - Math.max(y0, view.min.y));
       share = Math.min(1, (4 * w * h) / ((x1 - x0) * (y1 - y0) || 1));
     }
-    for (let s = Math.max(0, level - 2); s <= level; s++) {
+    for (let s = 0; s <= level; s++) {
       if (s < level && visitsIn(d, s) * share > budget) continue;
       if (s === level && !view) return { stop: s, ...levelLine(d, s, budget) };
       const got = walkedLine(
@@ -448,6 +476,7 @@ export type WorkerMessage =
   | { type: 'picture'; members: readonly number[]; k: number; fold: Fold }
   | { type: 'rows'; members: readonly number[]; k: number; fold: Fold }
   | { type: 'detail'; c: number; level: number; view: Box | null; budget: number }
+  | { type: 'tiles'; c: number; level: number; ranges: readonly (readonly [number, number])[] }
   | { type: 'thumbs'; cs: readonly number[]; budget: number }
   | { type: 'similarities'; fold: Fold }
   | { type: 'breakdowns'; cs: readonly number[] }
@@ -470,7 +499,9 @@ export interface HarmonicsClient {
   /** Circuits of the last result read row by row (`rows.ts`). */
   rows(members: readonly number[], k: number, fold?: Fold): Promise<ChainRows>;
   /** A circuit of the last result drawn for a view, as fine as its budget allows. */
-  detail(c: number, level: number, view: Box | null, budget: number): Promise<{ stop: number; pts: Float64Array; capped: boolean }>;
+  detail(c: number, level: number, view: Box | null, budget: number): Promise<{ stop: number; pts: Float64Array; capped: boolean; outlines?: ViewOutlines }>;
+  /** The supertiles a circuit runs through in some visits of its row at a level, with their boundaries. */
+  tiles(c: number, level: number, ranges: readonly (readonly [number, number])[]): Promise<Ghost[]>;
   /** Thumbnails of circuits of the last result. */
   thumbs(cs: readonly number[], budget: number): Promise<{ stop: number; pts: Float64Array }[]>;
   /** Every pair of the last result two levels apart in one family, scored under a fold (`similarity.ts`). */
@@ -552,6 +583,10 @@ export function createHarmonicsClient(opts: { forceSync?: boolean } = {}): Harmo
     detail(c, level, view, budget) {
       if (!worker) return sync(() => need().detail(c, level, view, budget));
       return ask({ type: 'detail', c, level, view, budget });
+    },
+    tiles(c, level, ranges) {
+      if (!worker) return sync(() => need().tiles(c, level, ranges));
+      return ask({ type: 'tiles', c, level, ranges });
     },
     thumbs(cs, budget) {
       if (!worker) return sync(() => need().thumbs(cs, budget));

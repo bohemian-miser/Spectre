@@ -21,7 +21,7 @@ import type { Box } from '../../lib/viewport';
 import { Geometry, walkedLine } from '../buildup/viewer';
 import { middleOf, placeOfPath } from '../buildup/deep';
 import { CircuitRows, chainRows, READ_CAP, type ChainRows, type Fold } from '../harmonics/rows';
-import { drawSide, lineOf, sharedTokens, SUPERTILE_CAP, supertilesOf, unsharedIds, type Agreement, type ChainPicture, type Side } from '../harmonics/pairView';
+import { drawSide, fineFor, lineOf, sharedTokens, SUPERTILE_CAP, supertilesOf, unsharedIds, type Agreement, type ChainPicture, type Side } from '../harmonics/pairView';
 import { arcsOf, circuitDescent, visitsIn, type Descent } from '../harmonics/levelWalk';
 import { cancelOpen, pathOf, type VisitColumns } from '../harmonics/readings';
 import type { BornCircuit, CircuitShapes } from '../shapes/circuitShapes';
@@ -40,6 +40,10 @@ export const specKey = (s: MemberSpec): string =>
 
 /** An open strand's piece read in rows: its ancestors above the arc, the arc's route below. */
 class StrandRows extends CircuitRows {
+  placed(): boolean {
+    return false;
+  }
+
   constructor(
     cs: CircuitShapes,
     readonly strand: Strand,
@@ -89,6 +93,10 @@ class StrandRows extends CircuitRows {
 
 /** A chain member's reading carried up to `level`: its kept visits at each depth below where it closes. */
 class PredictedRows extends CircuitRows {
+  placed(): boolean {
+    return false;
+  }
+
   constructor(
     cs: CircuitShapes,
     readonly from: CircuitRows,
@@ -340,7 +348,7 @@ export class Members {
       if (walked(j)) return { ...drawSide(s.descent!, level, { unshared: unshared(), matched: matched[j], link: links[j] }), open: s.open };
       const v = s.rows.visits(level);
       const { count, supertiles } = supertilesOf(this.cs, v, s.listed!.frames(level), s.rows.c.level - level, unshared(), matched[j], links[j]);
-      return { level, visits: v.type.length, every: 1, count, supertiles, circuit: s.listed!.line(level), open: s.open };
+      return { level, visits: v.type.length, every: 1, count, supertiles, circuit: s.listed!.line(level), open: s.open, straight: level - fineFor(level, Math.min(SUPERTILE_CAP, v.type.length)) };
     });
     return { k, sides, steps };
   }

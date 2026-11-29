@@ -350,7 +350,7 @@ export default function HarmonicsPage(props: { forceSync?: boolean }): JSX.Eleme
                 <output>{Math.round(threshold * 100)}%</output> alike
               </label>
               <span className="harm-show" role="radiogroup" aria-label="What the readings fold">
-                Fold:
+                Fold when linking the table:
                 {FOLDS.map((f) => (
                   <label key={f.id} className="harm-check">
                     <input type="radio" name="harm-table-fold" checked={fold === f.id} onChange={() => setFold(f.id)} data-testid={`harm-table-fold-${f.id}`} /> {f.name}
@@ -405,7 +405,7 @@ export default function HarmonicsPage(props: { forceSync?: boolean }): JSX.Eleme
                   );
                 })}
               </div>
-              <ChainWorkspace client={client.current} level={result.level} members={members} circuits={circuits} fold={fold} onFold={setFold} />
+              <ChainWorkspace client={client.current} level={result.level} members={members} circuits={circuits} />
               {isFound(selFocus) || (partner !== null && isFound(partner)) ? null : (
                 <BreakdownSets client={client.current} level={result.level} circuits={result.circuits} focus={selFocus} partner={partner} />
               )}

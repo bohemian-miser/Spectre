@@ -26,6 +26,8 @@ scope.onmessage = (event) => {
             ? engine.rows(m.members, m.k, m.fold)
             : m.type === 'detail'
                 ? engine.detail(m.c, m.level, m.view, m.budget)
+                : m.type === 'tiles'
+                  ? engine.tiles(m.c, m.level, m.ranges)
                 : m.type === 'thumbs'
                   ? engine.thumbs(m.cs, m.budget)
                   : m.type === 'similarities'
