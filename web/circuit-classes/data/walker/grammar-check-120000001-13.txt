@@ -1,0 +1,85 @@
+base words (at most 19 tiles, above tile level): w17(3), w18(4), w19(4), w20(4), w21(4), w22(4), w23(4), w24(5), w25(5), w26(5), w27(5), w28(10), w29(12), w30(14), w31(15), w32(19), w37(5), w38(10)
+symbols the 19 larger words are written in: t4, w19, w21, w23, w28, w29, w30, w31, w32, w38
+single tiles among them: 1
+
+thirds:
+  516: 57 symbols; one word three times: True
+  23988: 2655 symbols; one word three times: True
+
+lift (smaller word -> larger word, symbols | result):
+  w33(38) -> w40(87): 5 -> 9 | map found: 4 of 5 symbols sent to themselves, longest image 5 of 9 symbols
+  w33(38) -> w41(97): 5 -> 11 | map found: 4 of 5 symbols sent to themselves, longest image 7 of 11 symbols
+  w33(38) -> w42(120): 5 -> 15 | map found: 4 of 5 symbols sent to themselves, longest image 11 of 15 symbols
+  w33(38) -> w43(141): 5 -> 18 | map found: 4 of 5 symbols sent to themselves, longest image 14 of 18 symbols
+  w33(38) -> w44(207): 5 -> 23 | map found: 0 of 5 symbols sent to themselves, longest image 19 of 23 symbols
+  w33(38) -> w45(313): 5 -> 33 | map found: 0 of 5 symbols sent to themselves, longest image 29 of 33 symbols
+  w33(38) -> w46(313): 5 -> 33 | map found: 0 of 5 symbols sent to themselves, longest image 29 of 33 symbols
+  w33(38) -> w47(316): 5 -> 33 | map found: 0 of 5 symbols sent to themselves, longest image 29 of 33 symbols
+  w33(38) -> w48(342): 5 -> 37 | map found: 4 of 5 symbols sent to themselves, longest image 33 of 37 symbols
+  w33(38) -> w49(376): 5 -> 41 | map found: 4 of 5 symbols sent to themselves, longest image 37 of 41 symbols
+  w33(38) -> w50(1470): 5 -> 162 | map found: 4 of 5 symbols sent to themselves, longest image 158 of 162 symbols
+  w33(38) -> w51(1708): 5 -> 190 | map found: 4 of 5 symbols sent to themselves, longest image 186 of 190 symbols
+  w33(38) -> w52(8309): 5 -> 918 | map found: 0 of 5 symbols sent to themselves, longest image 914 of 918 symbols
+  w34(64) -> w40(87): 5 -> 9 | map found: 3 of 4 symbols sent to themselves, longest image 5 of 9 symbols
+  w34(64) -> w41(97): 5 -> 11 | map found: 2 of 4 symbols sent to themselves, longest image 7 of 11 symbols
+  w34(64) -> w42(120): 5 -> 15 | none, read 4 of 5
+  w34(64) -> w43(141): 5 -> 18 | none, read 4 of 5
+  w34(64) -> w44(207): 5 -> 23 | map found: 2 of 4 symbols sent to themselves, longest image 16 of 23 symbols
+  w34(64) -> w45(313): 5 -> 33 | map found: 1 of 4 symbols sent to themselves, longest image 25 of 33 symbols
+  w34(64) -> w46(313): 5 -> 33 | map found: 2 of 4 symbols sent to themselves, longest image 26 of 33 symbols
+  w34(64) -> w47(316): 5 -> 33 | map found: 1 of 4 symbols sent to themselves, longest image 25 of 33 symbols
+  w34(64) -> w48(342): 5 -> 37 | map found: 1 of 4 symbols sent to themselves, longest image 23 of 37 symbols
+  w34(64) -> w49(376): 5 -> 41 | none, read 4 of 5
+  w34(64) -> w50(1470): 5 -> 162 | none (cut off), read 4 of 5
+  w34(64) -> w51(1708): 5 -> 190 | map found: 2 of 4 symbols sent to themselves, longest image 182 of 190 symbols
+  w34(64) -> w52(8309): 5 -> 918 | none (cut off), read 4 of 5
+  w35(236) -> w45(313): 24 -> 33 | none, read 4 of 24
+  w35(236) -> w46(313): 24 -> 33 | none, read 5 of 24
+  w35(236) -> w47(316): 24 -> 33 | none, read 4 of 24
+  w35(236) -> w48(342): 24 -> 37 | none, read 5 of 24
+  w35(236) -> w49(376): 24 -> 41 | none, read 11 of 24
+  w35(236) -> w50(1470): 24 -> 162 | none (cut off), read 15 of 24
+  w35(236) -> w51(1708): 24 -> 190 | none (cut off), read 16 of 24
+  w35(236) -> w52(8309): 24 -> 918 | none (cut off), read 5 of 24
+  w36(516) -> w50(1470): 57 -> 162 | none, read 2 of 57
+  w36(516) -> w51(1708): 57 -> 190 | none, read 2 of 57
+  w36(516) -> w52(8309): 57 -> 918 | none, read 3 of 57
+
+counts per member from the first it is met in (pokes + passes):
+  w17 (3) first in 516: 6 228
+  w18 (4) first in 516: 36 1458
+  w19 (4) first in 516: 21 567
+  w20 (4) first in 516: 9 417
+  w21 (4) first in 516: 3 237
+  w22 (4) first in 516: 3 279
+  w23 (4) first in 516: 3 237
+  w24 (5) first in 516: 12 654
+  w25 (5) first in 516: 12 696
+  w26 (5) first in 516: 3 279
+  w27 (5) first in 516: 6 174
+  w28 (10) first in 516: 3 279
+  w29 (12) first in 516: 6 228
+  w30 (14) first in 516: 3 279
+  w31 (15) first in 516: 6 174
+  w32 (19) first in 516: 9 375
+  w33 (38) first in 516: 3 27
+  w34 (64) first in 516: 3 27
+  w35 (236) first in 516: 1 0
+  w36 (516) first in 516: 0 0
+  w37 (5) first in 23988: 6
+  w38 (10) first in 23988: 42
+  w39 (35) first in 23988: 6
+  w40 (87) first in 23988: 42
+  w41 (97) first in 23988: 42
+  w42 (120) first in 23988: 42
+  w43 (141) first in 23988: 27
+  w44 (207) first in 23988: 27
+  w45 (313) first in 23988: 6
+  w46 (313) first in 23988: 3
+  w47 (316) first in 23988: 6
+  w48 (342) first in 23988: 3
+  w49 (376) first in 23988: 12
+  w50 (1470) first in 23988: 3
+  w51 (1708) first in 23988: 3
+  w52 (8309) first in 23988: 1
+  w53 (23988) first in 23988: 0

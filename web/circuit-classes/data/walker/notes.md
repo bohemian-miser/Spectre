@@ -40,7 +40,7 @@ to the renormalisation's `readVisits`): 140000001 Delta family 07: 57@5, 447@6, 
 14679@6; 120000001 Delta family 13: 516@5, 23988@7. The one-pass transducer gives the same next tile on every step
 of all eight (0 differences). The pieces of an edge numbered the same on both sides of every seam crossed (the walk
 throws otherwise). The builder uses the same substitution tables (`edgeParts`, `gluedPairs`) with another algorithm
-(bottom-up gluing of tables); neither was checked here against drawn geometry.
+(bottom-up gluing of tables). The check against drawn geometry is in section 6.
 
 ## 2. What each circuit uses
 
@@ -111,7 +111,9 @@ every level of all eight circuits), so a poke of a level-m supertile is a sub-wo
 most m and h above m. The converse fails low down: in the 21705, visits with equal heights in and out against pokes
 are 253/252 at level 6, 681/597 at level 4, 2112/996 at level 2, 3846/597 at level 1.
 
-Poke words (`pokes-*.txt`; a word is the poke's tiles by type, entry and exit edge, either direction):
+Poke words (`pokes-*.txt`; a word is the poke's tiles by type, entry and exit edge, either direction). The
+counts here are poke visits summed over levels: a stretch that is a poke of a level-4, a level-5 and a level-6
+supertile counts three times. Section 5 counts stretches.
 
 | circuit | pokes at levels 1 to n-1 | distinct words | not in the smaller circuits listed before it |
 |---|---|---|---|
@@ -125,8 +127,8 @@ Poke words (`pokes-*.txt`; a word is the poke's tiles by type, entry and exit ed
 | 23988@7 (120000001) | 3411 | 21 | 14 |
 
 Poke lengths in 140000001: 4, 5, 10, 15 (two words), 19, 48, 107, 116, 128, 185, 522, 703, 845, shared by families
-07 and 147. The 107-tile and 522-tile words are the level n-2 passes of the 447 and the 3090, and occur as pokes
-39 and 8 times in the 21705. At level 1 there is one poke word (5 tiles), at level 2 three, at level 3 five.
+07 and 147. The 107-tile and 522-tile words are the level n-2 passes of the 447 and the 3090 (same tile sequence, section 5),
+and are poke visits 39 and 8 times in the 21705. At level 1 there is one poke word (5 tiles), at level 2 three, at level 3 five.
 For the two-supertile families (07, 13) both top visits count as pokes; the table includes them.
 
 Rows between consecutive members of family 07: UP rows new 150, 136, 51; DOWN rows new 55, 66, 28; 7 UP rows and
@@ -146,11 +148,89 @@ Is the height sequence of one member a substitution of the smaller one's?
   and 21705, 303 and 14679) and from level 3 up in 120000001 (516 and 23988), and differ below: the floors of
   `docs/FOUNDATIONS.md`. One level apart they agree at the top three levels only.
 
+## 5. The visit grammar (`walker-grammar.ts`, `grammar-*.txt`)
+
+Definitions. A stretch of the walk that is one visit to a supertile is a node; a stretch that is a visit at
+several levels (the same tiles seen from bigger supertiles) is one node. Its word is its tiles in order, each as
+(type, entry edge, exit edge). Two words are the same when the tile sequences are equal, read in either direction;
+addresses are not part of the word. A word's rule is the words of the visits one level below its lowest level.
+A word is a poke word when some occurrence is a poke at some level.
+
+The same tiles always had the same rule in 140000001 (six circuits, 51,197 nodes, 0 clashes). In 120000001 one
+word (w49, 376 tiles) is cut two ways (6 occurrences against the rule kept).
+
+| circuit | nodes | words | words above tile level | new above tile level |
+|---|---|---|---|---|
+| 57@5 | 74 | 19 | 7 | 7 |
+| 447@6 | 569 | 35 | 18 | 13 |
+| 3090@7 | 3929 | 40 | 23 | 7 |
+| 21705@8 | 27593 | 45 | 28 | 7 |
+| 303@4 (after family 07) | 388 | 37 | 20 | 3 |
+| 14679@6 (after family 07 and the 303) | 18669 | 53 | 36 | 10 |
+| 516@5 (120000001) | 665 | 37 | 20 | 20 |
+| 23988@7 (120000001) | 30875 | 52 | 35 | 17 |
+
+So the 21705 is 28 rules over 17 tile letters. The 7 new words of the 3090 are w37 (31 tiles), w38 (48), w39 (116),
+w40 (128), w41 (522, the skeleton pass), w42 (1552, the larger of the two top visits) and the circuit; of the 21705:
+w44 (185), w45 (362), w46 (703), w47 (845), w48 (3428, the pass), w49 (10663) and the circuit.
+
+Checked (`walker-grammar-check.py`, `grammar-check-*.txt`):
+- Every word of family 07 longer than 19 tiles is a string over 8 words of at most 19 tiles (w16 19 tiles, w24 w25
+  w26 4, w30 10, w31 11, w32 w33 15) and one tile (Xi entered 2 left 3). Family 13: 9 words and one tile.
+- Each circuit of families 07 and 13 is one word three times (57 = 3 x 19, 447 = 3 x 149, 3090 = 3 x 1030,
+  21705 = 3 x 7235, 516 = 3 x 172, 23988 = 3 x 7996).
+- The skeleton passes w16 (19), w34 (107), w41 (522), w48 (3428) occur, as stretches, 3, 9, 54, 366 times from the
+  member they are the pass of: w16 3 9 54 366, w34 3 9 54, w41 3 9, w48 3.
+- Words are shared across families of one combination, and across levels the other way round than the chain
+  suggests: the 14679 (level 6, family 147) uses w44, w45, w46, w47, which family 07 first has at level 8.
+  The 303 needs 3 words family 07 does not have, the 14679 another 10.
+
+Decomposition of each poke word into older words: its rule, in `grammar-<combo>.txt`, drawn in
+`pics/<family>-parts-w<id>-<tiles>.png`. Leftover is the single tiles in a rule: 0 or 1 or 2 in every rule above
+level 1 (in family 07 the tile Xi 2>3, and a Theta in the two 15-tile level-2 words). Example: w41 (522) = w34 w16 w32 w24 w24' w37 t w25 w24' w33
+w24 w24' w32' w16' w34' w24 w24' w32' w16' w30' w26 w16 w33 w24 w24' w33' w24 w24' w38 (' = read backwards).
+
+The rule for new words: not found.
+- No new word's rule is an old word's rule with symbols renamed: rule lengths differ (w34 13 symbols, w41 30).
+- A map sending each base symbol to a fixed string, a larger word being the image of a smaller word of the member
+  before: for 34 pairs in family 07, 10 maps exist and all are of the empty kind, one or two symbols that occur
+  once taking 18/21 to 379/382 of the image (for the passes: w34 to w41 keeps 7 of 8 symbols and sends w30 to a
+  48-symbol string). None for w41 to w48 (complete). Searches cut off at 3e6 nodes are marked in the file.
+- Counts do not identify a word's ancestor: every word occurs 3 times (or 6, 12) in the member it is first met in.
+
+Prediction test, rules read from the 57, 447, 3090 only, against the 21705:
+
+| statement from the first three | 21705 |
+|---|---|
+| circuit is one word three times | yes |
+| no base word or tile beyond the 8 + 1 | yes |
+| 7 new words above tile level (as the 3090 had) | 7 |
+| top-height steps 4 x 42 + 2 = 170, height n-1 85, height n-2 none | 170, 85, 0 |
+| level n-2: 3 passes, pokes 4 x 60 + 12 = 252 | 3, 252 |
+| w34 occurs 54 times, w41 9 times (the pass sequence 3, 9, 54) | 54, 9 |
+| the new words themselves, their lengths, the counts of the small words | not predicted |
+
+Prediction for family 07 at level 9 (153,327 tiles by `docs/FOUNDATIONS.md`; not built here): one word of 51,109
+tiles three times; written in the same 8 words and one tile; 7 new words above tile level; top-height steps 682,
+height 8 341, height 7 none; at level 7 three passes and 1020 pokes; w48 occurs 9 times, w41 54, w34 366. The new
+pass's length and the new words are not predicted. Family 147 at level 8: no rule appeared from two members; the
+only statement is that it will be written in the words above plus few new ones.
+
+## 6. Pictures (`walker-geo.ts`, `walker-pics.py`, `pics/`)
+
+Tiles are the hexagons placed by the substitution's own transforms (`buildSystem`), supertile outlines run along
+tile edges. This is a check of the machine against drawn geometry: in all eight circuits every step's two tiles
+share the edge the machine crosses (0 failures in 64,785 steps, largest gap 1e-12 of a tile edge), and for all 54
+poke words drawn the tile edge entered lies on the supertile edge the machine names.
+
+- `<family>-words-{small,medium,large,huge}`: every poke word, one scale per sheet, turned and mirrored so the
+  word reads from the green tile edge on the left to the blue on the right; red is the supertile edge poked
+  through. Counts in the titles are stretches (this section's count), not the visit counts of section 4.
+- `<family>-context-<member>`: the member, visits two levels below its top; passes dark, pokes by word.
+- `<family>-parts-w<id>-<tiles>`: a word's tiles coloured by the word of the visit one level down.
+
 ## Not reached
 
-- A grammar for a member: its skeleton passes and poke words written in terms of the smaller poke words. The
-  counts above (16 words for 3764 pokes, 5 or 6 new words a level in family 07) say such a grammar has few rules;
-  it was not built, and whether the number of new words per level stays bounded is open.
+- The rule that makes a member's 7 new words from the older ones (section 5). Whether 7 a level continues is open.
 - A rule for the edge addresses of the skeleton's ends past four members.
 - Merging transducer states with unused transitions free.
-- A check of the tables against drawn geometry.

@@ -1,0 +1,81 @@
+base words (at most 19 tiles, above tile level): w12(4), w13(4), w14(5), w15(5), w16(19), w24(4), w25(4), w26(4), w27(5), w28(5), w29(6), w30(10), w31(11), w32(15), w33(15)
+symbols the 19 larger words are written in: t8, w16, w24, w25, w26, w30, w31, w32, w33
+single tiles among them: 1
+
+thirds:
+  57: 3 symbols; one word three times: True
+  447: 51 symbols; one word three times: True
+  3090: 342 symbols; one word three times: True
+  21705: 2415 symbols; one word three times: True
+
+lift (smaller word -> larger word, symbols | result):
+  w37(31) -> w44(185): 5 -> 21 | none, read 4 of 5
+  w37(31) -> w45(362): 5 -> 42 | none, read 4 of 5
+  w37(31) -> w46(703): 5 -> 79 | none, read 4 of 5
+  w37(31) -> w47(845): 5 -> 97 | none, read 4 of 5
+  w37(31) -> w48(3428): 5 -> 382 | none (cut off), read 4 of 5
+  w38(48) -> w44(185): 4 -> 21 | map found: 0 of 4 symbols sent to themselves, longest image 18 of 21 symbols
+  w38(48) -> w45(362): 4 -> 42 | map found: 0 of 4 symbols sent to themselves, longest image 39 of 42 symbols
+  w38(48) -> w46(703): 4 -> 79 | map found: 3 of 4 symbols sent to themselves, longest image 76 of 79 symbols
+  w38(48) -> w47(845): 4 -> 97 | map found: 0 of 4 symbols sent to themselves, longest image 94 of 97 symbols
+  w38(48) -> w48(3428): 4 -> 382 | map found: 0 of 4 symbols sent to themselves, longest image 379 of 382 symbols
+  w34(107) -> w41(522): 13 -> 60 | map found: 7 of 8 symbols sent to themselves, longest image 48 of 60 symbols
+  w34(107) -> w42(1552): 13 -> 174 | map found: 7 of 8 symbols sent to themselves, longest image 162 of 174 symbols
+  w34(107) -> w43(3090): 13 -> 342 | map found: 2 of 8 symbols sent to themselves, longest image 255 of 342 symbols
+  w39(116) -> w44(185): 12 -> 21 | none, read 9 of 12
+  w39(116) -> w45(362): 12 -> 42 | none, read 11 of 12
+  w39(116) -> w46(703): 12 -> 79 | none (cut off), read 11 of 12
+  w39(116) -> w47(845): 12 -> 97 | none (cut off), read 10 of 12
+  w39(116) -> w48(3428): 12 -> 382 | none (cut off), read 11 of 12
+  w40(128) -> w44(185): 12 -> 21 | none, read 10 of 12
+  w40(128) -> w45(362): 12 -> 42 | none, read 4 of 12
+  w40(128) -> w46(703): 12 -> 79 | none, read 6 of 12
+  w40(128) -> w47(845): 12 -> 97 | none, read 6 of 12
+  w40(128) -> w48(3428): 12 -> 382 | none (cut off), read 11 of 12
+  w35(256) -> w41(522): 30 -> 60 | none, read 21 of 30
+  w35(256) -> w42(1552): 30 -> 174 | map found: 7 of 9 symbols sent to themselves, longest image 51 of 174 symbols
+  w35(256) -> w43(3090): 30 -> 342 | none (cut off), read 17 of 30
+  w36(447) -> w41(522): 51 -> 60 | none, read 3 of 51
+  w36(447) -> w42(1552): 51 -> 174 | none, read 13 of 51
+  w36(447) -> w43(3090): 51 -> 342 | map found: 7 of 9 symbols sent to themselves, longest image 65 of 342 symbols
+  w41(522) -> w46(703): 60 -> 79 | none, read 5 of 60
+  w41(522) -> w47(845): 60 -> 97 | none, read 59 of 60
+  w41(522) -> w48(3428): 60 -> 382 | none, read 38 of 60
+  w42(1552) -> w48(3428): 174 -> 382 | none, read 38 of 174
+  w43(3090) -> w48(3428): 342 -> 382 | none, read 3 of 342
+
+counts per member from the first it is met in (pokes + passes):
+  w12 (4) first in 57: 3 9 54 366
+  w13 (4) first in 57: 3 27 201 1422
+  w14 (5) first in 57: 3 12 78 537
+  w15 (5) first in 57: 3 12 84 597
+  w16 (19) first in 57: 3 9 54 366
+  w17 (38) first in 57: 1 0 0 0
+  w18 (57) first in 57: 0 0 0 0
+  w24 (4) first in 447: 12 99 714
+  w25 (4) first in 447: 6 27 186
+  w26 (4) first in 447: 3 24 171
+  w27 (5) first in 447: 3 30 204
+  w28 (5) first in 447: 3 24 171
+  w29 (6) first in 447: 6 27 186
+  w30 (10) first in 447: 3 24 171
+  w31 (11) first in 447: 6 27 186
+  w32 (15) first in 447: 3 30 231
+  w33 (15) first in 447: 3 30 204
+  w34 (107) first in 447: 3 9 54
+  w35 (256) first in 447: 1 0 0
+  w36 (447) first in 447: 0 0 0
+  w37 (31) first in 3090: 3 24
+  w38 (48) first in 3090: 3 30
+  w39 (116) first in 3090: 3 30
+  w40 (128) first in 3090: 3 12
+  w41 (522) first in 3090: 3 9
+  w42 (1552) first in 3090: 1 0
+  w43 (3090) first in 3090: 0 0
+  w44 (185) first in 21705: 3
+  w45 (362) first in 21705: 3
+  w46 (703) first in 21705: 3
+  w47 (845) first in 21705: 3
+  w48 (3428) first in 21705: 3
+  w49 (10663) first in 21705: 1
+  w50 (21705) first in 21705: 0
