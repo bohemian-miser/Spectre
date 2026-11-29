@@ -7,7 +7,9 @@
  * (`?combo=140000001&min=50&max=5000&order=combinations`).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { navHref, navItem } from '../lib/siteNav';
+import { navHref, navItem, normalizeBase } from '../lib/siteNav';
+import { EXPLORER_ROUTE, stateToHash } from '../lib/urlState';
+import { DEFAULT_LINK_STATE, comboToMatchingIndices } from '../core';
 import { DEPTH, circuitsOf, familiesOf, pathOf, type BreakdownData, type Circuit, type Family, type Order } from './breakdowns/data';
 import { longestRepeatCut, symmetryLabel } from './breakdowns/template';
 import { hexturtleHref, programOf } from './repeats/program';
@@ -24,6 +26,11 @@ const base = (): string => import.meta.env.BASE_URL;
 function repeatsHref(c: Circuit, depth: number): string {
   const q = new URLSearchParams({ rule: RULE, combo: c.combo, level: String(c.level), tiles: String(c.tiles), layer: String(depth + 1) });
   return `${navHref(navItem('repeats')!, base())}?${q}`;
+}
+
+/** The Explorer on the circuit's combination, at the level the circuit was found at. */
+function explorerHref(c: Circuit): string {
+  return `${normalizeBase(base())}${stateToHash({ ...DEFAULT_LINK_STATE, family: 'hex', level: c.level, subset: SUBSET, matching: comboToMatchingIndices('hex', SUBSET, c.combo) }, EXPLORER_ROUTE)}`;
 }
 
 /**
@@ -82,6 +89,7 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
               <td>{c.level}</td>
               <td>{c.tiles}</td>
               <td className="bdx__links">
+                <a href={explorerHref(c)}>explorer</a>
                 <a href={repeatsHref(c, props.depth)}>repeats</a>
                 <button type="button" onClick={() => openHexturtle(c, props.depth)}>hexturtle</button>
               </td>
