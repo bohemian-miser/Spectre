@@ -13,9 +13,9 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'list') {
-      list(m, (hit) => scope.postMessage({ type: 'hit', length: hit.length }));
+      list(m.choice, (hit) => scope.postMessage({ type: 'hit', length: hit.length }));
       scope.postMessage({ type: 'listed' });
-    } else scope.postMessage({ type: 'opened', opened: open(m, m.length) });
+    } else scope.postMessage({ type: 'opened', opened: open(m.choice, m.length) });
   } catch (err) {
     scope.postMessage({ type: 'error', error: err instanceof Error ? err.message : String(err) });
   }

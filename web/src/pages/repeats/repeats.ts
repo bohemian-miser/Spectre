@@ -34,8 +34,8 @@
 
 export const MIN_LENGTH = 3;
 
-export type Drawing = 'forwards' | 'backwards' | 'mirrored' | 'backwards mirrored';
-export const DRAWINGS: readonly Drawing[] = ['forwards', 'backwards', 'mirrored', 'backwards mirrored'];
+export type Drawing = 'forwards' | 'backwards' | 'mirrored' | 'backwards and mirrored';
+export const DRAWINGS: readonly Drawing[] = ['forwards', 'backwards', 'mirrored', 'backwards and mirrored'];
 
 const SWAP: Record<string, string> = { L: 'R', R: 'L', l: 'r', r: 'l', S: 'S' };
 

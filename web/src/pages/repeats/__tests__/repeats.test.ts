@@ -8,7 +8,7 @@ import { crossingLevels, cutLevels } from '../cutLevels';
 import { className, payloadOf, programOf } from '../program';
 import { analyse, backwards, canonical, cut, drawings, legend, longestRepeat, mirrored, type Analysis } from '../repeats';
 
-const RULE = '023468';
+const RULE = [0, 2, 3, 4, 6, 8];
 /** A third of the 57-tile circuit of 140000001, as the hexturtle README gives it. */
 const THIRD_57 = 'LSLRLRRLRLRLSRLRLLR';
 
@@ -28,7 +28,7 @@ const analyses = new Map<number, Analysis>();
 
 beforeAll(() => {
   for (const [combo, level, length] of WANTED) {
-    const [hit] = findCircuits({ rule: RULE, combo, level, length });
+    const [hit] = findCircuits({ subset: RULE, combo, level, length });
     const c = circuitAt(RULE, combo, hit);
     circuits.set(length, c);
     analyses.set(length, analyse(c.word));

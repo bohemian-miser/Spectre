@@ -13,36 +13,31 @@
  * positive as drawn on the page, where y runs down.
  */
 import {
-  HEX_TYPES, addressFromId, childType, idOf, inv, mul, neighbourOf, slotsOfType, transPt, walkStrand,
-  type Address, type Affine, type HexType, type TileTypeId,
+  HEX_TYPES, addressFromId, childType, idOf, neighbourOf, slotsOfType, walkStrand,
+  type Affine, type HexType, type TileTypeId,
 } from '../../core';
-import { HEX_OUTLINE, tileCentre, xformInRoot } from '../../lib/hexBoard';
+import { HEX_OUTLINE, placeNear, placeWorld, supertileEdges, tileCentre, tilesAround, type BoundaryEdge, type PlacedTile } from '../../lib/hexBoard';
 import { matchingByType, patternOf } from '../walker/walk';
 
-export interface CircuitTile {
-  readonly id: string;
-  readonly type: HexType;
+export interface CircuitTile extends PlacedTile {
   readonly entry: number;
   readonly exit: number;
-  readonly xform: Affine;
   /** Level of the largest supertile whose boundary the strand crosses leaving this tile (0: inside a level-1 supertile). */
   readonly exitLevel: number;
 }
 
 export interface Circuit {
-  readonly rule: string;
+  readonly subset: readonly number[];
   readonly combo: string;
   readonly root: HexType;
   readonly level: number;
   readonly tiles: readonly CircuitTile[];
   readonly word: string;
+  /** The tiles within two steps of the circuit that are not on it. */
+  readonly near: readonly PlacedTile[];
+  /** Every edge of the circuit's tiles and of those round it that lies on a supertile boundary. */
+  readonly edges: readonly BoundaryEdge[];
 }
-
-/** A tile next to the circuit, for drawing what the circuit runs through. */
-export interface NearTile { readonly id: string; readonly xform: Affine }
-
-/** One edge on a supertile boundary: its ends and the level of the largest supertile it bounds. */
-export interface LevelEdge { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number; readonly level: number }
 
 const LETTERS = ['R', 'r', 'S', 'l', 'L'];
 
@@ -63,7 +58,7 @@ export function turnWord(xforms: readonly Affine[]): string {
 }
 
 export interface Search {
-  readonly rule: string;
+  readonly subset: readonly number[];
   readonly combo: string;
   readonly level: number;
   /** Stop at the first circuit of this many tiles. */
@@ -82,7 +77,7 @@ export interface Hit { readonly root: HexType; readonly level: number; readonly 
  * type in turn. With `length`, the first of that length alone.
  */
 export function findCircuits(s: Search, onHit?: (hit: Hit) => void): Hit[] {
-  const subset = [...s.rule].map(Number);
+  const { subset } = s;
   const matching: Record<string, number> = Object.fromEntries(matchingByType(patternOf(subset, s.combo)));
   const cap = s.cap ?? 12000;
   const tries = s.tries ?? (s.length === undefined ? 40 : 400);
@@ -116,69 +111,31 @@ export function findCircuits(s: Search, onHit?: (hit: Hit) => void): Hit[] {
   return s.length === undefined ? [...byLength.values()].sort((a, b) => a.length - b.length) : [];
 }
 
-/** The circuit through a tile: every tile placed relative to the first, with the level of each crossing. */
-export function circuitAt(rule: string, combo: string, hit: Hit): Circuit {
-  const subset = [...rule].map(Number);
+/** Two steps between tile centres, and a little over. */
+const REACH = 3.6;
+
+/**
+ * The circuit through a tile: every tile placed relative to the first, with
+ * the level of each crossing, and what lies round it. Above level 5 only the
+ * level-3 supertiles the circuit runs through are placed (`placeNear`), so a
+ * tile round the circuit that lies in another one is left out.
+ */
+export function circuitAt(subset: readonly number[], combo: string, hit: Hit): Circuit {
   const matching: Record<string, number> = Object.fromEntries(matchingByType(patternOf(subset, combo)));
   const w = walkStrand(subset, matching, { address: addressFromId(hit.root, hit.id), entry: hit.entry }, hit.length + 1);
   if (w.end !== 'circuit') throw new Error('the strand does not close');
   const world = { root: hit.root, level: hit.level, startId: hit.id };
-  const toStart = inv(xformInRoot(world, hit.id));
-  const tiles = w.states.map((st, i): CircuitTile => {
-    const id = idOf(st.address);
-    const nb = neighbourOf(st.address, w.exits[i]);
-    return { id, type: st.address.leaf, entry: st.entry, exit: w.exits[i], xform: mul(toStart, xformInRoot(world, id)), exitLevel: nb.level - 1 };
-  });
-  return { rule, combo, root: hit.root, level: hit.level, tiles, word: turnWord(tiles.map((t) => t.xform)) };
-}
-
-/**
- * The tiles within `rings` steps of the circuit that are not on it, and every
- * edge of all of them that lies on a supertile boundary, once.
- */
-export function surroundings(c: Circuit, rings: number): { near: NearTile[]; edges: LevelEdge[] } {
-  const world = { root: c.root, level: c.level, startId: c.tiles[0].id };
-  const toStart = inv(xformInRoot(world, world.startId));
-  const all = new Map<string, { address: Address; xform: Affine }>();
-  let front: Address[] = [];
-  for (const t of c.tiles) {
-    const address = addressFromId(c.root, t.id);
-    all.set(t.id, { address, xform: t.xform });
-    front.push(address);
-  }
-  const near: NearTile[] = [];
-  for (let r = 0; r < rings; r++) {
-    const next: Address[] = [];
-    for (const a of front) {
-      for (let e = 0; e < 6; e++) {
-        const nb = neighbourOf(a, e);
-        if (!nb.ok) continue;
-        const id = idOf(nb.address);
-        if (all.has(id)) continue;
-        const xform = mul(toStart, xformInRoot(world, id));
-        all.set(id, { address: nb.address, xform });
-        near.push({ id, xform });
-        next.push(nb.address);
-      }
-    }
-    front = next;
-  }
-  const edges: LevelEdge[] = [];
-  const seen = new Set<string>();
-  for (const [id, t] of all) {
-    for (let e = 0; e < 6; e++) {
-      if (seen.has(`${id}/${e}`)) continue;
-      const nb = neighbourOf(t.address, e);
-      if (nb.ok) seen.add(`${idOf(nb.address)}/${nb.edge}`);
-      const level = nb.ok ? nb.level - 1 : c.level;
-      if (level < 1) continue;
-      edges.push({ ...edgeEnds(t.xform, e), level });
-    }
-  }
-  return { near, edges };
-}
-
-function edgeEnds(xform: Affine, e: number): { x1: number; y1: number; x2: number; y2: number } {
-  const a = transPt(xform, HEX_OUTLINE[e]), b = transPt(xform, HEX_OUTLINE[(e + 1) % 6]);
-  return { x1: a.x, y1: a.y, x2: b.x, y2: b.y };
+  const ids = w.states.map((st) => idOf(st.address));
+  const placed = hit.level <= 5 ? placeWorld(world) : placeNear(world, ids);
+  const tiles = w.states.map((st, i): CircuitTile => ({
+    ...placed.get(ids[i])!,
+    entry: st.entry,
+    exit: w.exits[i],
+    exitLevel: neighbourOf(st.address, w.exits[i]).level - 1,
+  }));
+  // a strand can pass through a tile more than once
+  const once = [...new Map(tiles.map((t): [string, PlacedTile] => [t.id, t])).values()];
+  const near = tilesAround(placed.values(), once, REACH, Infinity, new Set(ids));
+  const edges = supertileEdges([...once, ...near].map((t) => ({ ...t, address: addressFromId(hit.root, t.id) })), HEX_OUTLINE, hit.level);
+  return { subset, combo, root: hit.root, level: hit.level, tiles, word: turnWord(tiles.map((t) => t.xform)), near, edges };
 }

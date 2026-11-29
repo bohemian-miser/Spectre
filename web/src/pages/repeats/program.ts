@@ -21,7 +21,7 @@ const MARK: Record<Drawing, (name: string) => string> = {
   forwards: (x) => x,
   backwards: (x) => `${x}'`,
   mirrored: (x) => `~${x}`,
-  'backwards mirrored': (x) => `~${x}'`,
+  'backwards and mirrored': (x) => `~${x}'`,
 };
 
 /** Items in a row, equal neighbours written once with a count. */

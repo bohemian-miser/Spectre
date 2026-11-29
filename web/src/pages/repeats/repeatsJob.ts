@@ -3,19 +3,15 @@
  * combination's supertiles, and one circuit opened: its tiles ready to draw,
  * its turn word and the word's layers (`repeats.ts`).
  */
-import { transPt, type HexType } from '../../core';
-import { HEX_OUTLINE, strandPathD, tileCentre } from '../../lib/hexBoard';
-import { circuitAt, findCircuits, surroundings, type Hit } from './circuit';
+import type { HexType } from '../../core';
+import { strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
+import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
+import type { ComboChoice } from '../shapes/ComboPicker';
+import { circuitAt, findCircuits, type Hit } from './circuit';
 import { analyse, type Analysis } from './repeats';
 
-export interface Choice {
-  readonly rule: string;
-  readonly combo: string;
-  readonly level: number;
-}
-
 export interface Opened {
-  readonly choice: Choice;
+  readonly choice: ComboChoice;
   readonly root: HexType;
   readonly word: string;
   readonly analysis: Analysis;
@@ -29,12 +25,12 @@ export interface Opened {
   readonly near: string;
   /** Supertile boundary edges by level, one path each; index = level. */
   readonly boundaries: readonly string[];
-  readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly box: Box;
 }
 
 export type Request =
-  | ({ readonly type: 'list' } & Choice)
-  | ({ readonly type: 'open'; readonly length: number } & Choice);
+  | { readonly type: 'list'; readonly choice: ComboChoice }
+  | { readonly type: 'open'; readonly choice: ComboChoice; readonly length: number };
 
 export type Reply =
   | { readonly type: 'hit'; readonly length: number }
@@ -42,47 +38,29 @@ export type Reply =
   | { readonly type: 'opened'; readonly opened: Opened }
   | { readonly type: 'error'; readonly error: string };
 
-const r3 = (v: number): number => Math.round(v * 1000) / 1000;
+const outlineD = (xform: Parameters<typeof tilePoints>[0]): string => `M${tilePoints(xform).replace(/ /g, 'L')}Z`;
 
-const outlineD = (xform: Parameters<typeof tileCentre>[0]): string =>
-  `M${HEX_OUTLINE.map((q) => { const p = transPt(xform, q); return `${r3(p.x)} ${r3(p.y)}`; }).join('L')}Z`;
-
-function check(c: Choice): void {
-  if (!/^[0-8]+$/.test(c.rule)) throw new Error('a rule is a set of classes 0 to 8');
-  if (!/^[0-9a-z]{9}$/.test(c.combo)) throw new Error('a combination has nine digits');
-}
-
-export function list(c: Choice, onHit: (hit: Hit) => void): void {
-  check(c);
+export function list(c: ComboChoice, onHit: (hit: Hit) => void): void {
   findCircuits(c, onHit);
 }
 
-export function open(c: Choice, length: number): Opened {
-  check(c);
+export function open(c: ComboChoice, length: number): Opened {
   const [hit] = findCircuits({ ...c, length });
   if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
-  const circuit = circuitAt(c.rule, c.combo, hit);
-  const subset = [...c.rule].map(Number);
-  const around = surroundings(circuit, 2);
+  const circuit = circuitAt(c.subset, c.combo, hit);
   const boundaries: string[] = [];
-  for (const e of around.edges) boundaries[e.level] = `${boundaries[e.level] ?? ''}M${r3(e.x1)} ${r3(e.y1)}L${r3(e.x2)} ${r3(e.y2)}`;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const t of circuit.tiles) {
-    const p = tileCentre(t.xform);
-    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
-  }
-  const pad = 3.6;
+  for (const e of circuit.edges) boundaries[e.level] = `${boundaries[e.level] ?? ''}M${e.x1} ${e.y1}L${e.x2} ${e.y2}`;
   return {
     choice: c,
     root: circuit.root,
     word: circuit.word,
     analysis: analyse(circuit.word),
-    strands: circuit.tiles.map((t) => strandPathD([t], subset)),
+    strands: circuit.tiles.map((t) => strandPathD([t], c.subset)),
     outlines: circuit.tiles.map((t) => outlineD(t.xform)),
     exitLevels: circuit.tiles.map((t) => t.exitLevel),
-    near: around.near.map((t) => outlineD(t.xform)).join(''),
+    near: circuit.near.map((t) => outlineD(t.xform)).join(''),
     boundaries: Array.from(boundaries, (d) => d ?? ''),
-    box: { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad },
+    box: expandBox(boxOfPoints(circuit.tiles.map((t) => tileCentre(t.xform))), 3.6),
   };
 }
 
