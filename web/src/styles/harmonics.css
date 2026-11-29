@@ -387,10 +387,10 @@
   font-size: 11px;
   line-height: 1.35;
   color: var(--muted);
-  height: 4.05em;
+  height: 5.4em;
   overflow: hidden;
   display: -webkit-box;
-  -webkit-line-clamp: 3;
+  -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
 }
 .harm-member figcaption strong {
@@ -640,4 +640,21 @@ button.harm-run {
 }
 .harm-cell-brute.is-shown {
   border-color: var(--g1);
+}
+/* A row of visits is at most a few lines high and scrolls within itself, so every level stays on screen. */
+.harm-rows .harm-tokens {
+  position: relative;
+  max-height: 7.2em;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  align-content: flex-start;
+}
+.harm-draw-row {
+  font: inherit;
+  color: var(--g1);
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
 }

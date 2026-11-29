@@ -116,7 +116,9 @@ describe('a circuit found above the build', () => {
     const picture = engine.picture([a, n], 2);
     expect(picture.steps).toEqual(['same']);
     const rows = engine.rows([a, n], 2);
-    expect(rows.members[1].levels.map((l) => l.level)).toEqual([5, 4]);
+    // every level is listed, down to level 0 of the lowest member
+    expect(rows.members[1].levels.map((l) => l.level)).toEqual([5, 4, 3, 2]);
+    expect(rows.drawn).toBe(1);
     // its similarity to the 441 is the built pair's
     const built = new HarmonicsEngine({ family: 'hex', subset: RULE, combo: '000100000', level: 6 });
     const br = built.result();
