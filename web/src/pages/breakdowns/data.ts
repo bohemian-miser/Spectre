@@ -134,20 +134,22 @@ const TURN: Record<string, number> = { L: 2, l: 1, S: 0, r: -1, R: -2 };
 
 /**
  * The path a turn word draws, as an SVG path with its bounding box: a step
- * of one after each turn, in sixths of a turn, y down the page. With more
+ * of one after each turn, in sixths of a turn, y down the page. The path
+ * joins the middles of the edges it crosses, as a strand does. With more
  * than `detail` steps across, points that do not change the shape at that
  * detail are left out (`lib/simplify.ts`).
  */
 export function pathOf(unit: string, repeat: number, detail = 240): { d: string; box: [number, number, number, number] } {
   const n = unit.length * repeat;
-  const pts = new Float64Array(2 * (n + 1));
+  const pts = new Float64Array(2 * n);
   let h = 0, x = 0, y = 0;
   for (let i = 0; i < n; i++) {
     h = (h + TURN[unit[i % unit.length]] + 6) % 6;
-    x += Math.cos((h * Math.PI) / 3);
-    y -= Math.sin((h * Math.PI) / 3);
-    pts[2 * i + 2] = x;
-    pts[2 * i + 3] = y;
+    const dx = Math.cos((h * Math.PI) / 3), dy = -Math.sin((h * Math.PI) / 3);
+    pts[2 * i] = x + dx / 2;
+    pts[2 * i + 1] = y + dy / 2;
+    x += dx;
+    y += dy;
   }
   const kept = simplify(pts, spanOf(pts) / detail);
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, d = '';

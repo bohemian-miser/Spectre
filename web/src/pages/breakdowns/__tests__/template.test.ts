@@ -180,13 +180,16 @@ describe('data', () => {
     expect(links.map(([a, b]) => [a.combo, a.tiles, b.tiles])).toEqual([['100000000', 12, 84]]);
   });
 
-  it('draws a closed path', () => {
-    const { d, box } = pathOf('LLSR', 3);
-    expect(d.startsWith('M0 0')).toBe(true);
+  it('draws a closed path through the middles of the edges', () => {
+    // three hexagons round a corner: the strand is the small triangle round that corner
+    const { d, box } = pathOf('L', 3);
     expect(d.endsWith('Z')).toBe(true);
-    expect(box[2]).toBeGreaterThan(0);
-    // the walk ends where it began
-    const last = /L(\S+) (\S+)Z$/.exec(d)!;
-    expect(Math.hypot(Number(last[1]), Number(last[2]))).toBeLessThan(0.01);
+    const pts = [...d.matchAll(/[ML](\S+) (\S+?)(?=[LZ])/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(pts).toHaveLength(3);
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [pts[k], pts[(k + 1) % 3]];
+      expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeCloseTo(0.5, 2);
+    }
+    expect(box[2]).toBeCloseTo(0.5, 2);
   });
 });
