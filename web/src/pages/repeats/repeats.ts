@@ -84,7 +84,7 @@ export interface Analysis {
   readonly classes: readonly RepeatClass[];
 }
 
-interface Segment { readonly start: number; readonly length: number }
+export interface Segment { readonly start: number; readonly length: number }
 
 // Two polynomial hashes, each below 2^26, so every product stays below 2^53.
 const M1 = 67108859, M2 = 67108837, B1 = 911, B2 = 3571;
@@ -111,7 +111,7 @@ class Hashed {
 }
 
 /** A word's windows, keyed so that two windows have one key exactly when they are copies. */
-class Windows {
+export class Windows {
   readonly n: number;
   private readonly size: number;
   private readonly h: readonly Hashed[];
@@ -192,6 +192,32 @@ class Windows {
     }
     return lo;
   }
+  /**
+   * Per start: whether the stretch of `len` letters from it holds a stretch
+   * of `d` letters twice without overlap. One pass over the word for all the
+   * starts.
+   */
+  holding(starts: readonly number[], len: number, d: number): boolean[] {
+    const last = this.size - d;
+    // per window of d letters: where the nearest copy clear of it ends
+    const ends = new Float64Array(last + 2).fill(Infinity);
+    const by = new Map<number, number[]>();
+    for (let i = 0; i <= last; i++) {
+      const j = this.size - i - d;
+      const k = Math.min(this.h[0].key(i, d), this.h[1].key(i, d), this.h[2].key(j, d), this.h[3].key(j, d));
+      const g = by.get(k);
+      if (g) g.push(i); else by.set(k, [i]);
+    }
+    for (const g of by.values()) {
+      for (let a = 0, b = 0; a < g.length; a++) {
+        while (b < g.length && g[b] < g[a] + d) b++;
+        if (b < g.length) ends[g[a]] = g[b] + d;
+      }
+    }
+    // the earliest such end among the windows from each letter on
+    for (let i = last - 1; i >= 0; i--) if (ends[i + 1] < ends[i]) ends[i] = ends[i + 1];
+    return starts.map((s) => s <= last && ends[s] <= s + len);
+  }
   text(start: number, len: number): string {
     return start + len <= this.n ? this.word.slice(start, start + len) : this.word.slice(start) + this.word.slice(0, start + len - this.n);
   }
@@ -216,15 +242,18 @@ export function cut(word: string, ring: boolean): Segment[] | null {
   const most = Math.max(...cands.map((s) => s.length));
   cands = cands.filter((s) => s.length === most);
   if (cands.length > 1) {
-    // each candidate is only asked whether it beats or equals the deepest so far
-    let deepest = MIN_LENGTH - 1;
-    const inner = cands.map((s) => {
-      const piece = new Windows(w.text(s[0], len), false);
-      const d = piece.longest(deepest);
-      if (d > deepest) return (deepest = d);
-      return d < MIN_LENGTH || piece.repeats(d) ? d : -1;
-    });
-    cands = cands.filter((_, i) => inner[i] === deepest);
+    // the longest stretch any candidate holds twice, by halving, then the candidates that hold one
+    const firsts = cands.map((s) => s[0]);
+    const some = (d: number): boolean => w.holding(firsts, len, d).some(Boolean);
+    if (some(MIN_LENGTH)) {
+      let lo = MIN_LENGTH, hi = Math.floor(len / 2);
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (some(mid)) lo = mid; else hi = mid - 1;
+      }
+      const held = w.holding(firsts, len, lo);
+      cands = cands.filter((_, i) => held[i]);
+    }
   }
   let copies = cands[0];
   if (cands.length > 1) {

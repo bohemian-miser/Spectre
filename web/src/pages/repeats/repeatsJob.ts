@@ -7,14 +7,14 @@ import type { HexType } from '../../core';
 import { strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
 import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
 import type { ComboChoice } from '../shapes/ComboPicker';
-import { circuitAt, findCircuits, type Hit } from './circuit';
+import { circuitAt, findCircuits, type Circuit, type Hit } from './circuit';
 import { analyse, type Analysis } from './repeats';
 
-export interface Opened {
+/** A circuit ready to draw. */
+export interface Drawn {
   readonly choice: ComboChoice;
   readonly root: HexType;
   readonly word: string;
-  readonly analysis: Analysis;
   /** Per tile: its strand piece as an SVG path, starting with a move. */
   readonly strands: readonly string[];
   /** Per tile: its outline as a closed SVG subpath. */
@@ -26,6 +26,10 @@ export interface Opened {
   /** Supertile boundary edges by level, one path each; index = level. */
   readonly boundaries: readonly string[];
   readonly box: Box;
+}
+
+export interface Opened extends Drawn {
+  readonly analysis: Analysis;
 }
 
 export type Request =
@@ -44,17 +48,13 @@ export function list(c: ComboChoice, onHit: (hit: Hit) => void): void {
   findCircuits(c, onHit);
 }
 
-export function open(c: ComboChoice, length: number): Opened {
-  const [hit] = findCircuits({ ...c, length });
-  if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
-  const circuit = circuitAt(c.subset, c.combo, hit);
+export function drawingOf(c: ComboChoice, circuit: Circuit): Drawn {
   const boundaries: string[] = [];
   for (const e of circuit.edges) boundaries[e.level] = `${boundaries[e.level] ?? ''}M${e.x1} ${e.y1}L${e.x2} ${e.y2}`;
   return {
     choice: c,
     root: circuit.root,
     word: circuit.word,
-    analysis: analyse(circuit.word),
     strands: circuit.tiles.map((t) => strandPathD([t], c.subset)),
     outlines: circuit.tiles.map((t) => outlineD(t.xform)),
     exitLevels: circuit.tiles.map((t) => t.exitLevel),
@@ -62,6 +62,13 @@ export function open(c: ComboChoice, length: number): Opened {
     boundaries: Array.from(boundaries, (d) => d ?? ''),
     box: expandBox(boxOfPoints(circuit.tiles.map((t) => tileCentre(t.xform))), 3.6),
   };
+}
+
+export function open(c: ComboChoice, length: number): Opened {
+  const [hit] = findCircuits({ ...c, length });
+  if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
+  const drawn = drawingOf(c, circuitAt(c.subset, c.combo, hit));
+  return { ...drawn, analysis: analyse(drawn.word) };
 }
 
 /** Runs one request in a worker of its own; `cancel` stops it. */

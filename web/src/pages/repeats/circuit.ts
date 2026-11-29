@@ -111,6 +111,21 @@ export function findCircuits(s: Search, onHit?: (hit: Hit) => void): Hit[] {
   return s.length === undefined ? [...byLength.values()].sort((a, b) => a.length - b.length) : [];
 }
 
+/**
+ * The circuit of `length` tiles through one tile of a level-`level` `root`:
+ * the strand through each of the tile's crossings is followed until one
+ * closes at that length. Null when none does.
+ */
+export function circuitThrough(subset: readonly number[], combo: string, root: HexType, level: number, id: string, length: number): Hit | null {
+  const matching: Record<string, number> = Object.fromEntries(matchingByType(patternOf(subset, combo)));
+  const address = addressFromId(root, id);
+  for (const seam of slotsOfType('hex', address.leaf as TileTypeId, subset)) {
+    const w = walkStrand(subset, matching, { address, entry: seam.edge }, length + 1);
+    if (w.end === 'circuit' && w.states.length === length) return { root, level, id, entry: seam.edge, length };
+  }
+  return null;
+}
+
 /** Two steps between tile centres, and a little over. */
 const REACH = 3.6;
 

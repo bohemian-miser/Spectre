@@ -1,0 +1,82 @@
+/* Pieces: circuits side by side, cut into one dictionary. The frame, picker
+   and tables come from shapes.css, the circuit table from harmonics.css, the
+   picture and layer buttons from repeats.css. A key's colour arrives as
+   --tone. */
+
+.pc {
+  --tone: var(--muted);
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 16px 48px;
+}
+.pc-bar { gap: 6px 22px; }
+.pc-bar [role='radiogroup'] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.pc-layers { margin: 8px 0; }
+.pc-cols {
+  display: grid;
+  gap: 8px 12px;
+  align-items: start;
+}
+@media (max-width: 800px) {
+  .pc-cols { grid-template-columns: minmax(0, 1fr) !important; }
+}
+.pc-head {
+  font-size: 13px;
+  color: var(--muted);
+}
+.pc .rp__picture { height: min(58vh, 620px); }
+/* a word that only one of the circuits holds */
+.pc-own .rp__tiles { fill-opacity: 0.1; stroke-opacity: 0.25; }
+.pc-own .rp__strand { stroke-opacity: 0.4; }
+
+.pc-row {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 4px;
+}
+.pc-row__head {
+  all: unset;
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+.pc-row.is-drawn .pc-row__head { color: var(--text); font-weight: 600; }
+.pc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-height: 9.5rem;
+  overflow-y: auto;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.pc-chip {
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--tone) 32%, transparent);
+  box-shadow: inset 0 -2px 0 var(--tone);
+  white-space: nowrap;
+}
+.pc-chip small {
+  margin-left: 2px;
+  font-size: 9px;
+  color: var(--muted);
+}
+.pc-chip.pc-own {
+  background: color-mix(in srgb, var(--tone) 10%, transparent);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--tone) 55%, transparent);
+}
+.pc-chip.rp-none {
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+}
+.pc-keys tbody tr { cursor: default; }
+.pc-keys td:first-child { white-space: nowrap; }
+.pc-keys .rp__swatch { display: inline-block; vertical-align: -1px; }
