@@ -1,0 +1,113 @@
+/* Breakdowns: circuits sorted by symmetry and breakdown template. Page frame,
+   controls, tables and notes come from shapes.css; tokens from widgets.css. */
+
+.bdx {
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 16px 48px;
+}
+.bdx .shapes-controls input[type='number'] { width: 6.5em; }
+.bdx .shapes-controls input { font-family: var(--mono); }
+
+.bdx__tree {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.bdx__family {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.bdx__family .bdx__family {
+  margin: 0 8px 6px 28px;
+  background: none;
+}
+.bdx__family > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 5px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+.bdx__family > summary::-webkit-details-marker { display: none; }
+.bdx__family > summary::before {
+  content: '▸';
+  flex: none;
+  width: 1em;
+  color: var(--muted);
+}
+.bdx__family[open] > summary::before { content: '▾'; }
+
+.bdx__thumb {
+  flex: none;
+  width: 60px;
+  height: 60px;
+}
+.bdx__thumb path {
+  fill: var(--accent);
+  fill-opacity: 0.16;
+  stroke: var(--text);
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.bdx__template {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 22px;
+  min-width: 0;
+  flex: 1 1 0;
+  font: 13px var(--mono);
+  overflow-wrap: anywhere;
+}
+.bdx__family[data-depth='0'] > summary .bdx__template { font-size: 15px; font-weight: 600; }
+.bdx__provisional {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font: 400 11px/1.6 var(--sans, inherit);
+  color: var(--muted);
+}
+.bdx__count {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 700px) {
+  .bdx__family > summary { flex-wrap: wrap; }
+  .bdx__template { flex-basis: 60%; }
+  .bdx__family .bdx__family { margin-left: 10px; }
+}
+
+.bdx__members {
+  max-height: 22rem;
+  overflow-y: auto;
+  margin: 0 8px 8px 28px;
+}
+.bdx .shapes-table { width: auto; }
+.bdx .shapes-table tbody tr { cursor: default; }
+.bdx .shapes-table td:first-child { display: table-cell; }
+.bdx__links a,
+.bdx__links button {
+  margin-left: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.bdx__chains td { white-space: normal; vertical-align: top; }
+.bdx__chains td:first-child { min-width: 16rem; }
+.bdx__chains td a {
+  display: block;
+  color: var(--accent);
+}

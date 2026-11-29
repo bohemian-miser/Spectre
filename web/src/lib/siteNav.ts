@@ -243,6 +243,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'A circuit read as a word of turns, cut layer by layer at its longest repeated stretches and drawn on its tiles.',
   },
   {
+    id: 'breakdowns',
+    label: 'Breakdowns',
+    short: 'Breakdowns',
+    entry: 'breakdowns.html',
+    status: 'ready',
+    blurb: 'The circuits of a rule sorted by symmetry and by the template of their breakdown into repeated pieces.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',

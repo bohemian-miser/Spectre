@@ -49,6 +49,7 @@ export default defineConfig({
         limit: resolve(__dirname, 'limit.html'),
         identify: resolve(__dirname, 'identify.html'),
         repeats: resolve(__dirname, 'repeats.html'),
+        breakdowns: resolve(__dirname, 'breakdowns.html'),
         legacy: resolve(__dirname, 'legacy.html'),
         widgets: resolve(__dirname, 'widgets.html'),
       },
