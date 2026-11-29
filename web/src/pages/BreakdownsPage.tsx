@@ -33,6 +33,12 @@ function explorerHref(c: Circuit): string {
   return `${normalizeBase(base())}${stateToHash({ ...DEFAULT_LINK_STATE, family: 'hex', level: c.level, subset: SUBSET, matching: comboToMatchingIndices('hex', SUBSET, c.combo) }, EXPLORER_ROUTE)}`;
 }
 
+/** The Harmonics page on the circuit, two levels up, where the next of its chain is built. */
+function harmonicsHref(c: Circuit): string {
+  const q = new URLSearchParams({ rule: RULE, combo: c.combo, level: String(Math.min(c.level + 2, 8)), c: `${c.level}-${c.tiles}` });
+  return `${navHref(navItem('harmonics')!, base())}?${q}`;
+}
+
 /**
  * Opens the circuit's breakdown in hexturtle. A circuit whose word is in the
  * data is cut here; a longer one is found and cut by the Repeats worker, and
@@ -90,6 +96,7 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
               <td>{c.tiles}</td>
               <td className="bdx__links">
                 <a href={explorerHref(c)}>explorer</a>
+                <a href={harmonicsHref(c)}>harmonics</a>
                 <a href={repeatsHref(c, props.depth)}>repeats</a>
                 <button type="button" onClick={() => openHexturtle(c, props.depth)}>hexturtle</button>
               </td>
