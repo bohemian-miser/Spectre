@@ -1,0 +1,84 @@
+/**
+ * What the Repeats page asks of its worker: the circuit lengths found in a
+ * combination's supertiles, and one circuit opened: its tiles ready to draw,
+ * its turn word and the word's layers (`repeats.ts`).
+ */
+import type { HexType } from '../../core';
+import { strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
+import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
+import type { ComboChoice } from '../shapes/ComboPicker';
+import { circuitAt, findCircuits, type Circuit, type Hit } from './circuit';
+import { analyse, type Analysis } from './repeats';
+
+/** A circuit ready to draw. */
+export interface Drawn {
+  readonly choice: ComboChoice;
+  readonly root: HexType;
+  readonly word: string;
+  /** Per tile: its strand piece as an SVG path, starting with a move. */
+  readonly strands: readonly string[];
+  /** Per tile: its outline as a closed SVG subpath. */
+  readonly outlines: readonly string[];
+  /** Per tile: the level of the crossing the strand leaves it by. */
+  readonly exitLevels: readonly number[];
+  /** The outlines of the tiles round the circuit, one path. */
+  readonly near: string;
+  /** Supertile boundary edges by level, one path each; index = level. */
+  readonly boundaries: readonly string[];
+  readonly box: Box;
+}
+
+export interface Opened extends Drawn {
+  readonly analysis: Analysis;
+}
+
+export type Request =
+  | { readonly type: 'list'; readonly choice: ComboChoice }
+  | { readonly type: 'open'; readonly choice: ComboChoice; readonly length: number };
+
+export type Reply =
+  | { readonly type: 'hit'; readonly length: number }
+  | { readonly type: 'listed' }
+  | { readonly type: 'opened'; readonly opened: Opened }
+  | { readonly type: 'error'; readonly error: string };
+
+const outlineD = (xform: Parameters<typeof tilePoints>[0]): string => `M${tilePoints(xform).replace(/ /g, 'L')}Z`;
+
+export function list(c: ComboChoice, onHit: (hit: Hit) => void): void {
+  findCircuits(c, onHit);
+}
+
+export function drawingOf(c: ComboChoice, circuit: Circuit): Drawn {
+  const boundaries: string[] = [];
+  for (const e of circuit.edges) boundaries[e.level] = `${boundaries[e.level] ?? ''}M${e.x1} ${e.y1}L${e.x2} ${e.y2}`;
+  return {
+    choice: c,
+    root: circuit.root,
+    word: circuit.word,
+    strands: circuit.tiles.map((t) => strandPathD([t], c.subset)),
+    outlines: circuit.tiles.map((t) => outlineD(t.xform)),
+    exitLevels: circuit.tiles.map((t) => t.exitLevel),
+    near: circuit.near.map((t) => outlineD(t.xform)).join(''),
+    boundaries: Array.from(boundaries, (d) => d ?? ''),
+    box: expandBox(boxOfPoints(circuit.tiles.map((t) => tileCentre(t.xform))), 3.6),
+  };
+}
+
+export function open(c: ComboChoice, length: number): Opened {
+  const [hit] = findCircuits({ ...c, length });
+  if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
+  const drawn = drawingOf(c, circuitAt(c.subset, c.combo, hit));
+  return { ...drawn, analysis: analyse(drawn.word) };
+}
+
+/** Runs one request in a worker of its own; `cancel` stops it. */
+export function run(req: Request, onReply: (r: Reply) => void): { cancel(): void } {
+  const worker = new Worker(new URL('./repeats.worker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (e: MessageEvent<Reply>) => {
+    onReply(e.data);
+    if (e.data.type !== 'hit') worker.terminate();
+  };
+  worker.onerror = (e) => { onReply({ type: 'error', error: e.message }); worker.terminate(); };
+  worker.postMessage(req);
+  return { cancel: () => worker.terminate() };
+}

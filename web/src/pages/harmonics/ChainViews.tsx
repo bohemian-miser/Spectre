@@ -194,8 +194,10 @@ export function CircuitTable(props: {
    * `upTo`; at or below it, where the row's own cell is empty.
    */
   beyond?: { readonly upTo: number; readonly cells: ReadonlyMap<string, ReadonlyMap<number, JSX.Element>> };
+  /** Circuits and chains only: no family rows, no near cells, and this in place of a cell's title. */
+  plain?: (c: MemberInfo) => string;
 }): JSX.Element {
-  const { r, beyond } = props;
+  const { r, beyond, plain } = props;
   const levels = Array.from({ length: Math.max(r.level, beyond?.upTo ?? 0) + 1 }, (_, l) => l);
   const groups = useMemo(() => tableRows(r), [r]);
   const sel = new Set(props.selected);
@@ -215,14 +217,16 @@ export function CircuitTable(props: {
         <tbody>
           {groups.map((g) => (
             <Fragment key={g.family}>
-              <tr className="harm-fam-row">
-                <th colSpan={levels.length + 1} scope="rowgroup">
-                  Family {g.family} <small>through children {[...g.family].join(', ')}</small>
-                </th>
-              </tr>
+              {plain ? null : (
+                <tr className="harm-fam-row">
+                  <th colSpan={levels.length + 1} scope="rowgroup">
+                    Family {g.family} <small>through children {[...g.family].join(', ')}</small>
+                  </th>
+                </tr>
+              )}
               {g.rows.map((row) => {
-                const near = r.near.find((n) => n.b === row.members[0]);
-                const alone = row.members.length === 1 ? r.closest[row.members[0]] : undefined;
+                const near = plain ? undefined : r.near.find((n) => n.b === row.members[0]);
+                const alone = row.members.length === 1 && !plain ? r.closest[row.members[0]] : undefined;
                 const chainText = row.members.map((m) => short(r.circuits[m])).join(' → ');
                 return (
                   <tr key={row.chain} data-testid="harm-table-row" data-members={row.members.join(' ')}>
@@ -283,7 +287,7 @@ export function CircuitTable(props: {
                                 data-circuit={m}
                                 data-level={l}
                                 onClick={(e) => props.onPick(m, e.shiftKey)}
-                                title={`${nf(c.length)} tiles, closing at level ${c.level} in a ${c.type}; family ${c.family}${row.members.length > 1 ? `; chain ${chainText}` : ''}. Shift-click to compare with the circuit chosen.`}
+                                title={plain ? plain(c) : `${nf(c.length)} tiles, closing at level ${c.level} in a ${c.type}; family ${c.family}${row.members.length > 1 ? `; chain ${chainText}` : ''}. Shift-click to compare with the circuit chosen.`}
                               >
                                 <Thumb pts={props.thumbs.get(m)} size={44} label={`${nf(c.length)} tiles`} />
                                 <span>{nf(c.length)}</span>
