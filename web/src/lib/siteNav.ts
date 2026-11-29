@@ -243,6 +243,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'A circuit read as a word of turns, cut layer by layer at its longest repeated stretches and drawn on its tiles.',
   },
   {
+    id: 'pieces',
+    label: 'Pieces',
+    short: 'Pieces',
+    entry: 'pieces.html',
+    status: 'ready',
+    blurb: 'Circuits of one combination cut into a shared dictionary of pieces: which pieces they share, and which arrangements.',
+  },
+  {
     id: 'breakdowns',
     label: 'Breakdowns',
     short: 'Breakdowns',

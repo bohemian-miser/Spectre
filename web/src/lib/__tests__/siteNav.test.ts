@@ -44,6 +44,7 @@ describe('siteNav', () => {
       'limit',
       'identify',
       'repeats',
+      'pieces',
       'breakdowns',
       'legacy',
     ]);
@@ -78,6 +79,7 @@ describe('siteNav', () => {
       'limit',
       'identify',
       'repeats',
+      'pieces',
       'breakdowns',
       'legacy',
     ]);

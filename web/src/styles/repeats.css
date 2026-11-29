@@ -132,3 +132,6 @@
   box-shadow: none;
   color: var(--muted);
 }
+/* copies drawn over the cut shown */
+.rp__lit { pointer-events: none; }
+.rp__lit .rp__tiles { fill-opacity: 0.45; }

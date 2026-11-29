@@ -7,12 +7,12 @@
  * (`?rule=023468&combo=140000001&level=5&tiles=57&layer=2`).
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { PanZoom } from '../components';
 import { circuitHueColor } from '../core';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { crossingLevels, cutLevels } from './repeats/cutLevels';
 import { className, hexturtleHref, programOf } from './repeats/program';
 import { DRAWINGS, legend, type Piece } from './repeats/repeats';
+import { Picture, type PicturePiece } from './repeats/Picture';
 import { run, type Opened } from './repeats/repeatsJob';
 import '../styles/shapes.css';
 import '../styles/repeats.css';
@@ -43,59 +43,6 @@ function fromAddress(): { asked: Asked; layer: number } {
 const keyOf = (p: Piece, i: number): string => (p.cls === null ? `n${i}` : `c${p.cls}`);
 /** A class's colour, as the site colours circuit classes. */
 const toneOf = (cls: number | null): CSSProperties | undefined => (cls === null ? undefined : ({ '--tone': circuitHueColor(cls) } as CSSProperties));
-
-/** The picture, in the shared pan and zoom surface. */
-function Picture(props: { opened: Opened; pieces: readonly Piece[]; boundaryFrom: number | null }): JSX.Element {
-  const { opened, pieces, boundaryFrom } = props;
-  const n = opened.word.length;
-  const drawn = useMemo(
-    () =>
-      pieces.map((p, i) => {
-        let tiles = '', strand = '';
-        for (let k = 0; k < p.length; k++) {
-          const t = (p.start + k) % n;
-          tiles += opened.outlines[t];
-          strand += k ? opened.strands[t].replace(/^M \S+ \S+ /, ' ') : opened.strands[t];
-        }
-        return (
-          <g key={i} data-piece={i} data-key={keyOf(p, i)} className={`rp__piece${p.cls === null ? ' rp-none' : ''}`} style={toneOf(p.cls)}>
-            <path d={tiles} className="rp__tiles" />
-            <path d={strand} className="rp__strand" />
-          </g>
-        );
-      }),
-    [opened, pieces, n],
-  );
-  // a cut: the first tile of each piece, marked where the strand enters it
-  const cuts = useMemo(
-    () => (pieces.length < 2 ? '' : pieces.map((p) => { const m = /^M (\S+) (\S+)/.exec(opened.strands[p.start]); return m ? `M${m[1]} ${m[2]}h0` : ''; }).join('')),
-    [opened, pieces],
-  );
-  const bounds = useMemo(
-    () => boundaryFrom !== null && opened.boundaries.map((d, level) => (level >= boundaryFrom && d ? <path key={level} d={d} className="rp__boundary" strokeWidth={0.07 + 0.04 * (level - boundaryFrom)} /> : null)),
-    [opened, boundaryFrom],
-  );
-
-  return (
-    <PanZoom className="rp__picture" fitBounds={opened.box} fitKey={`${opened.choice.combo}/${opened.choice.level}/${n}`} padding={0.02} maxScale={200} showControls ariaLabel="Circuit: wheel or pinch to zoom, drag to pan">
-      {(api) => {
-        const k = api.camera.scale || 1;
-        // strands at least 2 px wide, cut marks at least 7 px, however far out the view is
-        const strand = Math.min(0.5, Math.max(0.2, 2.2 / k));
-        return (
-          <svg data-testid="rp-picture" style={{ ['--rp-strand' as string]: strand, ['--rp-cut' as string]: Math.max(strand * 1.8, 7 / k) }}>
-            <g transform={`translate(${api.camera.x} ${api.camera.y}) scale(${k})`}>
-              <path d={opened.near} className="rp__near" />
-              {drawn}
-              {bounds}
-              <path d={cuts} className="rp__cuts" />
-            </g>
-          </svg>
-        );
-      }}
-    </PanZoom>
-  );
-}
 
 function Word(props: { opened: Opened; pieces: readonly Piece[] }): JSX.Element {
   const { opened, pieces } = props;
@@ -208,7 +155,14 @@ export default function RepeatsPage(): JSX.Element {
 
   const shown = opened && layer < opened.analysis.layers.length ? opened.analysis.layers[layer].pieces : null;
   const picture = useMemo(
-    () => opened && shown && <Picture opened={opened} pieces={shown} boundaryFrom={boundaries ? Math.min(boundaryLevel, opened.choice.level) : null} />,
+    () =>
+      opened && shown && (
+        <Picture
+          drawn={opened}
+          pieces={shown.map((p, i): PicturePiece => ({ start: p.start, length: p.length, key: keyOf(p, i), tone: p.cls === null ? null : circuitHueColor(p.cls) }))}
+          boundaryFrom={boundaries ? Math.min(boundaryLevel, opened.choice.level) : null}
+        />
+      ),
     [opened, shown, boundaries, boundaryLevel],
   );
   const word = useMemo(() => opened && shown && <Word opened={opened} pieces={shown} />, [opened, shown]);
