@@ -15,6 +15,7 @@ import { DEFAULT_LINK_STATE, comboToMatchingIndices } from '../core';
 import { DEPTH, circuitsOf, familiesOf, pathOf, type BreakdownData, type Circuit, type Family, type Order } from './breakdowns/data';
 import { chainsOf, type Chain, type LiftData } from './breakdowns/liftData';
 import { longestRepeatCut, symmetryLabel } from './breakdowns/template';
+import { hexmachineHref } from './repeats/machine';
 import { hexturtleHref, programOf } from './repeats/program';
 import { run } from './repeats/repeatsJob';
 import '../styles/shapes.css';
@@ -47,20 +48,21 @@ function harmonicsHref(c: Circuit): string {
 }
 
 /**
- * Opens the circuit's breakdown in hexturtle. A circuit whose word is in the
+ * Opens the circuit's breakdown in hexturtle, or as a machine in hexmachine. A circuit whose word is in the
  * data is cut here; a longer one is found and cut by the Repeats worker, and
  * the tab opened at the click is sent on when it answers.
  */
-function openHexturtle(c: Circuit, depth: number): void {
+function openHexturtle(c: Circuit, depth: number, hrefOf: (program: string) => string | null = hexturtleHref): void {
   const tab = window.open('', '_blank');
   if (!tab) return;
+  const go = (program: string): void => { const href = hrefOf(program); if (href) tab.location.href = href; else tab.close(); };
   if (c.unit !== null) {
-    tab.location.href = hexturtleHref(longestRepeatCut(c.unit.repeat(c.symmetry.repeat))(depth));
+    go(longestRepeatCut(c.unit.repeat(c.symmetry.repeat))(depth));
     return;
   }
   tab.document.title = 'Cutting…';
   run({ type: 'open', choice: { subset: SUBSET, combo: c.combo, level: c.level }, length: c.tiles }, (r) => {
-    if (r.type === 'opened') tab.location.href = hexturtleHref(programOf(r.opened.analysis, Math.min(depth, r.opened.analysis.layers.length - 1)).text);
+    if (r.type === 'opened') go(programOf(r.opened.analysis, Math.min(depth, r.opened.analysis.layers.length - 1)).text);
     else if (r.type === 'error') tab.close();
   });
 }
@@ -136,6 +138,7 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
                 <a href={harmonicsHref(c)}>harmonics</a>
                 <a href={repeatsHref(c, props.depth)}>repeats</a>
                 <button type="button" onClick={() => openHexturtle(c, props.depth)}>hexturtle</button>
+                <button type="button" onClick={() => openHexturtle(c, props.depth, hexmachineHref)}>hexmachine</button>
               </td>
             </tr>
             );

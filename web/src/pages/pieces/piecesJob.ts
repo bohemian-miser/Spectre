@@ -2,10 +2,11 @@
  * What the Pieces page asks of its worker: circuits realised tile by tile
  * (`repeats/circuit.ts`), and their turn words cut into one dictionary by
  * one of three methods, with what the page draws of it (`views.ts`), its
- * sizes (`sizes.ts`) and its hexturtle programs.
+ * sizes (`sizes.ts`) and its hexturtle and hexmachine programs.
  */
 import type { HexType } from '../../core';
 import { circuitAt, circuitThrough } from '../repeats/circuit';
+import { hexmachineHref, machineHref, machinesOf, type RowCount } from '../repeats/machine';
 import { hexturtleHref, write } from '../repeats/program';
 import { drawingOf, type Drawn } from '../repeats/repeatsJob';
 import { cutApart, gather, type Grammar } from './grammar';
@@ -53,6 +54,13 @@ export interface Cut {
   /** hexturtle addresses: one per circuit, and one drawing them all from one dictionary. */
   readonly links: readonly string[];
   readonly all: string;
+  /**
+   * hexmachine addresses, null for one too long to be an address. Circuits cut together are one table of rows
+   * under a tape each, and `rows` counts what each uses of it; cut alone, each is its own machine.
+   */
+  readonly machines: readonly (string | null)[];
+  readonly machineAll: string | null;
+  readonly rows: readonly RowCount[] | null;
   readonly seconds: number;
 }
 
@@ -100,13 +108,19 @@ export function cutOf(words: readonly string[], method: Method, together: boolea
   const { views, nameOf } = viewsOf(g);
   const labels = words.map((w, i) => `c${w.length}${words.findIndex((x) => x.length === w.length) === i ? '' : `_${i + 1}`}`);
   const members = words.map((_, m) => m);
+  const alone = members.map((m) => write(g, [m], nameOf).text);
+  const all = write(g, members, nameOf, labels, spans.map((s, i) => Math.ceil(s + (spans[i + 1] ?? 0)))).text;
+  const shared = together ? (members.length > 1 ? machinesOf(all, labels) : machinesOf(alone[0], ['main'])) : null;
   return {
     method,
     together,
     views,
     sizes: sizes(g),
-    links: members.map((m) => hexturtleHref(write(g, [m], nameOf).text)),
-    all: hexturtleHref(write(g, members, nameOf, labels, spans.map((s, i) => Math.ceil(s + (spans[i + 1] ?? 0)))).text),
+    links: alone.map(hexturtleHref),
+    all: hexturtleHref(all),
+    machines: shared ? shared.programs.map(machineHref) : alone.map(hexmachineHref),
+    machineAll: hexmachineHref(all),
+    rows: shared ? shared.counts : null,
     seconds: (Date.now() - t0) / 1000,
   };
 }
