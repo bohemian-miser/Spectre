@@ -54,7 +54,8 @@ export function walkerOf(subset: readonly number[], combo: string): Walker {
 }
 
 const TURNS = 'SrR?Ll';
-const turn = (entry: number, exit: number): string => TURNS[(((exit - entry - 3) % 6) + 6) % 6];
+/** The turn of a strand that comes in by one edge and leaves by another, as a letter: `L` +2 sixths, `S` 0, `R` -2. */
+export const turn = (entry: number, exit: number): string => TURNS[(((exit - entry - 3) % 6) + 6) % 6];
 
 export interface Strand {
   /** 'circuit': back where it started; 'open': it left the root; 'cap': longer than the cap. */
