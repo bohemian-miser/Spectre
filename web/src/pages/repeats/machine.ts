@@ -19,6 +19,9 @@ import { payloadOf } from './program';
 
 export const HEXMACHINE_URL = 'https://bohemian-miser.github.io/hexmachine/';
 
+/** What the pages call the links to the two machines of a circuit: this one, and the address machine (`addressMachine.ts`). */
+export const MACHINE_LABEL = { pieces: 'hexmachine: pieces', address: 'hexmachine: address' } as const;
+
 /** A letter, or a piece drawn by `mark`: 1 backwards, 2 mirrored, 3 both. */
 type Item = { readonly letter: string } | { readonly name: string; readonly mark: number };
 

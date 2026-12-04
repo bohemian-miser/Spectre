@@ -1,6 +1,6 @@
 /**
  * What the Repeats page asks of its worker: the circuit lengths found in a
- * combination's supertiles, and one circuit opened: its tiles ready to draw,
+ * combination's supertiles, one circuit found, and one opened: its tiles ready to draw,
  * its turn word, the word's layers (`repeats.ts`) and which of their cuts
  * could be made elsewhere (`structure.ts`).
  */
@@ -16,6 +16,8 @@ import { longRuns, slackOf, slicesOf, type Cut, type Run, type Slices } from './
 export interface Drawn {
   readonly choice: ComboChoice;
   readonly root: HexType;
+  /** The tile the word starts at: the slots down to it from the level-`choice.level` `root`, and the edge the strand comes in by. */
+  readonly first: { readonly id: string; readonly entry: number };
   readonly word: string;
   /** Per tile: its strand piece as an SVG path, starting with a move. */
   readonly strands: readonly string[];
@@ -41,12 +43,14 @@ export interface Opened extends Drawn {
 
 export type Request =
   | { readonly type: 'list'; readonly choice: ComboChoice }
-  | { readonly type: 'open'; readonly choice: ComboChoice; readonly length: number };
+  | { readonly type: 'open'; readonly choice: ComboChoice; readonly length: number }
+  | { readonly type: 'find'; readonly choice: ComboChoice; readonly length: number };
 
 export type Reply =
   | { readonly type: 'hit'; readonly length: number }
   | { readonly type: 'listed' }
   | { readonly type: 'opened'; readonly opened: Opened }
+  | { readonly type: 'found'; readonly hit: Hit }
   | { readonly type: 'error'; readonly error: string };
 
 const outlineD = (xform: Parameters<typeof tilePoints>[0]): string => `M${tilePoints(xform).replace(/ /g, 'L')}Z`;
@@ -61,6 +65,7 @@ export function drawingOf(c: ComboChoice, circuit: Circuit): Drawn {
   return {
     choice: c,
     root: circuit.root,
+    first: { id: circuit.tiles[0].id, entry: circuit.tiles[0].entry },
     word: circuit.word,
     strands: circuit.tiles.map((t) => strandPathD([t], c.subset)),
     outlines: circuit.tiles.map((t) => outlineD(t.xform)),
@@ -71,9 +76,15 @@ export function drawingOf(c: ComboChoice, circuit: Circuit): Drawn {
   };
 }
 
-export function open(c: ComboChoice, length: number): Opened {
+/** A circuit of `length` tiles in the level-`c.level` supertiles. */
+export function find(c: ComboChoice, length: number): Hit {
   const [hit] = findCircuits({ ...c, length });
   if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
+  return hit;
+}
+
+export function open(c: ComboChoice, length: number): Opened {
+  const hit = find(c, length);
   const drawn = drawingOf(c, circuitAt(c.subset, c.combo, hit));
   const analysis = analyse(drawn.word);
   return { ...drawn, analysis, slices: slicesOf(drawn.word), runs: longRuns(drawn.word, true), cuts: slackOf(drawn.word, analysis.layers.map((l) => l.pieces)) };
