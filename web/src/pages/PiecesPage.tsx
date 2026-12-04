@@ -286,6 +286,7 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
               <label><input type="radio" name="pc-colour" checked={colour === 'place'} onChange={() => setColour('place')} data-testid="pc-colour-place" /> by place</label>
             </span>
             {now && <a href={now.all} target="_blank" rel="noreferrer" data-testid="pc-hexturtle-all">all in hexturtle</a>}
+            {now?.machineAll && <a href={now.machineAll} target="_blank" rel="noreferrer" data-testid="pc-hexmachine-all">all in hexmachine</a>}
           </div>
           {cutError ? <p className="shapes-note" data-testid="pc-cut-error">{cutError}</p> : null}
           {!now && !cutError ? <p className="shapes-note">Cutting…</p> : null}
@@ -301,6 +302,7 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
                 {shown.map((s, j) => (
                   <div key={keyOf(s.c)} className="pc-head">
                     {nf(s.c.length)} tiles · level {s.c.level} · <a href={now.links[j]} target="_blank" rel="noreferrer" data-testid="pc-hexturtle">hexturtle</a>
+                    {now.machines[j] && <> · <a href={now.machines[j]!} target="_blank" rel="noreferrer" data-testid="pc-hexmachine">hexmachine</a></>}
                   </div>
                 ))}
                 {pictures}
