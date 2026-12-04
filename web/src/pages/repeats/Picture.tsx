@@ -2,6 +2,12 @@
  * A circuit drawn on its tiles in the shared pan and zoom surface, cut into
  * pieces. A piece's colour arrives as `--tone`; pieces with one `key` are
  * copies, and carry it as `data-key` for the page to light.
+ *
+ * A cut is a dot where the strand enters the piece. With `marks`, the dot
+ * says what holds the cut (`structure.ts`): solid where a repeat ends or a
+ * piece meets its backwards copy, small between copies in a row, a ring
+ * where the cut could slide, with a band along the tiles it could slide to.
+ * `runs` are drawn as a band under the strand with a tick at each unit.
  */
 import { useMemo, type CSSProperties } from 'react';
 import { PanZoom } from '../../components';
@@ -18,6 +24,16 @@ export interface PicturePiece {
   readonly look?: string;
 }
 
+/** What holds the cut at a tile, and how many tiles earlier or later it could be. */
+export interface PictureMark {
+  readonly at: number;
+  readonly kind: 'end' | 'axis' | 'row' | 'slides';
+  readonly left: number;
+  readonly right: number;
+}
+
+export interface PictureRun { readonly start: number; readonly length: number; readonly unit: number }
+
 export function Picture(props: {
   drawn: Drawn;
   pieces: readonly PicturePiece[];
@@ -27,10 +43,24 @@ export function Picture(props: {
   merge?: boolean;
   /** Pieces drawn over the rest, whatever the cut shown: the copies of the piece pointed at. */
   lit?: readonly PicturePiece[];
+  /** The cuts by what holds them, in place of a dot per piece. */
+  marks?: readonly PictureMark[];
+  runs?: readonly PictureRun[];
   testId?: string;
 }): JSX.Element {
-  const { drawn, pieces, boundaryFrom, merge, lit } = props;
+  const { drawn, pieces, boundaryFrom, merge, lit, marks, runs } = props;
   const n = drawn.word.length;
+  /** The strand through `length` tiles from `start`, as one path. */
+  const strandOf = (start: number, length: number): string => {
+    let d = '';
+    for (let k = 0; k < length; k++) {
+      const t = (((start + k) % n) + n) % n;
+      d += k ? drawn.strands[t].replace(/^M \S+ \S+ /, ' ') : drawn.strands[t];
+    }
+    return d;
+  };
+  /** A dot where the strand enters a tile. */
+  const dotAt = (tile: number): string => { const m = /^M (\S+) (\S+)/.exec(drawn.strands[((tile % n) + n) % n]); return m ? `M${m[1]} ${m[2]}h0` : ''; };
   const groupsOf = (pieces: readonly PicturePiece[], merge: boolean | undefined, extra: string): JSX.Element[] => {
     const out = new Map<string, { piece: number; of: PicturePiece; tiles: string; strand: string }>();
     pieces.forEach((p, i) => {
@@ -55,9 +85,20 @@ export function Picture(props: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const over = useMemo(() => (lit?.length ? groupsOf(lit, true, ' rp__lit') : null), [drawn, lit, n]);
   // a cut: the first tile of each piece, marked where the strand enters it
-  const cuts = useMemo(
-    () => (pieces.length < 2 ? '' : pieces.map((p) => { const m = /^M (\S+) (\S+)/.exec(drawn.strands[p.start]); return m ? `M${m[1]} ${m[2]}h0` : ''; }).join('')),
-    [drawn, pieces],
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const cuts = useMemo(() => (pieces.length < 2 || marks ? '' : pieces.map((p) => dotAt(p.start)).join('')), [drawn, pieces, marks]);
+  const held = useMemo(() => {
+    if (!marks) return null;
+    const dots = (kinds: readonly string[]): string => marks.filter((m) => kinds.includes(m.kind)).map((m) => dotAt(m.at)).join('');
+    // a set of cuts that slides all the way round has no band: it would cover the circuit
+    const bands = marks.filter((m) => m.kind === 'slides' && m.left + m.right < n).map((m) => strandOf(m.at - m.left, m.left + m.right)).join('');
+    return { fixed: dots(['end', 'axis']), row: dots(['row']), free: dots(['slides']), bands };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, marks]);
+  const runBands = useMemo(
+    () => runs && { bands: runs.map((r) => strandOf(r.start, Math.min(r.length, n))).join(''), ticks: runs.map((r) => Array.from({ length: Math.floor(Math.min(r.length, n) / r.unit) + 1 }, (_, j) => dotAt(r.start + j * r.unit)).join('')).join('') },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [drawn, runs],
   );
   const bounds = useMemo(
     () => boundaryFrom !== null && drawn.boundaries.map((d, level) => (level >= boundaryFrom && d ? <path key={level} d={d} className="rp__boundary" strokeWidth={0.07 + 0.04 * (level - boundaryFrom)} /> : null)),
@@ -74,9 +115,20 @@ export function Picture(props: {
           <svg data-testid={props.testId ?? 'rp-picture'} style={{ ['--rp-strand' as string]: strand, ['--rp-cut' as string]: Math.max(strand * 1.8, 7 / k) }}>
             <g transform={`translate(${api.camera.x} ${api.camera.y}) scale(${k})`}>
               <path d={drawn.near} className="rp__near" />
+              {runBands && <path d={runBands.bands} className="rp__run" />}
+              {held && <path d={held.bands} className="rp__slack" />}
               {groups}
               {bounds}
+              {runBands && <path d={runBands.ticks} className="rp__cuts rp__cuts--tick" />}
               <path d={cuts} className="rp__cuts" />
+              {held && (
+                <>
+                  <path d={held.row} className="rp__cuts rp__cuts--row" />
+                  <path d={held.fixed} className="rp__cuts" />
+                  <path d={held.free} className="rp__cuts rp__cuts--ring" />
+                  <path d={held.free} className="rp__cuts rp__cuts--hole" />
+                </>
+              )}
               {over}
             </g>
           </svg>

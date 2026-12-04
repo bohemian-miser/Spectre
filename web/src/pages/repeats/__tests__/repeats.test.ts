@@ -14,7 +14,6 @@ const RULE = [0, 2, 3, 4, 6, 8];
 /** A third of the 57-tile circuit of 140000001, as the hexturtle README gives it. */
 const THIRD_57 = 'LSLRLRRLRLRLSRLRLLR';
 
-const rotations = (w: string): string[] => [...w].map((_, i) => w.slice(i) + w.slice(0, i));
 const isRotation = (a: string, b: string): boolean => a.length === b.length && (b + b).includes(a);
 
 const WANTED = [
@@ -69,7 +68,7 @@ describe('cutting a word', () => {
     const g = legend(a, 0);
     expect(g.classes).toHaveLength(1);
     expect(g.classes[0]).toMatchObject({ length: X.length, copies: 4, drawn: [1, 1, 1, 1] });
-    expect(a.classes[g.classes[0].cls].word).toBe(X);
+    expect(canonical(a.classes[g.classes[0].cls].word)).toBe(canonical(X));
     expect(g.unmatched).toBe(word.length - 4 * X.length);
   });
 
@@ -123,14 +122,10 @@ describe('the circuits of 140000001', () => {
     expect(a.classes[0].word.repeat(3)).toSatisfy((w: string) => isRotation(w, a.word));
   });
 
-  it("finds the 57's third twice in each third of the 447, below layer 1", () => {
-    const a = analyses.get(447)!;
-    const thirds = rotations(THIRD_57);
-    const found = a.layers.slice(1).flatMap((_, i) =>
-      legend(a, i + 1).classes.filter((c) => drawings(a.classes[c.cls].word).some((w) => thirds.includes(w))).map((c) => ({ layer: i + 2, copies: c.copies })),
-    );
-    expect(found.length).toBeGreaterThan(0);
-    expect(found[0].copies).toBe(6);
+  it("holds the 57's third, as the 57 is cut, in each third of the 447", () => {
+    const third = (length: number): string => { const a = analyses.get(length)!, p = a.layers[0].pieces[0]; return (a.word + a.word).slice(p.start, p.start + p.length); };
+    expect(isRotation(third(57), THIRD_57)).toBe(true);
+    expect(drawings(third(57)).some((w) => third(447).includes(w))).toBe(true);
   });
 });
 
@@ -183,11 +178,11 @@ describe('the hexturtle program', () => {
   });
 
   it('writes a stretch with no class in the pieces below it', () => {
-    // the 303 has two stretches with no copy at layer 1; at layer 2 they hold pieces E and F
+    // the 303 has two stretches with no copy at layer 1; at layer 2 they hold pieces B and F
     const a = analyses.get(303)!;
     expect(programOf(a, 0).text.split('\n')).toHaveLength(3);
     const main = programOf(a, 1).text.trim().split('\n').pop()!;
-    expect(main).toMatch(/\bE\b/);
+    expect(main).toMatch(/\bB\*2\b/);
     expect(main).toMatch(/\bF\b/);
   });
 
@@ -240,7 +235,7 @@ describe('the hexmachine program', () => {
   it('has a row for each item of each piece in each way it is drawn, and three more', () => {
     expect(rowsOf(machineOf(programOf(analyses.get(57)!, 0).text))).toBe(22);
     const a = analyses.get(3090)!;
-    expect(rowsOf(machineOf(programOf(a, a.layers.length - 1).text))).toBe(452);
+    expect(rowsOf(machineOf(programOf(a, a.layers.length - 1).text))).toBe(470);
   });
 
   it('is addressed as hexturtle addresses its programs', () => {

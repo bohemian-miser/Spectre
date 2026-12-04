@@ -66,8 +66,8 @@ describe('each circuit cut alone', () => {
     const row = (m: number) => g.rules[g.mains[m].body[0].rule].body!.map((it) => g.rules[it.rule].word.length);
     // either way round, as the circuit was walked
     const either = (r: number[]) => (r[0] > r[4] ? r : [...r].reverse());
-    expect(either(row(0))).toEqual([68, 29, 1, 29, 22]);
-    expect(either(row(1))).toEqual([338, 204, 192, 204, 92]);
+    expect(either(row(0))).toEqual([64, 26, 31, 26, 2]);
+    expect(either(row(1))).toEqual([564, 204, 43, 204, 15]);
   });
 });
 
@@ -108,10 +108,10 @@ describe('cut together', () => {
     expect(expands(g)).toBe(true);
     const trees = unroll(g);
     const held = trees.map((t) => new Set([...nodesOf(t)].map((x) => x.rule)));
-    // the third of the 447 is a piece of the 3090, and the third of the 57 of both
+    // the third of the 57 is a piece of both the others, and the 447 and the 3090 share a longer one
     const third = (m: number) => g.mains[m].body[0].rule;
     expect(g.rules[third(1)].word.length).toBe(149);
-    expect(held[2].has(third(1))).toBe(true);
+    expect(Math.max(...[...held[1]].filter((r) => held[2].has(r)).map((r) => g.rules[r].word.length))).toBeGreaterThan(100);
     expect(g.rules[third(0)].word.length).toBe(19);
     expect(held[1].has(third(0))).toBe(true);
     expect(held[2].has(third(0))).toBe(true);
@@ -146,7 +146,7 @@ describe('arrangement', () => {
     place(g, trees);
     const a = agreement(trees[1]);
     expect(a.whole).toBe(2);
-    expect(a.layers[1].lengths.map((x) => `${x[0]}>${x[1]}`).sort()).toEqual(['1>192', '22>92', '29>204', '68>338']);
+    expect(a.layers[1].lengths.map((x) => `${x[0]}>${x[1]}`).sort()).toEqual(['26>204', '2>15', '31>43', '64>564']);
     // corresponding pieces share a place, and copies in one sentence too
     const second = trees.map((t) => t.row[0].kids!);
     const longest = (row: typeof second[0]) => row.reduce((a, b) => (b.length > a.length ? b : a));
@@ -210,8 +210,8 @@ describe('least cost', () => {
       const o = optimal(set);
       expect(expands(o.grammar)).toBe(true);
       expect(o.bits).toBeLessThanOrEqual(bitsOf(set.reduce((s, w) => s + w.length, 0), 0) + 1e-9);
-      // the page's count of the grammar is the cost the method reached
-      expect(total(o.grammar).symbols).toBe(o.symbols);
+      // the page's count of the grammar is the cost the method reached, less what writing equal slices as a count saves
+      expect(total(o.grammar).symbols).toBeLessThanOrEqual(o.symbols);
     }
   });
   it('reaches the exhaustive minimum on the 57', () => {

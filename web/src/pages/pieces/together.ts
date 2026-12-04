@@ -2,9 +2,9 @@
  * Several circuits' turn words cut together, longest repeat first.
  *
  * The words not yet cut are the circuits' rings and the pieces cut from
- * them, each different word once. A ring that is one word several times
- * over is first wound down to that word, still a ring. Then, until nothing
- * of `MIN_LENGTH` letters repeats:
+ * them, each different word once. A ring that has slices (`slicesOf` in
+ * `repeats/structure.ts`) is first cut into them. Then, until nothing of
+ * `MIN_LENGTH` letters repeats:
  *  1. take the longest stretch with two copies that do not overlap anywhere
  *     among the words not yet cut, in one word or in two; a whole word
  *     counts as a copy of itself, and a ring holds every turn of itself;
@@ -17,15 +17,15 @@
  * its first copy starts, which fixes the letter its circuit is read from.
  */
 import { canonical, MIN_LENGTH, Windows } from '../repeats/repeats';
+import { slicesOf } from '../repeats/structure';
 import { Dictionary, type Grammar, type Item } from './grammar';
 
 interface Leaf {
   readonly w: Windows;
   /** The rule of a line; -1 for a ring. */
   readonly rule: number;
-  /** For a ring: its circuit, and how many times the circuit goes round it. */
+  /** For a ring: its circuit. */
   readonly m: number;
-  readonly turns: number;
 }
 
 /** The shortest word a ring is whole copies of. */
@@ -38,15 +38,18 @@ export function wound(word: string): string {
 export function cutTogether(words: readonly string[]): Grammar {
   const dict = new Dictionary();
   const mains: { start: number; body: Item[] }[] = words.map(() => ({ start: 0, body: [] }));
-  let leaves: Leaf[] = words.map((word, m) => {
-    const turn = wound(word);
-    return { w: new Windows(turn, true), rule: -1, m, turns: word.length / turn.length };
-  });
+  let leaves: Leaf[] = [];
   const lineOf = (text: string): Item => {
     const it = dict.intern(text);
-    if (it.fresh && text.length >= MIN_LENGTH) leaves.push({ w: new Windows(text, false), rule: it.rule, m: -1, turns: 1 });
+    if (it.fresh && text.length >= MIN_LENGTH) leaves.push({ w: new Windows(text, false), rule: it.rule, m: -1 });
     return { rule: it.rule, d: it.d };
   };
+  words.forEach((word, m) => {
+    const slices = slicesOf(word);
+    if (!slices) { leaves.push({ w: new Windows(word, true), rule: -1, m }); return; }
+    const two = word + word;
+    mains[m] = { start: slices.start, body: Array.from({ length: slices.count }, (_, j) => lineOf(two.slice(slices.start + j * slices.length, slices.start + (j + 1) * slices.length))) };
+  });
 
   /** The stretches of one length with two copies that do not overlap: per stretch, per word holding it, its copies there. */
   const repeated = (len: number): Map<Leaf, number[]>[] => {
@@ -110,20 +113,13 @@ export function cutTogether(words: readonly string[]): Grammar {
         const next = i + 1 < at.length ? at[i + 1] : leaf.rule < 0 ? at[0] + n : n;
         if (next > s + len) segs.push(lineOf(w.text((s + len) % n, next - s - len)));
       });
-      if (leaf.rule >= 0) { dict.rules[leaf.rule].body = segs; continue; }
-      let row = segs;
-      if (leaf.turns > 1 && segs.length > 1) {
-        const turn = dict.intern(w.text(at[0], n));
-        if (turn.fresh) dict.rules[turn.rule].body = segs;
-        row = [{ rule: turn.rule, d: turn.d }];
-      }
-      mains[leaf.m] = { start: at[0], body: Array.from({ length: leaf.turns }, () => row).flat() };
+      if (leaf.rule >= 0) dict.rules[leaf.rule].body = segs; else mains[leaf.m] = { start: at[0], body: segs };
     }
   }
   for (const leaf of leaves) {
     if (leaf.rule >= 0) continue;
     const it = dict.intern(leaf.w.word);
-    mains[leaf.m] = { start: 0, body: Array.from({ length: leaf.turns }, () => ({ rule: it.rule, d: it.d })) };
+    mains[leaf.m] = { start: 0, body: [{ rule: it.rule, d: it.d }] };
   }
   return { words, rules: dict.rules, mains };
 }
