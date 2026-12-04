@@ -7,7 +7,7 @@ import type { HexType } from '../../../core';
 import { HarmonicsEngine } from '../../harmonics/harmonicsJob';
 import { runMachine } from '../../repeats/__tests__/hexmachine';
 import { circuitAt, circuitThrough, findCircuits } from '../../repeats/circuit';
-import { machineOf } from '../../repeats/machine';
+import { machineOf, machinesOf } from '../../repeats/machine';
 import { write } from '../../repeats/program';
 import { analyse, backwards, mirrored } from '../../repeats/repeats';
 import { agreement, place } from '../arrangement';
@@ -266,6 +266,32 @@ describe('the hexmachine program', () => {
       expect(all.word.length).toBe(57 + 9 + 447);
       expect(all.word.slice(57, 66)).toBe('SSSSSSSSS');
     }
+  });
+
+  it('draws circuits cut together from one table of rows, a tape each', () => {
+    const set = [words.get(57)!, words.get(447)!, words.get(3090)!], labels = ['c57', 'c447', 'c3090'];
+    const table = (program: string): string[] => program.split('\n').slice(1);
+    for (const m of METHODS.filter((x) => x.id !== 'cost')) {
+      const g = grammarOf(set, m.id, true);
+      const { programs, counts } = machinesOf(write(g, [0, 1, 2], undefined, labels, [9, 9]).text, labels);
+      programs.forEach((p, i) => {
+        const r = runMachine(p);
+        expect(r, m.id).toMatchObject({ end: 'halt', word: set[i].slice(g.mains[i].start) + set[i].slice(0, g.mains[i].start), left: [] });
+        expect(table(p)).toEqual(table(programs[0]));
+      });
+      programs.forEach((p, i) => expect(p.split('\n')[0]).toMatch(new RegExp(`^tape (${i + 1} )*\\[${i + 1}\\]$`)));
+      // each row is new to one circuit
+      expect(counts[0].before).toBe(0);
+      expect(counts.reduce((n, c) => n + c.rows - c.before, 0)).toBe(table(programs[0]).filter((l) => l.includes('->')).length);
+      for (const c of counts) expect(c.own).toBeLessThanOrEqual(c.rows - c.before);
+    }
+  });
+
+  it('counts the rows two circuits share', () => {
+    const { programs, counts } = machinesOf("A = LS\nB = RS\nx = A B\ny = A ~B A'\nmain = x y", ['x', 'y']);
+    expect(programs[0].split('\n').filter((l) => l.includes('->'))).toHaveLength(2 + 2 + 2 + 3 + 2 + 2 + 2 + 2);
+    // x: its start, the two rows every circuit uses, x, A and B; y shares A and those two with it
+    expect(counts).toEqual([{ rows: 3 + 2 + 2 + 2, before: 0, own: 1 + 2 + 2 }, { rows: 3 + 3 + 2 + 2 + 2, before: 2 + 2, own: 1 + 3 + 2 + 2 }]);
   });
 });
 
