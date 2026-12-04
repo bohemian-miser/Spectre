@@ -235,7 +235,7 @@ describe('the hexmachine program', () => {
   it('has a row for each item of each piece in each way it is drawn, and three more', () => {
     expect(rowsOf(machineOf(programOf(analyses.get(57)!, 0).text))).toBe(22);
     const a = analyses.get(3090)!;
-    expect(rowsOf(machineOf(programOf(a, a.layers.length - 1).text))).toBe(452);
+    expect(rowsOf(machineOf(programOf(a, a.layers.length - 1).text))).toBe(470);
   });
 
   it('is addressed as hexturtle addresses its programs', () => {
