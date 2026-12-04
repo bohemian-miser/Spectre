@@ -99,6 +99,21 @@ describe('forget', () => {
   });
 });
 
+describe('forget, where it is exact', () => {
+  it('turns the 513 of 000000000 back into the 27 it was found under, two levels up, tile for tile', () => {
+    const zero = walkerOf(RULE, '000000000');
+    const [hit] = findCircuits({ subset: RULE, combo: '000000000', level: 3, length: 27 });
+    const c27 = surrounded(strandFrom(zero, { address: addressFromId(hit.root, hit.id), entry: hit.entry }, 28)!.states);
+    const under = startsOver(zero, c27, { levels: 2, cap: 30000, budget: 1e9 });
+    const d = strandFrom(zero, under.strands.find((s) => s.end === 'circuit' && s.length === 513)!.start, 30000)!.states;
+    const two = forget(zero, d, 2).visits;
+    expect(broken(zero, two)).toBe(0);
+    expect(sameRound(two, visitsOf(zero, c27))).toBe(1);
+    // one level is not enough
+    expect(broken(zero, forget(zero, d, 1).visits)).toBeGreaterThan(0);
+  });
+});
+
 describe('reach', () => {
   it('measures the 447 one level up against the 57: over every tile, and up to two steps off', () => {
     const r = reach(supertilesOf(base57, 0), supertilesOf(longest(447), 1), 4);
