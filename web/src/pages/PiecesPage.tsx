@@ -16,6 +16,8 @@ import { CircuitTable, useThumbs } from './harmonics/ChainViews';
 import { createHarmonicsClient, type CircuitInfo, type HarmonicsResult } from './harmonics/harmonicsJob';
 import { EXHAUSTIVE_CAP, METHODS, run, type Cut, type Least, type Method, type Realised } from './pieces/piecesJob';
 import type { LayerRow, View } from './pieces/views';
+import { AddressLink } from './repeats/AddressLink';
+import { MACHINE_LABEL } from './repeats/machine';
 import { marked } from './repeats/program';
 import { Picture, type PicturePiece } from './repeats/Picture';
 import { standsFor, type Odd } from './repeats/structure';
@@ -322,7 +324,8 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
                 {shown.map((s, j) => (
                   <div key={keyOf(s.c)} className="pc-head">
                     {nf(s.c.length)} tiles · level {s.c.level} · <a href={now.links[j]} target="_blank" rel="noreferrer" data-testid="pc-hexturtle">hexturtle</a>
-                    {now.machines[j] && <> · <a href={now.machines[j]!} target="_blank" rel="noreferrer" data-testid="pc-hexmachine">hexmachine</a></>}
+                    {now.machines[j] && <> · <a href={now.machines[j]!} target="_blank" rel="noreferrer" data-testid="pc-hexmachine">{MACHINE_LABEL.pieces}</a></>}
+                    <AddressLink drawn={s.drawn} testId="pc-address" before=" · " />
                   </div>
                 ))}
                 {pictures}
