@@ -157,7 +157,7 @@ export function remove(walker: Walker, circuit: readonly StrandState[], layers: 
  * supertile it was met in.
  */
 export function strandsWith(walker: Walker, removed: Removed, key: string): { closed: boolean; states: readonly StrandState[] }[] {
-  return removed.through.filter((t) => t.key === key).flatMap((t) => {
+  return removed.through.filter((t) => t.key === key).flatMap((t): { closed: boolean; states: readonly StrandState[] }[] => {
     const s = strandFrom(walker, t.start, CAP)!;
     if (s.end === 'circuit') return [{ closed: true, states: s.states }];
     const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
