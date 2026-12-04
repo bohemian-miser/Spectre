@@ -259,6 +259,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'The circuits of a rule sorted by symmetry and by the template of their breakdown into repeated pieces.',
   },
   {
+    id: 'hierarchies',
+    label: 'Hierarchies',
+    short: 'Hierarchies',
+    entry: 'hierarchies.html',
+    status: 'ready',
+    blurb: 'Every stack of supertiles a circuit can sit in, and what is left when one or two layers are removed from the bottom.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
