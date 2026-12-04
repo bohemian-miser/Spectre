@@ -4,7 +4,7 @@ import { hierarchiesOf, placedIn } from '../../breakdowns/starts';
 import { backwards, mirrored } from '../../repeats/word';
 import { circuitThumb, fit, originalOf, ringOf, tonesOf } from '../drawing';
 import { circuitOf, serve, type Reply, type Request, type Row, type Thing } from '../job';
-import { circuitKey, findStacks, remove, walkStacks } from '../outcomes';
+import { circuitKey, findStacks, remove, strandsWith, walkStacks } from '../outcomes';
 import { heightsOf, ordered, stackOf } from '../stacks';
 
 const RULE = [0, 2, 3, 4, 6, 8];
@@ -79,6 +79,31 @@ describe('remove', () => {
   it('stops following strands at the budget', () => {
     const r = remove(walker, in57, 1, 0);
     expect(r.complete).toBe(r.through.length === remove(walker, in57, 1).through.length);
+  });
+});
+
+describe('strandsWith', () => {
+  // the first hierarchy of the 57 that gives a circuit with one layer removed
+  const stacks = ordered(drain(findStacks(walker, c57, 0)).value.stacks);
+  const found = stacks.map((t) => remove(walker, placedIn(walker, c57[0], stackOf(t)!, 58).states, 1)).find((r) => r.through.some((t) => t.end === 'circuit'))!;
+
+  it('gives the tiles of every strand through the ring, by key, to draw over it', () => {
+    for (const t of found.through) {
+      const strands = strandsWith(walker, found, t.key);
+      expect(strands.length).toBeGreaterThan(0);
+      for (const s of strands) expect(s.closed).toBe(t.end === 'circuit');
+      // drawn over the ring: a path through the ring's own supertiles, in the ring's frame
+      const ring = ringOf(walker, found.visits)!;
+      const over = strands.map((s) => circuitThumb(walker, s.states, 1500, ring.by, s.closed));
+      expect(over.every((o) => o.d.startsWith('M'))).toBe(true);
+      expect(over.some((o) => o.box.min.x < ring.box.max.x && o.box.max.x > ring.box.min.x && o.box.min.y < ring.box.max.y && o.box.max.y > ring.box.min.y)).toBe(true);
+    }
+    const circuit = found.through.find((t) => t.end === 'circuit')!;
+    expect(strandsWith(walker, found, circuit.key)[0].states).toHaveLength(circuit.length);
+  });
+
+  it('gives nothing for a key the ring has no strand of', () => {
+    expect(strandsWith(walker, found, '1.none')).toEqual([]);
   });
 });
 

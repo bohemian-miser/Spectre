@@ -105,6 +105,8 @@ export interface Ring {
   /** The width of a hexagon's side. */
   readonly size: number;
   readonly box: Box;
+  /** What the hexagons were moved by to lie on `over`: the identity without. */
+  readonly by: Affine;
 }
 
 /**
@@ -120,11 +122,13 @@ export function ringOf(walker: Walker, visits: readonly Visit[], also: ReadonlyM
   const at = new Map<number, { address: Address; xform: Affine }>();
   for (const v of visits) { const code = codeAbove(v.address, 0); if (!at.has(code)) at.set(code, { address: v.address, xform: placed(world, v.address) }); }
   for (const [code, address] of also) if (!at.has(code)) at.set(code, { address, xform: placed(world, address) });
+  let by: Affine = [1, 0, 0, 0, 1, 0];
   if (over) {
     const codes = [...at.keys()].filter((c) => over.has(c));
     const from = codes.map((c) => tileCentre(at.get(c)!.xform)), to = codes.map((c) => over.get(c)!);
     const plain = fit(from, to, false), flipped = fit(from, to, true);
     const lay = flipped.miss < plain.miss ? flipped : plain;
+    by = lay.by;
     for (const [code, t] of at) at.set(code, { address: t.address, xform: mul(lay.by, t.xform) });
   }
   const hexes = [...at].map(([code, t]): Toned => ({ tone: tones.get(code) ?? null, d: outlineD(t.xform) }));
@@ -135,18 +139,22 @@ export function ringOf(walker: Walker, visits: readonly Visit[], also: ReadonlyM
   }
   const one = at.values().next().value!.xform;
   const size = Math.hypot(one[0], one[3]);
-  return { hexes, strand, off, size, box: expandBox(boxOfPoints([...at.values()].map((t) => tileCentre(t.xform))), 1.2 * size) };
+  return { hexes, strand, off, size, by, box: expandBox(boxOfPoints([...at.values()].map((t) => tileCentre(t.xform))), 1.2 * size) };
 }
 
 /** A small picture of a strand: one path and the box it lies in. */
 export interface Thumb { readonly d: string; readonly box: Box; readonly width: number }
 
-/** A closed strand on the tiles of its own tiling: curved through each tile up to `curved` tiles, tile centre to tile centre beyond. */
-export function circuitThumb(walker: Walker, states: readonly StrandState[], curved = 1500): Thumb {
+/**
+ * A strand on the tiles of its own tiling, moved by `by`: curved through each
+ * tile up to `curved` tiles, tile centre to tile centre beyond, and closed
+ * when `closed`.
+ */
+export function circuitThumb(walker: Walker, states: readonly StrandState[], curved = 1500, by?: Affine, closed = true): Thumb {
   const world = worldOf(states[0].address);
-  const steps = states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: placed(world, st.address) }));
+  const steps = states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: by ? mul(by, placed(world, st.address)) : placed(world, st.address) }));
   const centres = steps.map((s) => tileCentre(s.xform));
-  const d = steps.length <= curved ? strandPathD(steps, walker.subset) : `M${centres.map((c) => `${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join('L')}Z`;
+  const d = steps.length <= curved ? strandPathD(steps, walker.subset) : `M${centres.map((c) => `${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join('L')}${closed ? 'Z' : ''}`;
   const box = expandBox(boxOfPoints(centres), 1);
   return { d, box, width: Math.max(box.max.x - box.min.x, box.max.y - box.min.y) };
 }

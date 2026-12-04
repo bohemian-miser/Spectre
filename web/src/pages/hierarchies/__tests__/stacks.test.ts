@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_STATE, heightsOf, optionsAt, ordered, passing, readState, spread, stackOf, stackText, stepIn, withCell, writeState, type Filed } from '../stacks';
+import { DEFAULT_STATE, afterPick, heightsOf, optionsAt, ordered, passing, readState, spread, stackOf, stackText, stepIn, withCell, writeState, type Filed } from '../stacks';
 
 // level 1 first: a Psi's slot 3 or 5, then what holds that
 const TEXTS = ['83', '8351', '8381', '8381' + '02', '8551', '8571'];
@@ -88,6 +88,22 @@ describe('passing', () => {
   });
 });
 
+describe('afterPick', () => {
+  it('turns the picture to the layers the thing picked came out at', () => {
+    expect(afterPick({ at: 2, layers: 2 }, { layers: 1, key: '57.x' }, [0, 2])).toEqual({ at: 2, layers: 1 });
+    expect(afterPick({ at: 2, layers: 1 }, { layers: 2, key: '57.x' }, [2])).toEqual({ at: 2, layers: 2 });
+  });
+
+  it('goes to the first hierarchy that gives it when the one shown does not', () => {
+    expect(afterPick({ at: 1, layers: 2 }, { layers: 1, key: '57.x' }, [0, 2])).toEqual({ at: 0, layers: 1 });
+    expect(afterPick({ at: 1, layers: 1 }, { layers: 1, key: 'none' }, [])).toEqual({ at: 1, layers: 1 });
+  });
+
+  it('leaves the view alone when the filter is cleared', () => {
+    expect(afterPick({ at: 3, layers: 2 }, null, [0, 1, 2, 3])).toEqual({ at: 3, layers: 2 });
+  });
+});
+
 describe('stepIn', () => {
   const list = [2, 5, 9];
   it('steps along the list and wraps', () => {
@@ -112,7 +128,7 @@ describe('the page address', () => {
   });
 
   it('writes a state and reads it back', () => {
-    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, above: 2, stack: '83815102', layers: 2 as const, chooser: 'scroller' as const, filter: { layers: 2 as const, key: '57.1x9a' } };
+    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, above: 3, stack: '83815102', layers: 2 as const, chooser: 'scroller' as const, filter: { layers: 2 as const, key: '57.1x9a' } };
     expect(readState(`?${writeState(state)}`)).toEqual(state);
     expect(readState(writeState({ ...state, filter: null, chooser: 'picker', stack: '' }))).toEqual({ ...state, filter: null, chooser: 'picker', stack: '' });
   });

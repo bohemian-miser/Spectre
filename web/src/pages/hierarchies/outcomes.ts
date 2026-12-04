@@ -150,3 +150,17 @@ export function remove(walker: Walker, circuit: readonly StrandState[], layers: 
   through.sort((a, b) => b.on - a.on || b.length - a.length);
   return { layers, raw: f.raw, visits: f.visits, ring: rotated(turnsOf(f.visits)), broken: broken(walker, f.visits), supertiles: tiles.size, through, complete };
 }
+
+/**
+ * The tiles of the strands through a ring that have key `key`, each strand's
+ * in order; a strand that does not close is followed both ways from the
+ * supertile it was met in.
+ */
+export function strandsWith(walker: Walker, removed: Removed, key: string): { closed: boolean; states: readonly StrandState[] }[] {
+  return removed.through.filter((t) => t.key === key).flatMap((t) => {
+    const s = strandFrom(walker, t.start, CAP)!;
+    if (s.end === 'circuit') return [{ closed: true, states: s.states }];
+    const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
+    return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
+  });
+}

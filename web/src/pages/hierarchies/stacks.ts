@@ -98,6 +98,19 @@ export function passing(count: number, filed: (at: number, layers: 1 | 2) => Fil
   return out;
 }
 
+/** What the page shows of one hierarchy: its place in the list and the layers removed in the large picture. */
+export interface View { readonly at: number; readonly layers: 1 | 2 }
+
+/**
+ * The view after a thing is picked among the outcomes: the picture turns to
+ * the layers the thing came out at, and to the first hierarchy that gives
+ * it when the one shown does not. `list` is what the filter passes.
+ */
+export function afterPick(view: View, filter: Filter | null, list: readonly number[]): View {
+  if (!filter) return view;
+  return { layers: filter.layers, at: list.length && !list.includes(view.at) ? list[0] : view.at };
+}
+
 /** The index `by` places on from `at` in `list` (a sorted list of indices), wrapping; from the nearest place when `at` is not in it. */
 export function stepIn(list: readonly number[], at: number, by: number): number {
   if (!list.length) return at;
@@ -127,6 +140,9 @@ export interface PageState {
   readonly filter: Filter | null;
 }
 
+/** The most levels above the lowest that the page looks in. */
+export const MOST_ABOVE = 3;
+
 export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, above: 1, stack: '', layers: 1, chooser: 'picker', filter: null };
 
 /** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&above=1&h=8381&layers=2&by=scroller&only=2:57.1a2b`). */
@@ -143,7 +159,7 @@ export function readState(search: string): PageState {
     combo: named ? combo : DEFAULT_STATE.combo,
     level: num('level', DEFAULT_STATE.level, 1, 7),
     tiles: num('tiles', DEFAULT_STATE.tiles, 1, 1e7),
-    above: num('above', DEFAULT_STATE.above, 0, 2),
+    above: num('above', DEFAULT_STATE.above, 0, MOST_ABOVE),
     stack: stackOf(h) ? h : '',
     layers: num('layers', 1, 1, 2) as 1 | 2,
     chooser: by && CHOOSERS.includes(by) ? by : DEFAULT_STATE.chooser,

@@ -40,6 +40,7 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
 }
+.hy-count span { font-size: 15px; color: var(--muted); }
 .hy-head__side {
   display: grid;
   gap: 4px;
@@ -323,6 +324,12 @@
   stroke-linejoin: round;
 }
 .hy-ring__strand.is-off { stroke-dasharray: calc(var(--u) * 0.3) calc(var(--u) * 0.24); stroke-linecap: butt; }
+.hy-ring__picked {
+  fill: none;
+  stroke-width: calc(var(--u) * 0.13);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .hy-through { gap: 4px 6px; }
 .hy-chip {
   display: inline-flex;
