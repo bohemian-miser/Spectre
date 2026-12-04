@@ -68,51 +68,104 @@ export function read(text: string): Breakdown {
 const tag = (name: string, mark: number, i: number | '' = ''): string =>
   `${mark & 2 ? '~' : ''}${name}${i !== '' && /\d$/.test(name) ? '.' : ''}${i}${mark & 1 ? "'" : ''}`;
 
-/** The machine for a breakdown. A `main` that is one piece n times forwards becomes n laps of it. */
-export function machineOf(text: string): string {
-  const g = read(text);
-  let top = g.main, laps = 1;
-  const m = g.rules.get(top)!, first = m[0];
-  if ('name' in first && first.mark === 0 && m.every((it) => 'name' in it && it.name === first.name && it.mark === 0)) {
-    top = first.name;
-    laps = m.length;
-  }
+/** How much of a table one of its circuits uses. */
+export interface RowCount {
+  /** Rows it uses. */
+  readonly rows: number;
+  /** Of those, rows a circuit before it uses. */
+  readonly before: number;
+  /** Of those, rows no other circuit uses. */
+  readonly own: number;
+}
 
-  const rows: string[] = [], done = new Set([tag(top, 0)]), todo: [string, number][] = [[top, 0]];
-  /** The row that leaves item `from` of a piece (-1: starts it). */
-  const step = (state: string, cell: string, name: string, mark: number, from: number): void => {
-    const items = g.rules.get(name)!, i = mark & 1 ? (from < 0 ? items.length : from) - 1 : from + 1;
-    if (i < 0 || i >= items.length) return; // the * row of `ret` clears the cell
-    const it = items[i], write = tag(name, mark, i);
-    if ('letter' in it) rows.push(`${state} ${cell} -> ${write} - ${mark === 1 || mark === 2 ? SWAP[it.letter] : it.letter} ret`);
-    else {
-      const child = tag(it.name, mark ^ it.mark);
-      rows.push(`${state} ${cell} -> ${write} > . ${child}`);
-      if (!done.has(child)) { done.add(child); todo.push([it.name, mark ^ it.mark]); }
-    }
+export interface Machines {
+  /** A program for each circuit: the same rows under a tape of its own. */
+  readonly programs: readonly string[];
+  readonly counts: readonly RowCount[];
+}
+
+/**
+ * One table for several circuits of a breakdown, `entries` naming the piece
+ * that draws each. Circuit k is started by a k on the tape, one for each lap:
+ * a circuit that is one piece n times forwards is n laps of that piece.
+ */
+export function machinesOf(text: string, entries: readonly string[]): Machines {
+  const g = read(text);
+  const starts = entries.map((entry) => {
+    const m = g.rules.get(entry);
+    if (!m) throw new Error(`no piece called ${entry}`);
+    const first = m[0];
+    const lap = 'name' in first && first.mark === 0 && m.every((it) => 'name' in it && it.name === first.name && it.mark === 0);
+    return lap ? { top: first.name, laps: m.length } : { top: entry, laps: 1 };
+  });
+
+  // per state: the rows of its piece drawn its way, and the states they go to
+  const states = new Map<string, { rows: string[]; calls: string[] }>(), todo: [string, number][] = [];
+  const stateOf = (name: string, mark: number): string => {
+    const state = tag(name, mark);
+    if (!states.has(state)) { states.set(state, { rows: [], calls: [] }); todo.push([name, mark]); }
+    return state;
   };
+  for (const s of starts) stateOf(s.top, 0);
   for (let t = 0; t < todo.length; t++) {
-    const [name, mark] = todo[t];
-    step(tag(name, mark), '*', name, mark, -1);
-    for (let i = 0; i < g.rules.get(name)!.length; i++) step('ret', tag(name, mark, i), name, mark, i);
+    const [name, mark] = todo[t], items = g.rules.get(name)!, at = states.get(tag(name, mark))!;
+    /** The row that leaves item `from` of the piece (-1: starts it). */
+    const step = (state: string, cell: string, from: number): void => {
+      const i = mark & 1 ? (from < 0 ? items.length : from) - 1 : from + 1;
+      if (i < 0 || i >= items.length) return; // the * row of `ret` clears the cell
+      const it = items[i], write = tag(name, mark, i);
+      if ('letter' in it) at.rows.push(`${state} ${cell} -> ${write} - ${mark === 1 || mark === 2 ? SWAP[it.letter] : it.letter} ret`);
+      else {
+        const child = stateOf(it.name, mark ^ it.mark);
+        at.rows.push(`${state} ${cell} -> ${write} > . ${child}`);
+        at.calls.push(child);
+      }
+    };
+    step(tag(name, mark), '*', -1);
+    for (let i = 0; i < items.length; i++) step('ret', tag(name, mark, i), i);
   }
-  return [
-    `tape ${'1 '.repeat(laps - 1)}[1]`,
-    'start ret',
-    '',
-    `ret 1 -> 1 - . ${top}`,
+  const rows = [
+    ...starts.map((s, k) => `ret ${k + 1} -> ${k + 1} - . ${s.top}`),
     'ret _ -> _ - . halt',
     'ret * -> _ < . ret',
-    ...rows,
-    '',
-  ].join('\n');
+    ...[...states.values()].flatMap((s) => s.rows),
+  ];
+
+  // the states each circuit reaches; a circuit also uses its own starting row and the two rows after them
+  const reached = starts.map((s) => {
+    const seen = new Set([tag(s.top, 0)]);
+    for (const state of seen) for (const c of states.get(state)!.calls) seen.add(c);
+    return seen;
+  });
+  const size = (of: Iterable<string>): number => { let n = 0; for (const state of of) n += states.get(state)!.rows.length; return n; };
+  const counts = reached.map((mine, k): RowCount => {
+    const before = new Set(reached.slice(0, k).flatMap((r) => [...r])), others = new Set(reached.flatMap((r, j) => (j === k ? [] : [...r])));
+    return {
+      rows: 3 + size(mine),
+      before: k ? 2 + size([...mine].filter((state) => before.has(state))) : 0,
+      own: 1 + (starts.length > 1 ? 0 : 2) + size([...mine].filter((state) => !others.has(state))),
+    };
+  });
+  return {
+    programs: starts.map((s, k) => [`tape ${`${k + 1} `.repeat(s.laps - 1)}[${k + 1}]`, 'start ret', '', ...rows, ''].join('\n')),
+    counts,
+  };
+}
+
+/** The machine for a breakdown: the table of its `main`. */
+export function machineOf(text: string): string {
+  const g = read(text);
+  return machinesOf(text, [g.main]).programs[0];
 }
 
 /** Firefox takes no address over 1,048,576 characters, and Chrome none over 2,097,152. */
 export const HREF_CAP = 1000000;
 
-/** The machine's address in hexmachine, the program encoded as hexturtle encodes its own; null when it is over `HREF_CAP`. */
-export function hexmachineHref(text: string): string | null {
-  const href = `${HEXMACHINE_URL}#${payloadOf(machineOf(text))}`;
+/** A machine's address in hexmachine, the program encoded as hexturtle encodes its own; null when it is over `HREF_CAP`. */
+export function machineHref(program: string): string | null {
+  const href = `${HEXMACHINE_URL}#${payloadOf(program)}`;
   return href.length > HREF_CAP ? null : href;
 }
+
+/** The address of a breakdown's machine. */
+export const hexmachineHref = (text: string): string | null => machineHref(machineOf(text));

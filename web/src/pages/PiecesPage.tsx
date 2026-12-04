@@ -334,18 +334,19 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
               <div className="shapes-tablewrap">
                 <table className="shapes-table" data-testid="pc-sizes">
                   <thead>
-                    <tr><th>circuit</th><th>tiles</th><th>symbols</th><th>pieces</th><th>bits alone</th><th>symbols added</th><th>bits given those before</th><th>new pieces</th></tr>
+                    <tr><th>circuit</th><th>tiles</th><th>symbols</th><th>pieces</th><th>bits alone</th><th>symbols added</th><th>bits given those before</th><th>new pieces</th><th>machine rows</th><th>rows those before use</th><th>rows only it uses</th></tr>
                   </thead>
                   <tbody>
                     {now.sizes.map((s, j) => (
                       <tr key={j}>
                         <td>{nf(shown[j].c.length)}</td><td>{nf(s.tiles)}</td><td>{nf(s.symbols)}</td><td>{nf(s.pieces)}</td><td>{nf(Math.round(s.bits))}</td><td>{nf(s.added)}</td><td>{nf(Math.round(s.given))}</td><td>{nf(s.fresh)}</td>
+                        {now.rows ? <><td>{nf(now.rows[j].rows)}</td><td>{nf(now.rows[j].before)}</td><td>{nf(now.rows[j].own)}</td></> : <td colSpan={3} />}
                       </tr>
                     ))}
-                    {leastNow === 'working' && <tr><td>least, trying every dictionary…</td><td colSpan={7} /></tr>}
+                    {leastNow === 'working' && <tr><td>least, trying every dictionary…</td><td colSpan={10} /></tr>}
                     {leastNow && leastNow !== 'working' && (
                       <tr data-testid="pc-least">
-                        <td>{leastNow.complete ? 'least, every dictionary tried' : 'least of the dictionaries tried'}</td><td /><td>{nf(leastNow.symbols)}</td><td>{nf(leastNow.pieces)}</td><td>{nf(Math.round(leastNow.bits))}</td><td colSpan={3} />
+                        <td>{leastNow.complete ? 'least, every dictionary tried' : 'least of the dictionaries tried'}</td><td /><td>{nf(leastNow.symbols)}</td><td>{nf(leastNow.pieces)}</td><td>{nf(Math.round(leastNow.bits))}</td><td colSpan={6} />
                       </tr>
                     )}
                   </tbody>
