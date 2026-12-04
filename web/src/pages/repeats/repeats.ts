@@ -5,57 +5,48 @@
  * backwards (letters reversed, left and right swapped), mirrored (left and
  * right swapped) or both (letters reversed). Copies never overlap.
  *
- * Layer 1 cuts the whole word, read as a ring, at the copies of its longest
- * repeated stretch; what lies between copies is a piece too. Each later layer
- * cuts every piece of the layer before in the same way, as a line. A piece
- * with no repeated stretch of `MIN_LENGTH` letters stays whole. The layers
- * end when no piece is cut.
+ * Layer 1 cuts the whole word, read as a ring; what lies between copies is a
+ * piece too. Each later layer cuts every piece of the layer before in the
+ * same way, as a line. A piece with no repeated stretch of `MIN_LENGTH`
+ * letters stays whole. The layers end when no piece is cut.
  *
  * Within a layer, pieces that are copies of one another form a class, named
  * by the word of its first piece; a class keeps its id through every layer
  * it appears in. A piece with no copy in its layer has no class.
  *
  * How a word is cut, in order:
- *  1. the longest stretch with two copies that do not overlap;
- *  2. among stretches of that length, the one with the most copies that do
+ *  1. a ring that has slices is cut into them (`slicesOf` in
+ *     `structure.ts`): one word k times over, or all but one of the k alike.
+ *     The slice that differs is then cut where the others are;
+ *  2. any other word is cut as its one spelling reads: a ring from the
+ *     letter and in the drawing that spell it least (`ringSpelling`), a
+ *     line in the least of its four drawings. So the cut does not depend on
+ *     the tile the walk started at, the way it went, or which copy of a
+ *     piece is met first;
+ *  3. the longest stretch with two copies that do not overlap;
+ *  4. among stretches of that length, the one with the most copies that do
  *     not overlap;
- *  3. then the one whose own word holds the longest repeated stretch, so a
+ *  5. then the one whose own word holds the longest repeated stretch, so a
  *     cut is placed where the next layer has most to find;
- *  4. then the one whose word, taken as the least of its four drawings by
+ *  6. then the one whose word, taken as the least of its four drawings by
  *     character code, is least;
- *  5. then the one starting earliest.
+ *  7. then the one starting earliest;
+ *  8. a stretch so chosen that is itself a shorter stretch several times
+ *     over (L R L R L R L R) gives way to the shorter one, taken as many
+ *     times as reaches `MIN_LENGTH` letters and read from whichever of its
+ *     letters gives the most copies, then by 6 and 7. So a run is cut into
+ *     its periods in one layer, not into halves layer after layer.
  * Copies of the chosen stretch are taken from the earliest on, each the first
  * that clears the one before; on a ring every first copy is tried and the
  * earliest that gives the most copies is kept.
- * Copies of one word are cut alike: the first piece met with that word is
- * cut, and the cuts are carried to the others, turned round for the ones read
- * backwards.
  */
 
+import { slicesOf } from './structure';
+import { DRAWINGS, Hashed, backwards, canonical, drawingOf, drawings, linePeriod, mirrored, powers, reversed, ringSpelling, type Drawing } from './word';
+
+export { DRAWINGS, backwards, canonical, drawingOf, drawings, mirrored, type Drawing } from './word';
+
 export const MIN_LENGTH = 3;
-
-export type Drawing = 'forwards' | 'backwards' | 'mirrored' | 'backwards and mirrored';
-export const DRAWINGS: readonly Drawing[] = ['forwards', 'backwards', 'mirrored', 'backwards and mirrored'];
-
-const SWAP: Record<string, string> = { L: 'R', R: 'L', l: 'r', r: 'l', S: 'S' };
-
-const reversed = (w: string): string => [...w].reverse().join('');
-export const mirrored = (w: string): string => [...w].map((c) => SWAP[c]).join('');
-export const backwards = (w: string): string => mirrored(reversed(w));
-
-/** `w` drawn each of the four ways, in the order of `DRAWINGS`. */
-export const drawings = (w: string): [string, string, string, string] => [w, backwards(w), mirrored(w), reversed(w)];
-
-/** The least of a word's four drawings: the same for every copy. */
-export function canonical(w: string): string {
-  return drawings(w).reduce((a, b) => (b < a ? b : a));
-}
-
-/** How `w` is drawn relative to `of`; null if it is not a copy. */
-export function drawingOf(w: string, of: string): Drawing | null {
-  const k = drawings(of).indexOf(w);
-  return k < 0 ? null : DRAWINGS[k];
-}
 
 export interface Piece {
   /** First letter, as an index into the word; a piece of layer 1 may run past the end and round to the start. */
@@ -86,30 +77,6 @@ export interface Analysis {
 
 export interface Segment { readonly start: number; readonly length: number }
 
-// Two polynomial hashes, each below 2^26, so every product stays below 2^53.
-const M1 = 67108859, M2 = 67108837, B1 = 911, B2 = 3571;
-const CODE: Record<string, number> = { L: 1, l: 2, S: 3, r: 4, R: 5 };
-
-class Hashed {
-  private readonly p1: Float64Array;
-  private readonly p2: Float64Array;
-  constructor(text: string, private readonly pow1: Float64Array, private readonly pow2: Float64Array) {
-    const n = text.length;
-    this.p1 = new Float64Array(n + 1);
-    this.p2 = new Float64Array(n + 1);
-    for (let i = 0; i < n; i++) {
-      const c = CODE[text[i]];
-      this.p1[i + 1] = (this.p1[i] * B1 + c) % M1;
-      this.p2[i + 1] = (this.p2[i] * B2 + c) % M2;
-    }
-  }
-  key(i: number, len: number): number {
-    const a = (this.p1[i + len] - ((this.p1[i] * this.pow1[len]) % M1) + M1) % M1;
-    const b = (this.p2[i + len] - ((this.p2[i] * this.pow2[len]) % M2) + M2) % M2;
-    return a * 67108864 + b;
-  }
-}
-
 /** A word's windows, keyed so that two windows have one key exactly when they are copies. */
 export class Windows {
   readonly n: number;
@@ -119,12 +86,7 @@ export class Windows {
     this.n = word.length;
     const text = ring ? word + word : word;
     this.size = text.length;
-    const pow1 = new Float64Array(this.size + 1), pow2 = new Float64Array(this.size + 1);
-    pow1[0] = pow2[0] = 1;
-    for (let i = 0; i < this.size; i++) {
-      pow1[i + 1] = (pow1[i] * B1) % M1;
-      pow2[i + 1] = (pow2[i] * B2) % M2;
-    }
+    const [pow1, pow2] = powers(this.size);
     this.h = [text, mirrored(text), reversed(text), backwards(text)].map((t) => new Hashed(t, pow1, pow2));
   }
   /** Windows of length `len` start at 0 up to (not including) this. */
@@ -229,39 +191,48 @@ export function longestRepeat(word: string, ring = false): number {
   return len < MIN_LENGTH ? 0 : len;
 }
 
-/**
- * `word` cut at the copies of its longest repeated stretch, by the rules at
- * the top of this file: the copies and what lies between them, in order.
- * Null if nothing repeats.
- */
-export function cut(word: string, ring: boolean): Segment[] | null {
+/** `word` cut by rules 3 to 9 at the top of this file, as it is spelt. */
+function cutSpelt(word: string, ring: boolean): Segment[] | null {
   const w = new Windows(word, ring);
-  const len = w.longest();
+  let len = w.longest();
   if (len < MIN_LENGTH) return null;
-  let cands = w.groups(len).map((g) => w.spread(g, len)).filter((s) => s.length > 1);
-  const most = Math.max(...cands.map((s) => s.length));
-  cands = cands.filter((s) => s.length === most);
-  if (cands.length > 1) {
-    // the longest stretch any candidate holds twice, by halving, then the candidates that hold one
-    const firsts = cands.map((s) => s[0]);
-    const some = (d: number): boolean => w.holding(firsts, len, d).some(Boolean);
-    if (some(MIN_LENGTH)) {
-      let lo = MIN_LENGTH, hi = Math.floor(len / 2);
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (some(mid)) lo = mid; else hi = mid - 1;
+  /** Of stretches of one length, each by its copies: the one rules 5 to 7 keep. */
+  const pick = (cands: number[][], inner: boolean): number[] => {
+    const most = Math.max(...cands.map((s) => s.length));
+    cands = cands.filter((s) => s.length === most);
+    if (inner && cands.length > 1) {
+      // the longest stretch any candidate holds twice, by halving, then the candidates that hold one
+      const firsts = cands.map((s) => s[0]);
+      const some = (d: number): boolean => w.holding(firsts, len, d).some(Boolean);
+      if (some(MIN_LENGTH)) {
+        let lo = MIN_LENGTH, hi = Math.floor(len / 2);
+        while (lo < hi) {
+          const mid = (lo + hi + 1) >> 1;
+          if (some(mid)) lo = mid; else hi = mid - 1;
+        }
+        const held = w.holding(firsts, len, lo);
+        cands = cands.filter((_, i) => held[i]);
       }
-      const held = w.holding(firsts, len, lo);
-      cands = cands.filter((_, i) => held[i]);
     }
-  }
-  let copies = cands[0];
-  if (cands.length > 1) {
-    let least = canonical(w.text(copies[0], len));
-    for (const s of cands.slice(1)) {
-      const c = canonical(w.text(s[0], len));
-      if (c < least || (c === least && s[0] < copies[0])) { least = c; copies = s; }
+    let copies = cands[0];
+    if (cands.length > 1) {
+      let least = canonical(w.text(copies[0], len));
+      for (const s of cands.slice(1)) {
+        const c = canonical(w.text(s[0], len));
+        if (c < least || (c === least && s[0] < copies[0])) { least = c; copies = s; }
+      }
     }
+    return copies;
+  };
+  let copies = pick(w.groups(len).map((g) => w.spread(g, len)).filter((s) => s.length > 1), true);
+  // a stretch that is a row of a shorter one: the shorter one, from whichever of its letters gives most copies
+  const at = copies[0], period = linePeriod(w.text(at, len));
+  const unit = period * Math.ceil(MIN_LENGTH / period);
+  if (2 * period <= len && unit < len) {
+    const turns = new Set<number>();
+    for (let t = 0; t < period; t++) turns.add(w.key(at + t, unit));
+    len = unit;
+    copies = pick(w.groups(len).filter((g) => turns.has(w.key(g[0], len))).map((g) => w.spread(g, len)), false);
   }
   const first = canonical(w.text(copies[0], len));
   for (const s of copies) if (canonical(w.text(s, len)) !== first) throw new Error('two different stretches share a hash');
@@ -274,6 +245,33 @@ export function cut(word: string, ring: boolean): Segment[] | null {
     if (next > s + len) out.push({ start: ring ? (s + len) % n : s + len, length: next - s - len });
   });
   return out;
+}
+
+/** A ring's first cut, in order round it. `odd` is the slice that is not a copy of the others, when it is cut into slices and has one. */
+export function cutRing(word: string): { segs: Segment[]; odd: number | null } | null {
+  const n = word.length;
+  const slices = slicesOf(word);
+  if (slices) return { segs: Array.from({ length: slices.count }, (_, j) => ({ start: (slices.start + j * slices.length) % n, length: slices.length })), odd: slices.odd };
+  const { form, drawing, start } = ringSpelling(word);
+  const segs = cutSpelt(form, true);
+  if (!segs) return null;
+  // letter j of the spelling is letter start + j of the word, or of the word read from its far end
+  if (drawing === 0 || drawing === 2) return { segs: segs.map((s) => ({ start: (start + s.start) % n, length: s.length })), odd: null };
+  return { segs: segs.map((s) => ({ start: (((n - start - s.start - s.length) % n) + n) % n, length: s.length })).reverse(), odd: null };
+}
+
+/**
+ * `word` cut by the rules at the top of this file: the pieces in order.
+ * Null if nothing repeats.
+ */
+export function cut(word: string, ring: boolean): Segment[] | null {
+  if (ring) return cutRing(word)?.segs ?? null;
+  const four = drawings(word);
+  let d = 0;
+  for (let k = 1; k < 4; k++) if (four[k] < four[d]) d = k;
+  const segs = cutSpelt(four[d], false);
+  if (!segs || d === 0 || d === 2) return segs;
+  return segs.map((s) => ({ start: word.length - s.start - s.length, length: s.length })).reverse();
 }
 
 /** The layers of a cyclic turn word. */
@@ -301,30 +299,29 @@ export function analyse(word: string): Analysis {
       }),
     };
   };
-  /** Per canonical word: the word first cut, and its cuts. */
-  const cuts = new Map<string, { word: string; segs: Segment[] | null }>();
+  const cuts = new Map<string, Segment[] | null>();
   const cutOf = (piece: string): Segment[] | null => {
-    const key = canonical(piece);
-    let c = cuts.get(key);
-    if (!c) cuts.set(key, (c = { word: piece, segs: cut(piece, false) }));
-    if (!c.segs) return null;
-    const d = drawingOf(piece, c.word);
-    if (d === 'forwards' || d === 'mirrored') return c.segs;
-    return c.segs.map((s) => ({ start: piece.length - s.start - s.length, length: s.length })).reverse();
+    let c = cuts.get(piece);
+    if (c === undefined) cuts.set(piece, (c = cut(piece, false)));
+    return c;
   };
 
   const layers: Layer[] = [];
-  let segs: Segment[] = cut(word, true) ?? [{ start: 0, length: n }];
+  const top = cutRing(word);
+  let segs: Segment[] = top?.segs ?? [{ start: 0, length: n }];
+  // the slice that differs is cut where the others are
+  let like = top && top.odd !== null ? { odd: segs[top.odd], as: at(segs[top.odd ? 0 : 1]) } : null;
   for (;;) {
     layers.push(layerOf(segs));
     let changed = false;
     const next: Segment[] = [];
     for (const s of segs) {
-      const inner = cutOf(at(s));
+      const inner = cutOf(like && s === like.odd ? like.as : at(s));
       if (!inner) { next.push(s); continue; }
       changed = true;
       for (const t of inner) next.push({ start: (s.start + t.start) % n, length: t.length });
     }
+    like = null;
     if (!changed) break;
     segs = next;
   }

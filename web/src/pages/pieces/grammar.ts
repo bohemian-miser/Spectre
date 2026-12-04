@@ -16,7 +16,7 @@
  * after its rank, the greatest depth it has anywhere in the circuits, so
  * one piece is whole in the same layers wherever it stands.
  */
-import { cut, drawings, type Drawing } from '../repeats/repeats';
+import { cut, cutRing, drawings, type Drawing } from '../repeats/repeats';
 
 export const REVERSED = 1, SWAPPED = 2;
 
@@ -91,8 +91,9 @@ const at = (w: string, start: number, len: number): string => (start + len <= w.
 
 /**
  * Each word cut by its own repeats, as the Repeats page cuts it
- * (`repeats.ts`): the circuit as a ring, then every piece as a line, copies
- * of one word cut alike. A word two circuits hold is one rule.
+ * (`repeats.ts`): the circuit as a ring, then every piece as a line, a
+ * slice that differs from the others where they are cut. A word two
+ * circuits hold is one rule.
  */
 export function cutApart(words: readonly string[]): Grammar {
   const dict = new Dictionary();
@@ -102,13 +103,18 @@ export function cutApart(words: readonly string[]): Grammar {
     if (it.fresh) todo.push(it.rule);
     return { rule: it.rule, d: it.d };
   };
+  /** Per rule of a slice that differs: the word of a slice it is cut like. */
+  const like = new Map<number, string>();
   const mains = words.map((w) => {
-    const segs = cut(w, true) ?? [{ start: 0, length: w.length }];
-    return { start: segs[0].start, body: segs.map((s) => piece(at(w, s.start, s.length))) };
+    const top = cutRing(w);
+    const segs = top?.segs ?? [{ start: 0, length: w.length }];
+    const body = segs.map((s) => piece(at(w, s.start, s.length)));
+    if (top && top.odd !== null) like.set(body[top.odd].rule, at(w, segs[0].start, segs[0].length));
+    return { start: segs[0].start, body };
   });
   for (let q = 0; q < todo.length; q++) {
     const r = dict.rules[todo[q]];
-    const segs = cut(r.word, false);
+    const segs = cut(like.get(todo[q]) ?? r.word, false);
     if (segs) r.body = segs.map((s) => piece(r.word.slice(s.start, s.start + s.length)));
   }
   return { words, rules: dict.rules, mains };
@@ -116,9 +122,9 @@ export function cutApart(words: readonly string[]): Grammar {
 
 /**
  * The grammar with every rule written once in the whole of it put where it
- * is written, so no rule stands for a single place.
+ * is written, so no rule stands for a single place but those in `keep`.
  */
-export function inlineOnce(g: Grammar): Grammar {
+export function inlineOnce(g: Grammar, keep: ReadonlySet<number> = new Set()): Grammar {
   const uses = new Int32Array(g.rules.length);
   const seen = new Uint8Array(g.rules.length);
   const count = (row: readonly Item[]): void => {
@@ -142,7 +148,7 @@ export function inlineOnce(g: Grammar): Grammar {
   const flat = (row: readonly Item[]): Item[] =>
     row.flatMap((it) => {
       const b = bodyOf(it.rule);
-      return b && uses[it.rule] === 1 ? drawnRow(g.rules, b, it.d) : [it];
+      return b && uses[it.rule] === 1 && !keep.has(it.rule) ? drawnRow(g.rules, b, it.d) : [it];
     });
   const mains = g.mains.map((m) => ({ start: m.start, body: flat(m.body) }));
   return { words: g.words, rules: g.rules.map((r, i) => ({ ...r, body: seen[i] ? bodyOf(i) : r.body })), mains };

@@ -19,7 +19,9 @@
  * letter, a piece of the dictionary in any drawing, or a run of three or
  * more of one. A piece is written in shorter pieces. A ring is read from
  * its start or from where one of its longest pieces starts, whichever is
- * cheapest (`starts`), or from every letter (`everyStart`).
+ * cheapest (`starts`), or from every letter (`everyStart`). A ring that has
+ * slices (`slicesOf` in `repeats/structure.ts`) is read from its first, no
+ * step passing the end of a slice, and each slice is a piece of its row.
  *
  * The dictionary starts empty. Each round, every candidate's saving is
  * estimated from the present cut (each copy that clears the others, taken as
@@ -37,6 +39,7 @@
  * row at least two), or until its budget of dictionaries runs out.
  */
 import { Windows } from '../repeats/repeats';
+import { slicesOf, type Slices } from '../repeats/structure';
 import { Dictionary, draw, least, type Grammar, type Item } from './grammar';
 import { bitsOf } from './sizes';
 import { wound } from './together';
@@ -115,8 +118,11 @@ interface Token { readonly piece: number; readonly d: number; readonly at: numbe
 class Cutter {
   readonly pieces: Candidate[] = [];
   private readonly occ: Occ[][][];
-  constructor(readonly words: readonly string[]) {
+  /** Per ring, its slices when it is cut into them first. */
+  private readonly slices: readonly (Slices | null)[];
+  constructor(readonly words: readonly string[], sliced = false) {
     this.occ = words.map((w) => Array.from({ length: w.length }, () => []));
+    this.slices = words.map((w) => (sliced ? slicesOf(w) : null));
   }
   add(c: Candidate): void {
     const piece = this.pieces.length;
@@ -131,9 +137,10 @@ class Cutter {
   /**
    * The fewest symbols for the `len` letters of ring `m` from `a`, written
    * in pieces shorter than `below`. `fwd[i]` is the fewest to reach letter
-   * i; with `back`, `bwd[i]` the fewest from there to the end.
+   * i; with `back`, `bwd[i]` the fewest from there to the end. With
+   * `stride`, no step passes a multiple of it.
    */
-  cut(m: number, a: number, len: number, below: number, back = false): { symbols: number; tokens: () => Token[]; fwd: Int32Array; bwd: Int32Array | null } {
+  cut(m: number, a: number, len: number, below: number, back = false, stride = 0): { symbols: number; tokens: () => Token[]; fwd: Int32Array; bwd: Int32Array | null } {
     const w = this.words[m], n = w.length, occ = this.occ[m];
     const fwd = new Int32Array(len + 1).fill(1 << 30);
     const from = new Int32Array(len + 1), tok: (Token | null)[] = new Array(len + 1).fill(null);
@@ -145,14 +152,15 @@ class Cutter {
     };
     for (let i = 0; i < len; i++) {
       const p = (a + i) % n;
+      const end = stride ? Math.min(len, (Math.floor(i / stride) + 1) * stride) : len;
       step(i, i + 1, 1, { piece: -1, d: 0, at: p, len: 1, count: 1 });
       let k = 1;
-      while (i + k < len && w[(p + k) % n] === w[p]) k++;
+      while (i + k < end && w[(p + k) % n] === w[p]) k++;
       for (let c = 3; c <= k; c++) step(i, i + c, 2, { piece: -1, d: 0, at: p, len: 1, count: c });
       for (const o of occ[p]) {
-        if (o.len >= below || i + o.len > len) continue;
+        if (o.len >= below || i + o.len > end) continue;
         step(i, i + o.len, 1, { piece: o.piece, d: o.d, at: p, len: o.len, count: 1 });
-        for (let c = 2; i + c * o.len <= len && occ[(p + (c - 1) * o.len) % n].some((x) => x.piece === o.piece && x.d === o.d); c++) {
+        for (let c = 2; i + c * o.len <= end && occ[(p + (c - 1) * o.len) % n].some((x) => x.piece === o.piece && x.d === o.d); c++) {
           if (c > 2) step(i, i + c * o.len, 2, { piece: o.piece, d: o.d, at: p, len: o.len, count: c });
         }
       }
@@ -176,6 +184,7 @@ class Cutter {
   }
   /** Where ring `m` may be read from: its start, and the first copy of each of its longest pieces, the last piece added first. */
   starts(m: number, every: boolean): number[] {
+    if (this.slices[m]) return [this.slices[m]!.start];
     // every letter of one turn of the ring: the rest read the same
     if (every) return Array.from({ length: wound(this.words[m]).length }, (_, i) => i);
     const out = new Set<number>();
@@ -192,11 +201,12 @@ class Cutter {
   main(m: number, every: boolean, back = false): { start: number; cut: ReturnType<Cutter['cut']> } {
     const n = this.words[m].length;
     let best: { start: number; cut: ReturnType<Cutter['cut']> } | null = null;
+    const stride = this.slices[m]?.length ?? 0;
     for (const start of this.starts(m, every)) {
-      const cut = this.cut(m, start, n, n + 1);
+      const cut = this.cut(m, start, n, n + 1, false, stride);
       if (!best || cut.symbols < best.cut.symbols) best = { start, cut };
     }
-    return back ? { start: best!.start, cut: this.cut(m, best!.start, n, n + 1, true) } : best!;
+    return back ? { start: best!.start, cut: this.cut(m, best!.start, n, n + 1, true, stride) } : best!;
   }
   /** Piece `i` cut where its first copy stands. */
   piece(i: number, back = false): ReturnType<Cutter['cut']> {
@@ -236,7 +246,26 @@ class Cutter {
         const it: Item = l ? { rule: l.rule, d: l.d } : { rule: rule[t.piece], d: least(dict.rules[rule[t.piece]].same, t.d) };
         return Array.from({ length: t.count }, () => it);
       });
-    const mains = this.words.map((_, m) => { const b = this.main(m, every); return { start: b.start, body: row(m, b.cut.tokens()) }; });
+    const mains = this.words.map((_, m) => {
+      const b = this.main(m, every), slices = this.slices[m];
+      if (!slices) return { start: b.start, body: row(m, b.cut.tokens()) };
+      // a slice written in more than one item is a piece of the row
+      const body: Item[] = [];
+      let held: Token[] = [], letters = 0, from = b.start;
+      for (const t of b.cut.tokens()) {
+        held.push(t);
+        letters += t.len * t.count;
+        if (letters < slices.length) continue;
+        const items = row(m, held);
+        const it = items.length === 1 ? null : dict.intern(text(m, from, slices.length));
+        if (it?.fresh) dict.rules[it.rule].body = items;
+        body.push(it ? { rule: it.rule, d: it.d } : items[0]);
+        from = (from + slices.length) % this.words[m].length;
+        held = [];
+        letters = 0;
+      }
+      return { start: b.start, body };
+    });
     this.pieces.forEach((c, i) => { dict.rules[rule[i]].body = row(c.copies[0].m, this.piece(i).tokens()); });
     return { words: this.words, rules: dict.rules, mains };
   }
@@ -252,7 +281,7 @@ export interface Optimal {
 
 /** The circuits cut for the least cost, most saving first (the rules at the top of this file). */
 export function optimal(words: readonly string[], candidates: readonly Candidate[] = maximalRepeats(words)): Optimal {
-  const cutter = new Cutter(words);
+  const cutter = new Cutter(words, true);
   let bits = cutter.bits();
   let rounds = 0;
   const inDict = new Set<Candidate>();

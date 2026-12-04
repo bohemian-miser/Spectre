@@ -135,3 +135,53 @@
 /* copies drawn over the cut shown */
 .rp__lit { pointer-events: none; }
 .rp__lit .rp__tiles { fill-opacity: 0.45; }
+
+/* cuts by what holds them: a small dot between copies in a row, a ring where the cut could slide */
+.rp__cuts--row { stroke-width: calc(var(--rp-cut) * 0.55); }
+.rp__cuts--tick { stroke-width: calc(var(--rp-cut) * 0.4); }
+.rp__cuts--ring { stroke-width: calc(var(--rp-cut) * 1.35); }
+.rp__cuts--hole {
+  stroke: var(--bg);
+  stroke-width: calc(var(--rp-cut) * 0.7);
+}
+/* the tiles a cut could slide to, and the tiles of a run */
+.rp__slack,
+.rp__run {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.rp__slack {
+  stroke-opacity: 0.22;
+  stroke-width: calc(var(--rp-strand) * 4.5);
+}
+.rp__run {
+  stroke-opacity: 0.16;
+  stroke-width: calc(var(--rp-strand) * 3.2);
+}
+/* the same marks beside their counts */
+.rp__kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin: 0;
+}
+.rp__mark {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 9px;
+  height: 9px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.rp__mark--row { width: 5px; height: 5px; margin-bottom: 2px; }
+.rp__mark--slides {
+  width: 11px;
+  height: 11px;
+  margin-bottom: -1px;
+  border: 3px solid var(--text);
+  background: none;
+}

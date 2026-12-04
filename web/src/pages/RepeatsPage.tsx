@@ -2,8 +2,9 @@
  * Repeats: a circuit of the hexagon tiling read as a turn word, and the
  * word's repeated stretches layer by layer (`repeats/repeats.ts`), drawn on
  * the circuit's tiles. Pieces of one class share a colour in the picture, the
- * word and the legend; pointing at one lights its copies in all three. The
- * address names the circuit and the layer
+ * word and the legend; pointing at one lights its copies in all three. Each
+ * cut is marked by what holds it where it is, and the runs can be drawn
+ * (`repeats/structure.ts`). The address names the circuit and the layer
  * (`?rule=023468&combo=140000001&level=5&tiles=57&layer=2`).
  */
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
@@ -12,8 +13,9 @@ import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { crossingLevels, cutLevels } from './repeats/cutLevels';
 import { className, hexturtleHref, programOf } from './repeats/program';
 import { DRAWINGS, legend, type Piece } from './repeats/repeats';
-import { Picture, type PicturePiece } from './repeats/Picture';
+import { Picture, type PictureMark, type PicturePiece, type PictureRun } from './repeats/Picture';
 import { run, type Opened } from './repeats/repeatsJob';
+import { CUT_KINDS, unitOf, type CutKind } from './repeats/structure';
 import '../styles/shapes.css';
 import '../styles/repeats.css';
 
@@ -58,16 +60,42 @@ function Word(props: { opened: Opened; pieces: readonly Piece[] }): JSX.Element 
   );
 }
 
+const KIND_NAME: Record<CutKind, string> = { end: 'at the end of a repeat', axis: 'between a piece and its copy read backwards', row: 'between copies in a row', slides: 'could slide' };
+
+/** Per class of a layer: the most copies it has in a row, and the most tiles a cut made in the layer at one of its copies could slide. */
+function rowsOf(opened: Opened, layer: number): Map<number, { row: number; slides: number }> {
+  const pieces = opened.analysis.layers[layer].pieces, cuts = opened.cuts[layer], m = pieces.length;
+  const out = new Map<number, { row: number; slides: number }>();
+  let run = 1;
+  for (let i = 0; i < 2 * m; i++) {
+    const p = pieces[i % m], c = cuts[i % m], next = cuts[(i + 1) % m];
+    if (p.cls === null) continue;
+    let e = out.get(p.cls);
+    if (!e) out.set(p.cls, (e = { row: 1, slides: 0 }));
+    const inRow = m > 1 && pieces[(i + m - 1) % m].cls === p.cls && (c.kind === 'row' || c.kind === 'slides');
+    run = inRow ? Math.min(run + 1, m) : 1;
+    e.row = Math.max(e.row, run);
+    for (const x of [c, next]) if (x.kind === 'slides' && x.layer === layer) e.slides = Math.max(e.slides, x.left + x.right);
+  }
+  return out;
+}
+
 function Legend(props: { opened: Opened; layer: number }): JSX.Element {
   const { opened, layer } = props;
   const g = useMemo(() => legend(opened.analysis, layer), [opened, layer]);
+  const rows = useMemo(() => rowsOf(opened, layer), [opened, layer]);
+  const kinds = useMemo(() => {
+    const count: Record<CutKind, number> = { end: 0, axis: 0, row: 0, slides: 0 };
+    if (opened.cuts[layer].length > 1) for (const c of opened.cuts[layer]) count[c.kind]++;
+    return count;
+  }, [opened, layer]);
   const cuts = useMemo(() => cutLevels(opened.exitLevels, opened.analysis.layers[layer]), [opened, layer]);
   const all = useMemo(() => crossingLevels(opened.exitLevels), [opened]);
   return (
     <div className="rp__legend shapes-tablewrap">
       <table className="shapes-table rp__classes" data-testid="rp-legend">
         <thead>
-          <tr><th>piece</th><th>tiles</th><th>copies</th>{DRAWINGS.map((d) => <th key={d}>{d}</th>)}</tr>
+          <tr><th>piece</th><th>tiles</th><th>copies</th><th>in a row</th><th>slides</th>{DRAWINGS.map((d) => <th key={d}>{d}</th>)}</tr>
         </thead>
         <tbody>
           {g.classes.map((c) => (
@@ -75,6 +103,8 @@ function Legend(props: { opened: Opened; layer: number }): JSX.Element {
               <td><span className="rp__swatch" />{className(c.cls)}</td>
               <td>{c.length}</td>
               <td>{c.copies}</td>
+              <td>{(rows.get(c.cls)?.row ?? 1) > 1 ? rows.get(c.cls)!.row : ''}</td>
+              <td>{rows.get(c.cls)?.slides ? (rows.get(c.cls)!.slides >= c.length ? 'any' : rows.get(c.cls)!.slides) : ''}</td>
               {c.drawn.map((v, i) => <td key={i}>{v || ''}</td>)}
             </tr>
           ))}
@@ -82,11 +112,16 @@ function Legend(props: { opened: Opened; layer: number }): JSX.Element {
             <tr className="rp-none">
               <td><span className="rp__swatch" />no copy</td>
               <td>{g.unmatched}</td>
-              <td colSpan={5} />
+              <td colSpan={7} />
             </tr>
           )}
         </tbody>
       </table>
+      <p className="shapes-note rp__kinds" data-testid="rp-kinds">
+        {CUT_KINDS.filter((k) => kinds[k]).map((k) => (
+          <span key={k}><i className={`rp__mark rp__mark--${k}`} />{kinds[k]} {KIND_NAME[k]}</span>
+        ))}
+      </p>
       <table className="shapes-table" data-testid="rp-cuts">
         <thead>
           <tr><th>crossing level</th>{all.map((_, level) => <th key={level}>{level}</th>)}</tr>
@@ -111,6 +146,8 @@ export default function RepeatsPage(): JSX.Element {
   const [found, setFound] = useState<{ lengths: number[]; done: boolean }>({ lengths: [], done: false });
   const [boundaries, setBoundaries] = useState(false);
   const [boundaryLevel, setBoundaryLevel] = useState(1);
+  const [held, setHeld] = useState(true);
+  const [runs, setRuns] = useState(false);
   const [hot, setHot] = useState<{ key: string; piece: string | null } | null>(null);
 
   // the circuit lengths of the combination chosen, as they are found
@@ -161,10 +198,27 @@ export default function RepeatsPage(): JSX.Element {
           drawn={opened}
           pieces={shown.map((p, i): PicturePiece => ({ start: p.start, length: p.length, key: keyOf(p, i), tone: p.cls === null ? null : circuitHueColor(p.cls) }))}
           boundaryFrom={boundaries ? Math.min(boundaryLevel, opened.choice.level) : null}
+          marks={held && shown.length > 1 ? shown.map((p, i): PictureMark => ({ at: p.start, ...opened.cuts[layer][i] })) : undefined}
+          runs={runs ? opened.runs.map((r): PictureRun => ({ start: r.start, length: r.length, unit: unitOf(r) })) : undefined}
         />
       ),
-    [opened, shown, boundaries, boundaryLevel],
+    [opened, shown, layer, boundaries, boundaryLevel, held, runs],
   );
+  const summary = useMemo(() => {
+    if (!opened) return '';
+    const n = opened.word.length, s = opened.slices;
+    const inRuns = new Uint8Array(n);
+    let longest = opened.runs[0];
+    for (const r of opened.runs) {
+      if (r.length / unitOf(r) > longest.length / unitOf(longest)) longest = r;
+      for (let i = 0; i < Math.min(r.length, n); i++) inRuns[(r.start + i) % n] = 1;
+    }
+    const share = Math.round((100 * inRuns.reduce((a, b) => a + b, 0)) / n);
+    return [
+      s ? `${s.count} slices of ${s.length}${s.odd === null ? '' : `, one differs in ${s.differs} tile${s.differs === 1 ? '' : 's'}`}` : 'no slices',
+      longest ? `${share}% in runs, the longest ${Math.floor(longest.length / unitOf(longest))} × ${(opened.word + opened.word).slice(longest.start, longest.start + unitOf(longest))}` : 'no runs',
+    ].join(' · ');
+  }, [opened]);
   const word = useMemo(() => opened && shown && <Word opened={opened} pieces={shown} />, [opened, shown]);
   const legendView = useMemo(() => opened && shown && <Legend opened={opened} layer={layer} />, [opened, shown, layer]);
   const href = useMemo(() => (opened && shown ? hexturtleHref(programOf(opened.analysis, layer).text) : null), [opened, shown, layer]);
@@ -219,7 +273,10 @@ export default function RepeatsPage(): JSX.Element {
             <select value={boundaryLevel} onChange={(e) => setBoundaryLevel(Number(e.target.value))} aria-label="Boundary level">
               {Array.from({ length: opened.choice.level }, (_, i) => <option key={i}>{i + 1}</option>)}
             </select>
+            <label title="A dot where a repeat ends or a piece meets its backwards copy; a small dot between copies in a row; a ring, and a band, where the cut could slide"><input type="checkbox" checked={held} onChange={(e) => setHeld(e.target.checked)} data-testid="rp-held" /> what holds each cut</label>
+            <label><input type="checkbox" checked={runs} onChange={(e) => setRuns(e.target.checked)} data-testid="rp-runs" /> runs</label>
             <span className="shapes-note">{opened.choice.subset.join('')} · {opened.choice.combo}: {opened.word.length} tiles in a level-{opened.choice.level} {opened.root}</span>
+            <span className="shapes-note" data-testid="rp-summary">{summary}</span>
             {href && <a href={href} target="_blank" rel="noreferrer" data-testid="rp-hexturtle">open in hexturtle</a>}
           </div>
           <div className="rp__main">

@@ -44,54 +44,17 @@
  */
 import { className, programOf } from '../repeats/program';
 import { DRAWINGS, analyse, drawings, type Drawing } from '../repeats/repeats';
+import { leastRotation, repeatOf, ringForm } from '../repeats/word';
 
-/** Where the least rotation of `w` starts (Booth, 1980). */
-export function leastRotation(w: string): number {
-  const n = w.length;
-  const f = new Int32Array(2 * n).fill(-1);
-  let k = 0;
-  for (let j = 1; j < 2 * n; j++) {
-    const c = w.charCodeAt(j % n);
-    let i = f[j - k - 1];
-    while (i !== -1 && c !== w.charCodeAt((k + i + 1) % n)) {
-      if (c < w.charCodeAt((k + i + 1) % n)) k = j - i - 1;
-      i = f[i];
-    }
-    if (i === -1 && c !== w.charCodeAt((k + i + 1) % n)) {
-      if (c < w.charCodeAt((k + i + 1) % n)) k = j;
-      f[j - k] = -1;
-    } else f[j - k] = i + 1;
-  }
-  return k;
-}
+export { leastRotation, repeatOf, ringForm };
 
-const turned = (w: string, by: number): string => w.slice(by) + w.slice(0, by);
-const least = (w: string): string => turned(w, leastRotation(w));
-
-/** The ring's one spelling: the least rotation of the least of its four drawings. */
-export function ringForm(word: string): string {
-  return drawings(word).map(least).reduce((a, b) => (b < a ? b : a));
-}
+const least = (w: string): string => { const at = leastRotation(w); return w.slice(at) + w.slice(0, at); };
 
 export interface Symmetry {
   /** The largest k with word = unit*k. */
   readonly repeat: number;
   /** The drawings, other than forwards, that give the same ring. */
   readonly same: readonly Drawing[];
-}
-
-/** The largest k with `word` = unit*k. */
-export function repeatOf(word: string): number {
-  const n = word.length;
-  // the border table: n - fail[n] is the least period of the word as a line
-  const fail = new Int32Array(n + 1);
-  for (let i = 1, k = 0; i < n; i++) {
-    while (k && word[i] !== word[k]) k = fail[k];
-    if (word[i] === word[k]) k++;
-    fail[i + 1] = k;
-  }
-  const period = n - fail[n];
-  return n > 0 && n % period === 0 ? n / period : 1;
 }
 
 export function symmetryOf(word: string): Symmetry {

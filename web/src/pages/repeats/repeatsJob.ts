@@ -1,7 +1,8 @@
 /**
  * What the Repeats page asks of its worker: the circuit lengths found in a
  * combination's supertiles, and one circuit opened: its tiles ready to draw,
- * its turn word and the word's layers (`repeats.ts`).
+ * its turn word, the word's layers (`repeats.ts`) and which of their cuts
+ * could be made elsewhere (`structure.ts`).
  */
 import type { HexType } from '../../core';
 import { strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
@@ -9,6 +10,7 @@ import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
 import type { ComboChoice } from '../shapes/ComboPicker';
 import { circuitAt, findCircuits, type Circuit, type Hit } from './circuit';
 import { analyse, type Analysis } from './repeats';
+import { longRuns, slackOf, slicesOf, type Cut, type Run, type Slices } from './structure';
 
 /** A circuit ready to draw. */
 export interface Drawn {
@@ -30,6 +32,11 @@ export interface Drawn {
 
 export interface Opened extends Drawn {
   readonly analysis: Analysis;
+  readonly slices: Slices | null;
+  /** The runs of three units or more. */
+  readonly runs: readonly Run[];
+  /** Per layer, per piece: the cut at its start. */
+  readonly cuts: readonly (readonly Cut[])[];
 }
 
 export type Request =
@@ -68,7 +75,8 @@ export function open(c: ComboChoice, length: number): Opened {
   const [hit] = findCircuits({ ...c, length });
   if (!hit) throw new Error(`no circuit of ${length} tiles found in the level-${c.level} supertiles of ${c.combo}`);
   const drawn = drawingOf(c, circuitAt(c.subset, c.combo, hit));
-  return { ...drawn, analysis: analyse(drawn.word) };
+  const analysis = analyse(drawn.word);
+  return { ...drawn, analysis, slices: slicesOf(drawn.word), runs: longRuns(drawn.word, true), cuts: slackOf(drawn.word, analysis.layers.map((l) => l.pieces)) };
 }
 
 /** Runs one request in a worker of its own; `cancel` stops it. */
