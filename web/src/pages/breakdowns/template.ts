@@ -10,7 +10,9 @@
  * forms are equal, so a symmetry or template cannot depend on the walk.
  *
  * Symmetry is read from the word alone. `repeat` is the largest k with
- * word = unit*k. `same` lists the drawings other than forwards that give the
+ * word = unit*k. `near` is set for a ring that is not a word several times
+ * over but has slices all alike but one (`slicesOf` in
+ * `repeats/structure.ts`). `same` lists the drawings other than forwards that give the
  * same ring. For a circuit only 'backwards and mirrored' can be among them
  * (the circuit has a mirror axis): the other two change the sign of the total
  * turn, which is a full turn for a closed path.
@@ -44,6 +46,7 @@
  */
 import { className, programOf } from '../repeats/program';
 import { DRAWINGS, analyse, drawings, type Drawing } from '../repeats/repeats';
+import { slicesOf } from '../repeats/structure';
 import { leastRotation, repeatOf, ringForm } from '../repeats/word';
 
 export { leastRotation, repeatOf, ringForm };
@@ -55,16 +58,20 @@ export interface Symmetry {
   readonly repeat: number;
   /** The drawings, other than forwards, that give the same ring. */
   readonly same: readonly Drawing[];
+  /** With `repeat` 1: the slices all alike but one, and the tiles that one differs in. */
+  readonly near?: { readonly slices: number; readonly differs: number };
 }
 
 export function symmetryOf(word: string): Symmetry {
   const [forwards, ...others] = drawings(word).map(least);
-  return { repeat: repeatOf(word), same: DRAWINGS.slice(1).filter((_, i) => others[i] === forwards) };
+  const s = { repeat: repeatOf(word), same: DRAWINGS.slice(1).filter((_, i) => others[i] === forwards) };
+  const slices = s.repeat > 1 ? null : slicesOf(word);
+  return slices && slices.odd !== null ? { ...s, near: { slices: slices.count, differs: slices.differs } } : s;
 }
 
-/** `A*3`, `no repeat`, and after it the drawings that give the same ring. */
+/** `A*3`, `A*3 but for one slice`, `no repeat`, and after it the drawings that give the same ring. */
 export function symmetryLabel(s: Symmetry): string {
-  const head = s.repeat > 1 ? `A*${s.repeat}` : 'no repeat';
+  const head = s.repeat > 1 ? `A*${s.repeat}` : s.near ? `A*${s.near.slices} but for one slice` : 'no repeat';
   return s.same.length ? `${head}, same ${s.same.join(', ')}` : head;
 }
 

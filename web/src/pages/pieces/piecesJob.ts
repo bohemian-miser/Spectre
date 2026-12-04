@@ -9,6 +9,7 @@ import { circuitAt, circuitThrough } from '../repeats/circuit';
 import { hexmachineHref, machineHref, machinesOf, type RowCount } from '../repeats/machine';
 import { hexturtleHref, write } from '../repeats/program';
 import { drawingOf, type Drawn } from '../repeats/repeatsJob';
+import { oddOf, slicesOf, type Odd } from '../repeats/structure';
 import { cutApart, gather, type Grammar } from './grammar';
 import { exhaustive, optimal } from './optimal';
 import { rePair } from './repair';
@@ -50,6 +51,8 @@ export interface Cut {
   readonly method: Method;
   readonly together: boolean;
   readonly views: Views;
+  /** Per circuit: its slice that differs from the others, if it has one. */
+  readonly odd: readonly (Odd | null)[];
   readonly sizes: readonly Size[];
   /** hexturtle addresses: one per circuit, and one drawing them all from one dictionary. */
   readonly links: readonly string[];
@@ -115,6 +118,7 @@ export function cutOf(words: readonly string[], method: Method, together: boolea
     method,
     together,
     views,
+    odd: words.map((w) => oddOf(w, slicesOf(w))),
     sizes: sizes(g),
     links: alone.map(hexturtleHref),
     all: hexturtleHref(all),

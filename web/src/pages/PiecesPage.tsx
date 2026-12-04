@@ -18,6 +18,7 @@ import { EXHAUSTIVE_CAP, METHODS, run, type Cut, type Least, type Method, type R
 import type { LayerRow, View } from './pieces/views';
 import { marked } from './repeats/program';
 import { Picture, type PicturePiece } from './repeats/Picture';
+import { standsFor, type Odd } from './repeats/structure';
 import '../styles/shapes.css';
 import '../styles/harmonics.css';
 import '../styles/repeats.css';
@@ -62,13 +63,31 @@ function looks(view: View, colour: Colour): { tone: string; look: string }[] {
   }));
 }
 
-function Chips(props: { row: LayerRow; view: View; look: readonly { tone: string; look: string }[]; word: string }): JSX.Element {
-  const { row, view, look, word } = props;
+/**
+ * Per piece of a row: the piece whose key and mark it is shown with. A piece
+ * with no key, in the slice that differs, takes those of the piece that
+ * stands where it does in the first slice.
+ */
+function shownAs(row: LayerRow, odd: Odd | null, n: number): Int32Array {
+  const to = standsFor(Array.from(row.start, (start, i) => ({ start, length: row.length[i] })), odd, n);
+  return to.map((j, i) => (row.key[i] < 0 && j >= 0 && row.key[j] >= 0 ? j : i));
+}
+
+function Chips(props: { row: LayerRow; view: View; look: readonly { tone: string; look: string }[]; word: string; odd: Odd | null }): JSX.Element {
+  const { row, view, look, word, odd } = props;
   const n = Math.min(row.key.length, ROW_CAP);
+  const as = shownAs(row, odd, word.length);
   const chips: JSX.Element[] = [];
   for (let i = 0; i < n; i++) {
-    const k = row.key[i], len = row.length[i];
-    if (k < 0) {
+    const k = row.key[as[i]], len = row.length[i];
+    if (as[i] !== i) {
+      const from = (t: number): number => (t - row.start[i] + word.length) % word.length;
+      chips.push(
+        <span key={i} className={`pc-chip ${look[k].look}`} data-key={dataKey(k)} style={{ '--tone': look[k].tone } as CSSProperties}>
+          {marked(view.keys[k].name, row.mark[as[i]])}<small>{len}</small><i className="rp__mark rp__mark--differs" /><small>{odd!.off.filter((t) => from(t) < len).length}</small>
+        </span>,
+      );
+    } else if (k < 0) {
       const text = len <= 4 ? (word + word).slice(row.start[i], row.start[i] + len) : '·';
       chips.push(<span key={i} className="pc-chip rp-none">{text}{len > 4 && <small>{len}</small>}</span>);
     } else {
@@ -213,9 +232,10 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
       view &&
       shown.map((_, j) => {
         const row = view.rows[j][at];
-        return Array.from(row.key, (k, i): PicturePiece => ({ start: row.start[i], length: row.length[i], key: dataKey(k) ?? 'none', tone: k < 0 ? null : look[k].tone, look: k < 0 ? undefined : look[k].look }));
+        const as = shownAs(row, now?.odd[j] ?? null, shown[j].drawn.word.length);
+        return Array.from(as, (a, i): PicturePiece => { const k = row.key[a]; return { start: row.start[i], length: row.length[i], key: dataKey(k) ?? 'none', tone: k < 0 ? null : look[k].tone, look: k < 0 ? undefined : look[k].look }; });
       }),
-    [view, shown, at, look],
+    [view, now, shown, at, look],
   );
   const pictures = useMemo(
     () =>
@@ -227,9 +247,9 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
         const spots = k >= 0 && k < view.keys.length ? view.keys[k].at[j] : null;
         const lit: PicturePiece[] = [];
         for (let i = 0; spots && i < spots.length; i += 2) lit.push({ start: spots[i], length: spots[i + 1], key: hot!.key, tone: look[k].tone });
-        return <Picture key={keyOf(s.c)} drawn={s.drawn} pieces={pieces} lit={lit} boundaryFrom={null} merge testId="pc-picture" />;
+        return <Picture key={keyOf(s.c)} drawn={s.drawn} pieces={pieces} lit={lit} differs={now?.odd[j]?.off} boundaryFrom={null} merge testId="pc-picture" />;
       }),
-    [view, shown, cutShown, look, hot],
+    [view, now, shown, cutShown, look, hot],
   );
   const rows = useMemo(
     () =>
@@ -238,11 +258,11 @@ export default function PiecesPage(props: { forceSync?: boolean }): JSX.Element 
         shown.map((s, j) => (
           <div key={`${l} ${j}`} className={`pc-row${l === at ? ' is-drawn' : ''}`} data-testid="pc-row" data-layer={l + 1}>
             <button type="button" className="pc-row__head" onClick={() => setLayer(l)}>layer {l + 1} · {nf(view.rows[j][l].key.length)} piece{view.rows[j][l].key.length === 1 ? '' : 's'}</button>
-            <Chips row={view.rows[j][l]} view={view} look={look} word={s.drawn.word} />
+            <Chips row={view.rows[j][l]} view={view} look={look} word={s.drawn.word} odd={now?.odd[j] ?? null} />
           </div>
         )),
       ),
-    [view, shown, layers, at, look],
+    [view, now, shown, layers, at, look],
   );
   const listed = useMemo(() => {
     if (!view) return [];

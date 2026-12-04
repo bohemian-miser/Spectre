@@ -25,6 +25,8 @@ export interface CircuitRow {
   readonly k: number;
   /** The other drawings that give the same ring: bit i for `DRAWINGS[i]`. */
   readonly s: number;
+  /** A ring with slices all alike but one: how many slices, and the tiles that one differs in. */
+  readonly d?: readonly [slices: number, differs: number];
   /** Templates at depths 0 to `DEPTH`, as indices into `templates`. */
   readonly t: readonly number[];
   /** The unit of the ring form, packed (`packWord`); left out of long circuits. */
@@ -86,7 +88,7 @@ export function circuitsOf(data: BreakdownData): Circuit[] {
     combo: r.c,
     level: r.l,
     tiles: r.n,
-    symmetry: { repeat: r.k, same: DRAWINGS.filter((_, i) => (r.s >> i) & 1) },
+    symmetry: { repeat: r.k, same: DRAWINGS.filter((_, i) => (r.s >> i) & 1), ...(r.d && { near: { slices: r.d[0], differs: r.d[1] } }) },
     templates: r.t.map((i) => data.templates[i]),
     unit: r.w === undefined ? null : unpackWord(r.w, r.n / r.k),
   }));
@@ -106,7 +108,11 @@ export interface Family {
 
 export type Order = 'circuits' | 'combinations';
 
-/** The circuits sorted into symmetries, then templates at depths 1 to `DEPTH`; the largest families first. */
+/**
+ * The circuits sorted into symmetries, then templates at depths 1 to `DEPTH`;
+ * the largest families first. A symmetry of slices all alike but one comes
+ * straight after the symmetry with every slice alike.
+ */
 export function familiesOf(circuits: readonly Circuit[], order: Order = 'circuits', depth = 0): Family[] {
   const by = new Map<string, Circuit[]>();
   for (const c of circuits) {
@@ -127,7 +133,12 @@ export function familiesOf(circuits: readonly Circuit[], order: Order = 'circuit
     };
   });
   const size = (f: Family): number => (order === 'circuits' ? f.circuits.length : f.combinations);
-  return out.sort((a, b) => size(b) - size(a) || b.circuits.length - a.circuits.length || (a.text < b.text ? -1 : 1));
+  out.sort((a, b) => size(b) - size(a) || b.circuits.length - a.circuits.length || (a.text < b.text ? -1 : 1));
+  if (depth > 0) return out;
+  const exact = (f: Family): string | null => { const s = f.circuits[0].symmetry; return s.near ? symmetryLabel({ repeat: s.near.slices, same: s.same }) : null; };
+  const whole = out.filter((f) => exact(f) === null);
+  const near = out.filter((f) => exact(f) !== null);
+  return whole.flatMap((f) => [f, ...near.filter((g) => exact(g) === f.text)]).concat(near.filter((g) => !whole.some((f) => f.text === exact(g))));
 }
 
 const TURN: Record<string, number> = { L: 2, l: 1, S: 0, r: -1, R: -2 };

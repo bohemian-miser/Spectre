@@ -8,6 +8,8 @@
  * piece meets its backwards copy, small between copies in a row, a ring
  * where the cut could slide, with a band along the tiles it could slide to.
  * `runs` are drawn as a band under the strand with a tick at each unit.
+ * `differs` are tiles filled dark under their piece: where a slice is not
+ * the copy of the others that its colour says it is.
  */
 import { useMemo, type CSSProperties } from 'react';
 import { PanZoom } from '../../components';
@@ -46,9 +48,11 @@ export function Picture(props: {
   /** The cuts by what holds them, in place of a dot per piece. */
   marks?: readonly PictureMark[];
   runs?: readonly PictureRun[];
+  /** Tiles marked as differing, as indices round the circuit. */
+  differs?: readonly number[];
   testId?: string;
 }): JSX.Element {
-  const { drawn, pieces, boundaryFrom, merge, lit, marks, runs } = props;
+  const { drawn, pieces, boundaryFrom, merge, lit, marks, runs, differs } = props;
   const n = drawn.word.length;
   /** The strand through `length` tiles from `start`, as one path. */
   const strandOf = (start: number, length: number): string => {
@@ -100,6 +104,7 @@ export function Picture(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [drawn, runs],
   );
+  const off = useMemo(() => (differs?.length ? differs.map((t) => drawn.outlines[t]).join('') : null), [drawn, differs]);
   const bounds = useMemo(
     () => boundaryFrom !== null && drawn.boundaries.map((d, level) => (level >= boundaryFrom && d ? <path key={level} d={d} className="rp__boundary" strokeWidth={0.07 + 0.04 * (level - boundaryFrom)} /> : null)),
     [drawn, boundaryFrom],
@@ -117,6 +122,7 @@ export function Picture(props: {
               <path d={drawn.near} className="rp__near" />
               {runBands && <path d={runBands.bands} className="rp__run" />}
               {held && <path d={held.bands} className="rp__slack" />}
+              {off && <path d={off} className="rp__differs" data-testid="rp-differs" />}
               {groups}
               {bounds}
               {runBands && <path d={runBands.ticks} className="rp__cuts rp__cuts--tick" />}

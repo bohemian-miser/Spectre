@@ -166,6 +166,43 @@ export function slicesOf(word: string): Slices | null {
   return { count, length: p, start, odd: differs ? count - 1 : null, differs };
 }
 
+/** The slice that differs: where it is, and the letters of the word that are not the first slice's at their place in it. */
+export interface Odd {
+  readonly start: number;
+  readonly length: number;
+  /** The letters to go back from one of its letters to the same place in the first slice. */
+  readonly back: number;
+  /** As indices into the word, ascending round the ring from `start`. */
+  readonly off: readonly number[];
+}
+
+export function oddOf(word: string, s: Slices | null): Odd | null {
+  if (!s || s.odd === null) return null;
+  const n = word.length, start = (s.start + s.odd * s.length) % n, back = s.odd * s.length;
+  const off: number[] = [];
+  for (let i = 0; i < s.length; i++) if (word[(start + i) % n] !== word[(s.start + i) % n]) off.push((start + i) % n);
+  return { start, length: s.length, back, off };
+}
+
+/**
+ * Per piece of a row round the ring: the piece that stands where it does in
+ * the first slice, when the piece is in the slice that differs, holds a
+ * letter that differs and the other has its length; else -1.
+ */
+export function standsFor(pieces: readonly { readonly start: number; readonly length: number }[], odd: Odd | null, n: number): Int32Array {
+  const out = new Int32Array(pieces.length).fill(-1);
+  if (!odd) return out;
+  const at = new Map(pieces.map((p, i) => [p.start, i]));
+  const from = (i: number): number => (i - odd.start + n) % n;
+  pieces.forEach((p, i) => {
+    const a = from(p.start);
+    if (a + p.length > odd.length || !odd.off.some((t) => from(t) >= a && from(t) < a + p.length)) return;
+    const j = at.get((p.start - odd.back + n) % n);
+    if (j !== undefined && pieces[j].length === p.length) out[i] = j;
+  });
+  return out;
+}
+
 /** A piece of a layer, as `slackOf` reads it. */
 export interface SlackPiece {
   readonly start: number;

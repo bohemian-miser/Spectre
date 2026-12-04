@@ -13,10 +13,10 @@ import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { crossingLevels, cutLevels } from './repeats/cutLevels';
 import { hexmachineHref } from './repeats/machine';
 import { className, hexturtleHref, programOf } from './repeats/program';
-import { DRAWINGS, legend, type Piece } from './repeats/repeats';
+import { DRAWINGS, legendOf, type Piece } from './repeats/repeats';
 import { Picture, type PictureMark, type PicturePiece, type PictureRun } from './repeats/Picture';
 import { run, type Opened } from './repeats/repeatsJob';
-import { CUT_KINDS, unitOf, type CutKind } from './repeats/structure';
+import { CUT_KINDS, oddOf, standsFor, unitOf, type CutKind, type Odd } from './repeats/structure';
 import '../styles/shapes.css';
 import '../styles/repeats.css';
 
@@ -47,14 +47,36 @@ const keyOf = (p: Piece, i: number): string => (p.cls === null ? `n${i}` : `c${p
 /** A class's colour, as the site colours circuit classes. */
 const toneOf = (cls: number | null): CSSProperties | undefined => (cls === null ? undefined : ({ '--tone': circuitHueColor(cls) } as CSSProperties));
 
-function Word(props: { opened: Opened; pieces: readonly Piece[] }): JSX.Element {
+/**
+ * A layer's pieces as the page shows them: a piece with no copy, in the
+ * slice that differs, takes the class and drawing of the piece that stands
+ * where it does in the first slice.
+ */
+function shownAs(pieces: readonly Piece[], odd: Odd | null, n: number): readonly Piece[] {
+  const to = standsFor(pieces, odd, n);
+  return pieces.map((p, i) => (p.cls === null && to[i] >= 0 && pieces[to[i]].cls !== null ? { ...p, cls: pieces[to[i]].cls, drawing: pieces[to[i]].drawing } : p));
+}
+
+function Word(props: { opened: Opened; pieces: readonly Piece[]; odd: Odd | null }): JSX.Element {
   const { opened, pieces } = props;
   const n = opened.word.length;
+  const off = new Set(props.odd?.off);
+  /** A piece's letters, those that differ marked. */
+  const letters = (p: Piece): (string | JSX.Element)[] => {
+    const out: (string | JSX.Element)[] = [];
+    for (let k = 0, from = 0; k <= p.length; k++) {
+      if (k < p.length && off.has((p.start + k) % n) === off.has((p.start + from) % n)) continue;
+      const text = Array.from({ length: k - from }, (_, j) => opened.word[(p.start + from + j) % n]).join('');
+      out.push(off.has((p.start + from) % n) ? <b key={from} className="rp__off">{text}</b> : text);
+      from = k;
+    }
+    return out;
+  };
   return (
     <p className="rp__word" data-testid="rp-word">
       {pieces.map((p, i) => (
         <span key={i} data-piece={i} data-key={keyOf(p, i)} className={`rp__letters${p.cls === null ? ' rp-none' : ''}`} style={toneOf(p.cls)}>
-          {p.start + p.length <= n ? opened.word.slice(p.start, p.start + p.length) : opened.word.slice(p.start) + opened.word.slice(0, p.start + p.length - n)}
+          {letters(p)}
         </span>
       ))}
     </p>
@@ -81,9 +103,9 @@ function rowsOf(opened: Opened, layer: number): Map<number, { row: number; slide
   return out;
 }
 
-function Legend(props: { opened: Opened; layer: number }): JSX.Element {
-  const { opened, layer } = props;
-  const g = useMemo(() => legend(opened.analysis, layer), [opened, layer]);
+function Legend(props: { opened: Opened; layer: number; pieces: readonly Piece[]; odd: Odd | null }): JSX.Element {
+  const { opened, layer, odd } = props;
+  const g = useMemo(() => legendOf(props.pieces), [props.pieces]);
   const rows = useMemo(() => rowsOf(opened, layer), [opened, layer]);
   const kinds = useMemo(() => {
     const count: Record<CutKind, number> = { end: 0, axis: 0, row: 0, slides: 0 };
@@ -122,6 +144,7 @@ function Legend(props: { opened: Opened; layer: number }): JSX.Element {
         {CUT_KINDS.filter((k) => kinds[k]).map((k) => (
           <span key={k}><i className={`rp__mark rp__mark--${k}`} />{kinds[k]} {KIND_NAME[k]}</span>
         ))}
+        {odd && <span data-testid="rp-differs-count"><i className="rp__mark rp__mark--differs" />{odd.off.length} {odd.off.length === 1 ? 'tile differs' : 'tiles differ'}</span>}
       </p>
       <table className="shapes-table" data-testid="rp-cuts">
         <thead>
@@ -192,18 +215,21 @@ export default function RepeatsPage(): JSX.Element {
   }, []);
 
   const shown = opened && layer < opened.analysis.layers.length ? opened.analysis.layers[layer].pieces : null;
+  const odd = useMemo(() => (opened ? oddOf(opened.word, opened.slices) : null), [opened]);
+  const seen = useMemo(() => (opened && shown ? shownAs(shown, odd, opened.word.length) : null), [opened, shown, odd]);
   const picture = useMemo(
     () =>
-      opened && shown && (
+      opened && shown && seen && (
         <Picture
           drawn={opened}
-          pieces={shown.map((p, i): PicturePiece => ({ start: p.start, length: p.length, key: keyOf(p, i), tone: p.cls === null ? null : circuitHueColor(p.cls) }))}
+          pieces={seen.map((p, i): PicturePiece => ({ start: p.start, length: p.length, key: keyOf(p, i), tone: p.cls === null ? null : circuitHueColor(p.cls) }))}
+          differs={odd?.off}
           boundaryFrom={boundaries ? Math.min(boundaryLevel, opened.choice.level) : null}
           marks={held && shown.length > 1 ? shown.map((p, i): PictureMark => ({ at: p.start, ...opened.cuts[layer][i] })) : undefined}
           runs={runs ? opened.runs.map((r): PictureRun => ({ start: r.start, length: r.length, unit: unitOf(r) })) : undefined}
         />
       ),
-    [opened, shown, layer, boundaries, boundaryLevel, held, runs],
+    [opened, shown, seen, odd, layer, boundaries, boundaryLevel, held, runs],
   );
   const summary = useMemo(() => {
     if (!opened) return '';
@@ -220,8 +246,8 @@ export default function RepeatsPage(): JSX.Element {
       longest ? `${share}% in runs, the longest ${Math.floor(longest.length / unitOf(longest))} × ${(opened.word + opened.word).slice(longest.start, longest.start + unitOf(longest))}` : 'no runs',
     ].join(' · ');
   }, [opened]);
-  const word = useMemo(() => opened && shown && <Word opened={opened} pieces={shown} />, [opened, shown]);
-  const legendView = useMemo(() => opened && shown && <Legend opened={opened} layer={layer} />, [opened, shown, layer]);
+  const word = useMemo(() => opened && seen && <Word opened={opened} pieces={seen} odd={odd} />, [opened, seen, odd]);
+  const legendView = useMemo(() => opened && seen && <Legend opened={opened} layer={layer} pieces={seen} odd={odd} />, [opened, seen, odd, layer]);
   const program = useMemo(() => (opened && shown ? programOf(opened.analysis, layer).text : null), [opened, shown, layer]);
   const href = useMemo(() => program && hexturtleHref(program), [program]);
   const machineHref = useMemo(() => program && hexmachineHref(program), [program]);

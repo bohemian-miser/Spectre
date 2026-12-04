@@ -118,11 +118,12 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
       return fa.tiles - fb.tiles || (fa.combo < fb.combo ? -1 : fa.combo > fb.combo ? 1 : 0) || (groupOf(a) < groupOf(b) ? -1 : groupOf(a) > groupOf(b) ? 1 : 0) || a.tiles - b.tiles;
     });
   }, [props.circuits, chainOf]);
+  const near = props.circuits.some((c) => c.symmetry.near);
   return (
     <div className="bdx__members shapes-tablewrap">
       <table className="shapes-table">
         <thead>
-          <tr><th>combination</th><th>level</th><th>tiles</th><th>chain</th><th /></tr>
+          <tr><th>combination</th><th>level</th><th>tiles</th>{near && <th>tiles that differ</th>}<th>chain</th><th /></tr>
         </thead>
         <tbody>
           {rows.map((c) => {
@@ -132,6 +133,7 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
               <td>{c.combo}</td>
               <td>{c.level}</td>
               <td>{c.tiles}</td>
+              {near && <td>{c.symmetry.near?.differs}</td>}
               <td>{chain && <ChainOfCircuits combo={c.combo} chain={chain} at={chain.at} depth={props.depth} />}</td>
               <td className="bdx__links">
                 <a href={explorerHref(c)}>explorer</a>

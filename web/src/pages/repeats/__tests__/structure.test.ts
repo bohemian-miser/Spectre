@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { grammarOf, METHODS } from '../../pieces/piecesJob';
 import { spell } from '../../pieces/grammar';
 import { analyse, cut, type Analysis } from '../repeats';
-import { longRuns, runsOf, slackOf, slicesOf, unitOf, type Run } from '../structure';
+import { longRuns, oddOf, runsOf, slackOf, slicesOf, standsFor, unitOf, type Run } from '../structure';
 import { backwards, canonical, mirrored, reversed } from '../word';
 
 /** A word of L, S and R from a seed. */
@@ -83,6 +83,23 @@ describe('slices', () => {
     expect(part(2)).not.toBe(part(0));
     // each cut in the 20 letters between the two letters that differ
     expect([...part(2)].filter((c, i) => c !== part(0)[i])).toHaveLength(2);
+  });
+  it('names the letters of the odd slice that differ, and the pieces that stand where pieces of the first slice do', () => {
+    const a = random(60, 3), odd = a.slice(0, 20) + (a[20] === 'L' ? 'S' : 'L') + a.slice(21, 40) + (a[40] === 'R' ? 'S' : 'R') + a.slice(41);
+    const ring = turned(a + a + odd, 37), n = ring.length;
+    const s = slicesOf(ring)!, o = oddOf(ring, s)!;
+    expect(o).toMatchObject({ start: (s.start + 120) % n, length: 60, back: 120 });
+    expect(o.off).toHaveLength(2);
+    for (const t of o.off) expect(ring[t]).not.toBe(ring[(t - 120 + n) % n]);
+    expect((o.off[1] - o.off[0] + n) % n).toBe(20);
+    expect(oddOf(a.repeat(3), slicesOf(a.repeat(3)))).toBeNull();
+    // each slice in pieces of 30, and the odd one's second half in two
+    const at = (j: number, from: number, length: number): { start: number; length: number } => ({ start: (s.start + 60 * j + from) % n, length });
+    const pieces = [at(0, 0, 30), at(0, 30, 30), at(1, 0, 30), at(1, 30, 30), at(2, 0, 30), at(2, 30, 15), at(2, 45, 15)];
+    // the first half holds a letter that differs when the cut leaves one there
+    const first = o.off.some((t) => (t - o.start + n) % n < 30);
+    expect([...standsFor(pieces, o, n)]).toEqual([-1, -1, -1, -1, first ? 0 : -1, -1, -1]);
+    expect([...standsFor(pieces, null, n)]).toEqual([-1, -1, -1, -1, -1, -1, -1]);
   });
   it('finds none in a ring whose slices differ a lot, or that has no such length', () => {
     expect(slicesOf(random(60, 3) + random(60, 4) + random(60, 5))).toBeNull();
