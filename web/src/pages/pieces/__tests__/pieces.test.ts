@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { HexType } from '../../../core';
 import { HarmonicsEngine } from '../../harmonics/harmonicsJob';
+import { runMachine } from '../../repeats/__tests__/hexmachine';
 import { circuitAt, circuitThrough, findCircuits } from '../../repeats/circuit';
+import { machineOf } from '../../repeats/machine';
 import { write } from '../../repeats/program';
 import { analyse, backwards, mirrored } from '../../repeats/repeats';
 import { agreement, place } from '../arrangement';
@@ -245,6 +247,24 @@ describe('the hexturtle program', () => {
       const all = turtle.wordOf(turtle.expand(turtle.parse(write(g, [0, 1], undefined, ['c57', 'c447'], [9]).text)).turns);
       expect(all.length).toBe(57 + 9 + 447);
       expect(all.slice(57, 66)).toBe('SSSSSSSSS');
+    }
+  });
+});
+
+describe('the hexmachine program', () => {
+  it('draws every circuit, alone and all from one dictionary', () => {
+    const set = [words.get(57)!, words.get(447)!];
+    for (const m of METHODS) {
+      const g = grammarOf(set, m.id, true);
+      set.forEach((w, i) => {
+        const r = runMachine(machineOf(write(g, [i]).text));
+        expect(r.end, m.id).toBe('halt');
+        expect(r.word, m.id).toBe(w.slice(g.mains[i].start) + w.slice(0, g.mains[i].start));
+      });
+      const all = runMachine(machineOf(write(g, [0, 1], undefined, ['c57', 'c447'], [9]).text));
+      expect(all.end).toBe('halt');
+      expect(all.word.length).toBe(57 + 9 + 447);
+      expect(all.word.slice(57, 66)).toBe('SSSSSSSSS');
     }
   });
 });

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'r
 import { circuitHueColor } from '../core';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { crossingLevels, cutLevels } from './repeats/cutLevels';
+import { hexmachineHref } from './repeats/machine';
 import { className, hexturtleHref, programOf } from './repeats/program';
 import { DRAWINGS, legend, type Piece } from './repeats/repeats';
 import { Picture, type PicturePiece } from './repeats/Picture';
@@ -167,7 +168,9 @@ export default function RepeatsPage(): JSX.Element {
   );
   const word = useMemo(() => opened && shown && <Word opened={opened} pieces={shown} />, [opened, shown]);
   const legendView = useMemo(() => opened && shown && <Legend opened={opened} layer={layer} />, [opened, shown, layer]);
-  const href = useMemo(() => (opened && shown ? hexturtleHref(programOf(opened.analysis, layer).text) : null), [opened, shown, layer]);
+  const program = useMemo(() => (opened && shown ? programOf(opened.analysis, layer).text : null), [opened, shown, layer]);
+  const href = useMemo(() => program && hexturtleHref(program), [program]);
+  const machineHref = useMemo(() => program && hexmachineHref(program), [program]);
   const isAsked = (c: ComboChoice, tiles: number): boolean => sameChoice(asked, c) && asked.tiles === tiles;
 
   return (
@@ -221,6 +224,7 @@ export default function RepeatsPage(): JSX.Element {
             </select>
             <span className="shapes-note">{opened.choice.subset.join('')} · {opened.choice.combo}: {opened.word.length} tiles in a level-{opened.choice.level} {opened.root}</span>
             {href && <a href={href} target="_blank" rel="noreferrer" data-testid="rp-hexturtle">open in hexturtle</a>}
+            {machineHref && <a href={machineHref} target="_blank" rel="noreferrer" data-testid="rp-hexmachine">open in hexmachine</a>}
           </div>
           <div className="rp__main">
             {picture}

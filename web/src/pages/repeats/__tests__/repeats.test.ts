@@ -5,7 +5,9 @@ import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { circuitAt, findCircuits, type Circuit } from '../circuit';
 import { crossingLevels, cutLevels } from '../cutLevels';
+import { hexmachineHref, HEXMACHINE_URL, machineOf } from '../machine';
 import { className, payloadOf, programOf } from '../program';
+import { runMachine } from './hexmachine';
 import { analyse, backwards, canonical, cut, drawings, legend, longestRepeat, mirrored, type Analysis } from '../repeats';
 
 const RULE = [0, 2, 3, 4, 6, 8];
@@ -196,6 +198,67 @@ describe('the hexturtle program', () => {
         const p = programOf(a, k);
         const drawn = turtle.wordOf(turtle.expand(turtle.parse(p.text)).turns);
         expect(drawn).toBe(a.word.slice(p.start) + a.word.slice(0, p.start));
+      });
+    }
+  });
+});
+
+describe('the hexmachine program', () => {
+  const rowsOf = (text: string): number => text.split('\n').filter((l) => l.includes('->')).length;
+
+  it('draws pieces forwards, backwards, mirrored and both', () => {
+    const B = 'LLRSR', A = 'LS' + backwards(B) + mirrored(B).repeat(2);
+    const r = runMachine(machineOf("A = LS B' ~B*2\nB = LLR C\nC = SR\nmain = A ~A' C' ~C' S"));
+    expect(r.end).toBe('halt');
+    expect(r.word).toBe(A + mirrored(backwards(A)) + backwards('SR') + mirrored(backwards('SR')) + 'S');
+  });
+
+  it('makes a lap of each copy when main is one piece several times, and leaves the tape clear', () => {
+    const text = machineOf('A = L B\nB = SR\nmain = A*4');
+    expect(text).toMatch(/^tape 1 1 1 \[1\]$/m);
+    const r = runMachine(text);
+    expect(r).toMatchObject({ end: 'halt', word: 'LSR'.repeat(4), left: [] });
+  });
+
+  it('keeps item 20 of A apart from item 0 of A2', () => {
+    const r = runMachine(machineOf('A = L*21\nA2 = R S\nmain = A A2'));
+    expect(r).toMatchObject({ end: 'halt', word: 'L'.repeat(21) + 'RS' });
+  });
+
+  it('draws the turn word at every layer', () => {
+    for (const a of analyses.values()) {
+      a.layers.forEach((_, k) => {
+        const p = programOf(a, k);
+        const r = runMachine(machineOf(p.text));
+        expect(r.end).toBe('halt');
+        expect(r.word).toBe(a.word.slice(p.start) + a.word.slice(0, p.start));
+        expect(r.left).toEqual([]);
+      });
+    }
+  });
+
+  it('has a row for each item of each piece in each way it is drawn, and three more', () => {
+    expect(rowsOf(machineOf(programOf(analyses.get(57)!, 0).text))).toBe(22);
+    const a = analyses.get(3090)!;
+    expect(rowsOf(machineOf(programOf(a, a.layers.length - 1).text))).toBe(452);
+  });
+
+  it('is addressed as hexturtle addresses its programs', () => {
+    const text = programOf(analyses.get(57)!, 0).text;
+    expect(hexmachineHref(text)).toBe(`${HEXMACHINE_URL}#${payloadOf(machineOf(text))}`);
+  });
+
+  const file = join(homedir(), 'projects/hexmachine/hexmachine.js');
+  it.skipIf(!existsSync(file))('is read and run by hexmachine itself', () => {
+    interface M { end: { kind: string } | null; turns: Int8Array; hexagons: number; run(budget: number): boolean }
+    const hm = createRequire(import.meta.url)(file) as { parse(t: string): unknown; machine(p: unknown): M; wordOf(t: Int8Array, n: number): string };
+    for (const a of analyses.values()) {
+      a.layers.forEach((_, k) => {
+        const p = programOf(a, k);
+        const m = hm.machine(hm.parse(machineOf(p.text)));
+        m.run(1e7);
+        expect(m.end?.kind).toBe('halt');
+        expect(hm.wordOf(m.turns, m.hexagons)).toBe(a.word.slice(p.start) + a.word.slice(0, p.start));
       });
     }
   });
