@@ -15,7 +15,8 @@ import { DEFAULT_LINK_STATE, comboToMatchingIndices } from '../core';
 import { DEPTH, circuitsOf, familiesOf, pathOf, type BreakdownData, type Circuit, type Family, type Order } from './breakdowns/data';
 import { chainsOf, type Chain, type LiftData } from './breakdowns/liftData';
 import { longestRepeatCut, symmetryLabel } from './breakdowns/template';
-import { hexmachineHref } from './repeats/machine';
+import { addressHref } from './repeats/addressMachine';
+import { MACHINE_LABEL, hexmachineHref } from './repeats/machine';
 import { hexturtleHref, programOf } from './repeats/program';
 import { run } from './repeats/repeatsJob';
 import '../styles/shapes.css';
@@ -63,6 +64,17 @@ function openHexturtle(c: Circuit, depth: number, hrefOf: (program: string) => s
   tab.document.title = 'Cutting…';
   run({ type: 'open', choice: { subset: SUBSET, combo: c.combo, level: c.level }, length: c.tiles }, (r) => {
     if (r.type === 'opened') go(programOf(r.opened.analysis, Math.min(depth, r.opened.analysis.layers.length - 1)).text);
+    else if (r.type === 'error') tab.close();
+  });
+}
+
+/** Opens the circuit's address machine in hexmachine. The Repeats worker finds a tile of the circuit, and the tab opened at the click is sent on when it answers. */
+function openAddress(c: Circuit): void {
+  const tab = window.open('', '_blank');
+  if (!tab) return;
+  tab.document.title = 'Finding…';
+  run({ type: 'find', choice: { subset: SUBSET, combo: c.combo, level: c.level }, length: c.tiles }, (r) => {
+    if (r.type === 'found') addressHref(SUBSET, c.combo, r.hit, c.tiles).then((href) => { tab.location.href = href; }, () => tab.close());
     else if (r.type === 'error') tab.close();
   });
 }
@@ -140,7 +152,8 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
                 <a href={harmonicsHref(c)}>harmonics</a>
                 <a href={repeatsHref(c, props.depth)}>repeats</a>
                 <button type="button" onClick={() => openHexturtle(c, props.depth)}>hexturtle</button>
-                <button type="button" onClick={() => openHexturtle(c, props.depth, hexmachineHref)}>hexmachine</button>
+                <button type="button" onClick={() => openHexturtle(c, props.depth, hexmachineHref)}>{MACHINE_LABEL.pieces}</button>
+                <button type="button" onClick={() => openAddress(c)}>{MACHINE_LABEL.address}</button>
               </td>
             </tr>
             );
