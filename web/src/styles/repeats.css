@@ -161,6 +161,19 @@
   stroke-opacity: 0.16;
   stroke-width: calc(var(--rp-strand) * 3.2);
 }
+/* tiles of a slice that differ from the other slices, under the piece's colour */
+.rp__differs {
+  fill: var(--text);
+  stroke: var(--text);
+  stroke-width: calc(var(--rp-cut) * 0.6);
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.rp__off {
+  font-weight: 400;
+  color: var(--bg);
+  background: var(--text);
+}
 /* the same marks beside their counts */
 .rp__kinds {
   display: flex;
@@ -177,6 +190,7 @@
   border-radius: 50%;
   background: var(--text);
 }
+.rp__mark--differs { border-radius: 2px; }
 .rp__mark--row { width: 5px; height: 5px; margin-bottom: 2px; }
 .rp__mark--slides {
   width: 11px;

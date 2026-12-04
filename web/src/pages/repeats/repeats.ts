@@ -338,9 +338,14 @@ export interface ClassCount {
 
 /** The classes of a layer, longest first, and the letters in no class. */
 export function legend(a: Analysis, layer: number): { classes: ClassCount[]; unmatched: number } {
+  return legendOf(a.layers[layer].pieces);
+}
+
+/** The classes of a row of pieces, longest first, and the letters in no class. */
+export function legendOf(pieces: readonly Piece[]): { classes: ClassCount[]; unmatched: number } {
   const by = new Map<number, { length: number; drawn: [number, number, number, number] }>();
   let unmatched = 0;
-  for (const p of a.layers[layer].pieces) {
+  for (const p of pieces) {
     if (p.cls === null) { unmatched += p.length; continue; }
     let c = by.get(p.cls);
     if (!c) by.set(p.cls, (c = { length: p.length, drawn: [0, 0, 0, 0] }));

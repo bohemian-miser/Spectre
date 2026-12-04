@@ -68,6 +68,14 @@ describe('symmetry', () => {
     expect(symmetryLabel({ repeat: 3, same: [] })).toBe('A*3');
     expect(symmetryLabel({ repeat: 1, same: [] })).toBe('no repeat');
     expect(symmetryLabel({ repeat: 2, same: ['backwards and mirrored'] })).toBe('A*2, same backwards and mirrored');
+    expect(symmetryLabel({ repeat: 1, same: [], near: { slices: 3, differs: 12 } })).toBe('A*3 but for one slice');
+  });
+
+  it('finds a ring of slices all alike but one, however it is spelt', () => {
+    const a = 'LSRLLSLRRLSLLSRSLLRSLSRRLSLSSRLLSRSRLSLR', odd = `${a.slice(0, 9)}${a[9] === 'L' ? 'S' : 'L'}${a.slice(10)}`;
+    const w = a + a + odd;
+    expect(symmetryOf(a.repeat(3))).toEqual({ repeat: 3, same: [] });
+    for (const s of spellings(w)) expect(symmetryOf(s)).toEqual({ repeat: 1, same: [], near: { slices: 3, differs: 1 } });
   });
 });
 
@@ -173,6 +181,15 @@ describe('data', () => {
     // no word, so no picture
     expect(top[0].families[1].example).toBeNull();
     expect(top[0].families[0].families[0].depth).toBe(2);
+  });
+
+  it('puts the circuits with one slice that differs after those with every slice alike', () => {
+    const near = (c: string, n: number, differs: number) => ({ c, l: 4, n, k: 1, s: 0, d: [3, differs] as const, t: [3, 3, 3] });
+    const none = (c: string, n: number) => ({ c, l: 4, n, k: 1, s: 0, t: [3, 3, 3] });
+    const more: BreakdownData = { ...data, circuits: [...data.circuits.slice(0, 2), near('000000000', 240, 2), near('000000000', 243, 5), near('100000000', 246, 7), none('000000000', 50), none('000000000', 51), none('100000000', 52), none('100000000', 53), none('100000000', 54)] };
+    const top = familiesOf(circuitsOf(more));
+    expect(top.map((f) => [f.text, f.circuits.length])).toEqual([['no repeat', 5], ['A*3', 1], ['A*3 but for one slice', 3], ['A*3, same backwards and mirrored', 1]]);
+    expect(top[2].circuits[0].symmetry.near).toEqual({ slices: 3, differs: 2 });
   });
 
   it('links circuits a level apart and about seven times the size', () => {
