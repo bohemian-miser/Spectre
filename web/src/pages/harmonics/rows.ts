@@ -32,6 +32,8 @@ import { alignReadings, cancelBacktracksAt, expandVisits, token, topVisits, type
 export const MAX_ROW = 3000000;
 /** Readings under a fold, and the supertiles they mark, are worked out for a level while it has at most this many raw visits. */
 export const READ_CAP = 1000000;
+/** Rows below the level drawn are listed while they have at most this many raw visits. */
+export const LIST_CAP = 400000;
 /** Items (kept visits and runs) sent per row. */
 export const ROW_ITEMS = 400;
 
@@ -142,6 +144,52 @@ export function pairReadings(a: readonly string[], b: readonly string[], gaps?: 
 }
 
 /**
+ * Kept visits paired by place: a visit of one row with a visit of the other
+ * to the supertile at the same slot path (`a` and `b`, the kept visits'
+ * slot paths in each row's order). Where a supertile is visited more than
+ * once the visits are paired in order round the loop, the other row read
+ * from the partner of the first supertile each visits once, in the
+ * direction most such supertiles follow one another.
+ */
+export function pairPlaces(a: ArrayLike<number>, b: ArrayLike<number>): { ab: Int32Array; ba: Int32Array } {
+  const ab = new Int32Array(a.length).fill(-1);
+  const ba = new Int32Array(b.length).fill(-1);
+  const at = (ids: ArrayLike<number>) => {
+    const m = new Map<number, number[]>();
+    for (let i = 0; i < ids.length; i++) (m.get(ids[i]) ?? m.set(ids[i], []).get(ids[i])!).push(i);
+    return m;
+  };
+  const A = at(a), B = at(b);
+  // supertiles each visits once, in A's order, with B's position
+  const once: [number, number][] = [];
+  for (const [id, ia] of A) {
+    const ib = B.get(id);
+    if (ia.length === 1 && ib?.length === 1) once.push([ia[0], ib[0]]);
+  }
+  once.sort((x, y) => x[0] - y[0]);
+  let forward = 0;
+  const nb = b.length || 1, na = a.length || 1;
+  for (let q = 0; q < once.length; q++) {
+    const step = (once[(q + 1) % once.length][1] - once[q][1] + nb) % nb;
+    forward += step <= nb / 2 ? 1 : -1;
+  }
+  const back = forward < 0;
+  const a0 = once[0]?.[0] ?? 0, b0 = once[0]?.[1] ?? 0;
+  const ta = (i: number) => (i - a0 + na) % na;
+  const tb = (i: number) => (back ? b0 - i + nb : i - b0 + nb) % nb;
+  for (const [id, ia] of A) {
+    const ib = B.get(id);
+    if (!ib) continue;
+    const x = [...ia].sort((p, q) => ta(p) - ta(q)), y = [...ib].sort((p, q) => tb(p) - tb(q));
+    for (let q = 0; q < Math.min(x.length, y.length); q++) {
+      ab[x[q]] = y[q];
+      ba[y[q]] = x[q];
+    }
+  }
+  return { ab, ba };
+}
+
+/**
  * A circuit's rows, worked out downwards as asked for. The rows begin at
  * the level below `c.level`, which the members of a chain line up by.
  */
@@ -159,12 +207,37 @@ export class CircuitRows {
     return this.row(level).v;
   }
 
+  /** Raw visits at a level below the birth, counted from the level above without listing them. */
+  count(level: number): number {
+    const hit = this.rows.get(level);
+    if (hit) return hit.v.type.length;
+    if (level === this.c.level - 1) return this.row(level).v.type.length;
+    const above = this.row(level + 1).v;
+    if (this.visitsOf !== CircuitRows.prototype.visitsOf || !this.cs.levels[above.level]) {
+      // rows worked out another way (a circuit found above the tables, a strand): listed to be counted, unless the row above is already too long
+      if (above.type.length > LIST_CAP) return Infinity;
+      try {
+        return this.row(level).v.type.length;
+      } catch {
+        return Infinity;
+      }
+    }
+    return this.expands(level);
+  }
+
+  /** The visits the row above expands into, by the tables. */
+  private expands(level: number): number {
+    const above = this.row(level + 1).v;
+    let n = 0;
+    for (let i = 0; i < above.type.length; i++) n += this.cs.levels[above.level][above.type[i]].route(above.cross[i]).steps.length;
+    return n;
+  }
+
   /** The visits at a level, worked out from the level above (or from the birth). */
   protected visitsOf(level: number): VisitColumns {
     if (level === this.c.level - 1) return topVisits(this.cs, this.c);
     const above = this.row(level + 1).v;
-    let n = 0;
-    for (let i = 0; i < above.type.length; i++) n += this.cs.levels[above.level][above.type[i]].route(above.cross[i]).steps.length;
+    const n = this.expands(level);
     if (n > MAX_ROW) throw new Error(`level ${level} has ${n.toLocaleString('en-US')} visits, too many to list`);
     return expandVisits(this.cs, above);
   }
@@ -205,8 +278,20 @@ export class CircuitRows {
     return mine.get(key)!;
   }
 
-  /** Its visits at `level` paired with the other's at `lo`, by their readings. */
+  /** Whether its visits' slot paths count from a birth supertile of `c.type`, so that a circuit born in the same type two levels away has its visits at the same slot paths. */
+  placed(): boolean {
+    return true;
+  }
+
+  /** Its visits at `level` paired with the other's at `lo`: by place when both are born in the same type (`pairPlaces`), else by their readings. */
   protected pair(level: number, other: CircuitRows, lo: number, fold: Fold): { ab: Int32Array; ba: Int32Array } | null {
+    if (this.placed() && other.placed() && this.c.type === other.c.type) {
+      const ids = (m: CircuitRows, l: number) => {
+        const v = m.visits(l).id;
+        return Float64Array.from(m.fold(l, fold).keep, (i) => v[i]);
+      };
+      return pairPlaces(ids(this, level), ids(other, lo));
+    }
     return pairReadings(this.fold(level, fold).tokens, other.fold(lo, fold).tokens, [this.gaps(level, fold), other.gaps(lo, fold)]);
   }
 
@@ -325,15 +410,19 @@ export interface RowLevel {
 }
 
 export interface MemberRows {
-  /** From the level below the birth down to the level drawn. */
+  /** From the level below the birth down to the lowest level listed. */
   readonly levels: readonly RowLevel[];
-  /** Per visit of the last row, the index of its supertile among those drawn (first visited first), or -1 past `cap`. */
+  /** Per visit of the row drawn (`ChainRows.drawn`), the index of its supertile among those drawn (first visited first), or -1 past `cap`. */
   readonly tile: Int32Array;
 }
 
 export interface ChainRows {
-  /** The level the lowest member is read down to; member j to k plus its birth level less the lowest's. */
+  /** The level the lowest member is drawn at; member j at k plus its birth level less the lowest's. */
   readonly k: number;
+  /** The row of the level drawn (rows count from 0, the level below the birth). */
+  readonly drawn: number;
+  /** The lowest member's level in the last row: 0 unless a row further down has over `LIST_CAP` visits in some member. */
+  readonly lowest: number;
   readonly fold: Fold;
   readonly members: readonly MemberRows[];
   /** pairs[j][d]: member j's kept visits at depth d (row d) paired with member j + 1's, both ways; null where too long to align. */
@@ -389,21 +478,25 @@ function itemsOf(m: CircuitRows, level: number, fold: Fold): { items: RowItem[];
 }
 
 /**
- * The members' rows from the level below each birth down to level k for the
- * lowest member (and as far below each other member's birth), under a fold,
- * with each neighbouring pair's readings paired row by row. `cap`
- * supertiles of the last row are numbered, as `pairView.ts` draws them.
+ * The members' rows from the level below each birth down to level 0 for
+ * the lowest member (and as far below each other member's birth), under a
+ * fold, with each neighbouring pair's readings paired row by row. Rows
+ * below level k stop above the first with over `LIST_CAP` visits in some
+ * member. `cap` supertiles of the row at level k are numbered, as
+ * `pairView.ts` draws them.
  */
 export function chainRows(members: readonly CircuitRows[], k: number, cap: number, fold: Fold = 'fixpoint'): ChainRows {
   const base = Math.min(...members.map((m) => m.c.level));
-  const depth = base - k;
+  const drawn = base - k - 1;
+  let depth = base - k;
+  while (depth < base && members.every((m) => m.count(m.c.level - 1 - depth) <= LIST_CAP)) depth++;
   const out = members.map((m) => {
     const levels: RowLevel[] = [];
     for (let d = 0; d < depth; d++) {
       const level = m.c.level - 1 - d;
       levels.push({ level, raw: m.visits(level).type.length, ...itemsOf(m, level, fold), start: d + 1 < depth ? m.starts(level) : null });
     }
-    const last = m.visits(m.c.level - depth).id;
+    const last = m.visits(m.c.level - 1 - drawn).id;
     const seen = new Map<number, number>();
     const tile = Int32Array.from(last, (id) => {
       let t = seen.get(id);
@@ -413,7 +506,7 @@ export function chainRows(members: readonly CircuitRows[], k: number, cap: numbe
     return { levels, tile };
   });
   const pairs = members.slice(1).map((m, j) => Array.from({ length: depth }, (_, d) => members[j].pairing(members[j].c.level - 1 - d, m, fold)));
-  return { k, fold, members: out, pairs };
+  return { k, drawn, lowest: base - depth, fold, members: out, pairs };
 }
 
 /** Raw ranges [from, to) of a row. */
@@ -454,8 +547,10 @@ export type Hovered = { readonly kind: 'visit'; readonly j: number; readonly d: 
  * What a hover lights up, per member: ranges per row, and supertiles of the
  * drawing. A visit lights its run in every row below and, through the
  * readings' pairing, the paired visit and its runs in the other members; a
- * supertile lights the visits of the last row inside the supertile with that
- * slot path in every member, and the visits above them.
+ * supertile lights the visits of the row drawn inside the supertile with
+ * that slot path in every member, and the visits above and below them. The
+ * supertiles lit are those of the lit visits of the row drawn; for a visit
+ * hovered below that row, the supertile it lies in.
  */
 export function lit(rows: ChainRows, hovered: Hovered, tilePaths: readonly (readonly string[])[]): { ranges: Ranges[][]; tiles: Set<number>[] } {
   const n = rows.members.length;
@@ -498,14 +593,23 @@ export function lit(rows: ChainRows, hovered: Hovered, tilePaths: readonly (read
         else r.push([i, i + 1]);
       });
       let cur: Ranges = r;
-      for (let e = depth - 1; e >= 0; e--) {
+      for (let e = rows.drawn; e >= 0; e--) {
         ranges[j][e] = cur;
         if (e > 0) cur = above(m.levels[e - 1].start!, cur);
       }
+      down(j, rows.drawn, r);
     });
   }
   rows.members.forEach((m, j) => {
-    for (const [a, b] of ranges[j][depth - 1] ?? []) for (let i = a; i < b; i++) if (m.tile[i] >= 0) tiles[j].add(m.tile[i]);
+    // the lit visits of the row drawn; from a row below it, the visits holding the highest lit row's
+    let at = rows.drawn;
+    let cur: Ranges | undefined = ranges[j][at];
+    if (!cur) {
+      at = ranges[j].findIndex(Boolean);
+      cur = at < 0 ? undefined : ranges[j][at];
+      for (; cur && at > rows.drawn; at--) cur = above(m.levels[at - 1].start!, cur);
+    }
+    for (const [a, b] of cur ?? []) for (let i = a; i < b; i++) if (m.tile[i] >= 0) tiles[j].add(m.tile[i]);
   });
   return { ranges, tiles };
 }

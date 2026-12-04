@@ -158,6 +158,9 @@ export interface WalkOptions {
   readonly ids?: boolean;
   /** A level-n outline in its frame, x, y pairs. */
   readonly outline?: (type: string) => readonly Pt[];
+  /** Keep and count only the supertiles whose corners (`corners`, in the supertile's frame), boxed and grown by three tenths, meet this box (x0, y0, x1, y1). */
+  readonly view?: readonly number[];
+  readonly corners?: (type: string) => readonly Pt[];
 }
 
 /** Bits per page of the set of supertiles seen. */
@@ -211,8 +214,21 @@ export function walkLevel(d: Descent, level: number, o: WalkOptions): Walked {
       const w = bit >>> 5, m = 1 << (bit & 31);
       if (!(page[w] & m)) {
         page[w] |= m;
-        count++;
-        if (met.length < o.cap) {
+        let shown = true;
+        if (o.view && o.corners) {
+          let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+          for (const p of o.corners(arcs.types[ti])) {
+            const x = a * p.x + b * p.y + c, y = dd * p.x + e * p.y + f;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+          }
+          const g = 0.3 * Math.max(x1 - x0, y1 - y0);
+          shown = x1 + g >= o.view[0] && x0 - g <= o.view[2] && y1 + g >= o.view[1] && y0 - g <= o.view[3];
+        }
+        if (shown) count++;
+        if (shown && met.length < o.cap) {
           const pts = outlineOf(ti);
           const out = new Float64Array(2 * pts.length);
           for (let q = 0; q < pts.length; q++) {

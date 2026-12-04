@@ -13,7 +13,7 @@ export const MIN_WIDTH = 220;
 /** Space between members. */
 export const GAP = 12;
 /** The views' height while the row is held at the top, as a share of the screen's height (less the captions). */
-export const STUCK_SHARE = 0.38;
+export const STUCK_SHARE = 0.5;
 
 /** Each member's width for a row `available` pixels wide: the row shared out, never under `min`; and whether the row then scrolls. */
 export function memberWidth(available: number, n: number, min = MIN_WIDTH, gap = GAP): { width: number; scrolls: boolean } {

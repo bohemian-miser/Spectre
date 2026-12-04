@@ -8,7 +8,7 @@
 import { mul, transPt, type Affine, type HexType, type Pt } from '../../core';
 import { outlineOf } from '../buildup/deep';
 import type { BornCircuit, CircuitShapes } from '../shapes/circuitShapes';
-import { arcsOf, circuitDescent, walkLevel, type Descent } from './levelWalk';
+import { arcsOf, circuitDescent, visitsIn, walkLevel, type Descent } from './levelWalk';
 import { alignReadings, cancelBacktracksAt, expandVisits, pathOf, sameCyclic, topVisits, type Reading, type VisitColumns } from './readings';
 import { READ_CAP } from './rows';
 
@@ -16,6 +16,38 @@ import { READ_CAP } from './rows';
 export const CIRCUIT_POINTS = 20000;
 /** At most this many supertiles are drawn per picture, the first the circuit enters. */
 export const SUPERTILE_CAP = 600;
+/** Outline points drawn per picture, about: what sets how far down the boundaries follow the tiles' edges. */
+export const OUTLINE_POINTS = 300000;
+/** Levels a boundary is followed down, at most. */
+const FINEST = 5;
+/** Places are compared between neighbours while each has at most this many raw visits at its level. */
+export const PLACE_CAP = 1000000;
+
+/** A supertile the neighbouring member runs through and this one does not, placed in this member's frame. */
+export interface Ghost {
+  readonly path: string;
+  readonly type: string;
+  readonly outline: Float64Array;
+}
+
+/** The boundaries of the supertiles in a view, followed further down than the picture's. */
+export interface ViewOutlines {
+  /** The level whose supertiles' edges they run straight along: 0, the tiles' own edges. */
+  readonly straight: number;
+  readonly list: readonly { readonly path: string; readonly type: string; readonly outline: Float64Array }[];
+}
+
+/** A member's supertiles against its neighbour's by place (slot path from the birth supertile), every one counted. */
+export interface Places {
+  /** Supertiles both run through, the same number of times. */
+  readonly same: number;
+  /** Supertiles both run through, a different number of times. */
+  readonly differ: number;
+  /** Supertiles only this member runs through. */
+  readonly alone: number;
+  /** Supertiles only the neighbour runs through; the first `SUPERTILE_CAP` are in `Side.ghosts`. */
+  readonly absent: number;
+}
 
 export interface Supertile {
   /** Slot path from the birth supertile down. */
@@ -29,6 +61,10 @@ export interface Supertile {
   readonly matched?: boolean;
   /** The slot path it is linked by in the other members, when not its own: a strand's supertile linked to the one its visit is matched with. */
   readonly link?: string;
+  /** Whether the neighbouring member runs through no supertile at this slot path (`Side.places`). */
+  readonly alone?: boolean;
+  /** Raw visits to it, and the neighbouring member's to the supertile at the same slot path (`Side.places`). */
+  readonly passes?: readonly [number, number];
 }
 
 export interface Side {
@@ -44,6 +80,11 @@ export interface Side {
   readonly circuit: Float64Array;
   /** An open strand: its line is not closed. */
   readonly open?: boolean;
+  /** The level whose supertiles' edges the outlines run straight along: 0, the tiles' own edges. */
+  readonly straight: number;
+  /** Its supertiles against the neighbour's by place; absent when the two are born in different types or one has over `PLACE_CAP` visits. */
+  readonly places?: Places;
+  readonly ghosts?: readonly Ghost[];
 }
 
 export type Agreement = 'same' | 'differs' | 'long' | 'unread';
@@ -102,11 +143,12 @@ export function drawSide(
   sample?: { above: number; every: number },
 ): Side {
   const cs = d.arcs.cs;
+  const fine = fineFor(level, Math.min(SUPERTILE_CAP, visitsIn(d, level)));
   const w = walkLevel(d, level, {
     cap: SUPERTILE_CAP,
     points: CIRCUIT_POINTS,
     ids: typeof marks === 'function',
-    outline: (type) => outlinePts(cs, level, type),
+    outline: (type) => outlinePts(cs, level, type, fine),
     sampleAbove: sample?.above,
     every: sample?.every,
   });
@@ -123,7 +165,7 @@ export function drawSide(
       ...(to !== undefined ? { link: to } : {}),
     };
   });
-  return { level, visits: w.visits, every: w.every, count: w.count, supertiles, circuit: w.line, ...(d.end ? { open: true } : {}) };
+  return { level, visits: w.visits, every: w.every, count: w.count, supertiles, circuit: w.line, straight: level - fine, ...(d.end ? { open: true } : {}) };
 }
 
 /** One side of the picture: the circuit's supertiles at `level`, those holding an unshared token (by `shared`, per token of its reading) marked. */
@@ -158,7 +200,7 @@ export function supertilesOf(
   const supertiles: Supertile[] = [];
   for (const [id, i] of first) {
     if (supertiles.length === SUPERTILE_CAP) break;
-    const pts = outlinePts(cs, v.level, v.type[i]);
+    const pts = outlinePts(cs, v.level, v.type[i], fineFor(v.level, Math.min(SUPERTILE_CAP, v.id.length)));
     const outline = new Float64Array(2 * pts.length);
     pts.forEach((p, j) => {
       const q = transPt(xform[i], p);
@@ -172,11 +214,118 @@ export function supertilesOf(
   return { count: first.size, supertiles };
 }
 
-/** A level-n supertile's outline in its frame: `CircuitShapes.outline` within the tables, above them through its descendants' corners three levels down (`buildup/deep.ts`). */
-export function outlinePts(cs: CircuitShapes, n: number, type: string): Pt[] {
-  if (n <= cs.maxLevel) return cs.outline(n, type);
-  const xy = outlineOf(cs, n, type as HexType, 3);
-  return Array.from({ length: xy.length / 2 - 1 }, (_, j) => ({ x: xy[2 * j], y: xy[2 * j + 1] }));
+/** How many levels down the boundaries of `count` level-n supertiles are followed: as far as `OUTLINE_POINTS` allows (an edge has about 4.3 times the points a level further down), at most `FINEST`, at least two. */
+export function fineFor(n: number, count: number, finest = FINEST): number {
+  let f = Math.min(n, 2);
+  while (f < Math.min(n, finest) && 6 * 4.3 ** (f + 1) * Math.max(1, count) <= OUTLINE_POINTS) f++;
+  return f;
+}
+
+const outlines = new WeakMap<CircuitShapes, Map<string, Pt[]>>();
+
+/**
+ * A level-n supertile's boundary in its frame: the edges of its descendants
+ * `fine` levels down that lie on it (`buildup/deep.ts`). With `fine` = n
+ * those are the tiles' own edges; short of that, each level n − `fine`
+ * supertile's edge is one straight line between its corners.
+ */
+export function outlinePts(cs: CircuitShapes, n: number, type: string, fine = 3): Pt[] {
+  const f = Math.min(n, fine);
+  const key = `${n} ${type} ${f}`;
+  const cache = outlines.get(cs) ?? outlines.set(cs, new Map()).get(cs)!;
+  let hit = cache.get(key);
+  if (!hit) {
+    const xy = outlineOf(cs, n, type as HexType, f);
+    hit = Array.from({ length: xy.length / 2 - 1 }, (_, j) => ({ x: xy[2 * j], y: xy[2 * j + 1] }));
+    cache.set(key, hit);
+  }
+  return hit;
+}
+
+/** Every supertile a member runs through at a level, by slot path as one number, with its raw visits there; null over `PLACE_CAP` visits. */
+function placesOf(d: Descent, level: number): Map<number, number> | null {
+  if (visitsIn(d, level) > PLACE_CAP) return null;
+  const w = walkLevel(d, level, { cap: 0, points: 0, ids: true });
+  if (!w.ids) return null;
+  const out = new Map<number, number>();
+  for (const id of w.ids) out.set(id, (out.get(id) ?? 0) + 1);
+  return out;
+}
+
+/**
+ * The supertiles of a member at a level that meet a view, their boundaries
+ * followed down as far as `OUTLINE_POINTS` allows for that many (to the
+ * tiles' edges when few are in view); null when over `SUPERTILE_CAP` are in
+ * view or the level has over `PLACE_CAP` visits.
+ */
+export function outlinesIn(d: Descent, level: number, view: { min: Pt; max: Pt }): ViewOutlines | null {
+  if (visitsIn(d, level) > PLACE_CAP) return null;
+  const cs = d.arcs.cs;
+  const v = [view.min.x, view.min.y, view.max.x, view.max.y];
+  const corners = (type: string) => outlinePts(cs, level, type, 0);
+  const n = walkLevel(d, level, { cap: 0, points: 0, ids: true, view: v, corners }).count;
+  if (!n || n > SUPERTILE_CAP) return null;
+  const fine = fineFor(level, n, level);
+  const w = walkLevel(d, level, { cap: SUPERTILE_CAP, points: 0, view: v, corners, outline: (type) => outlinePts(cs, level, type, fine) });
+  return { straight: level - fine, list: w.met.map((x) => ({ path: pathOf(x.id, d.birth - level), type: x.type, outline: x.outline })) };
+}
+
+/** The supertile at slot path `id` (`depth` slots) under a born circuit's birth supertile: its type and its outline in the birth frame. */
+export function ghostAt(d: Descent, c: BornCircuit, id: number, depth: number, fine: number): Ghost | null {
+  const { arcs } = d;
+  const cs = arcs.cs;
+  const slots: number[] = [];
+  for (let q = 0, x = id; q < depth; q++, x = Math.floor(x / 8)) slots.unshift(x % 8);
+  let type: string = c.type;
+  let a = 1, b = 0, e = 0, f = 0, g = 1, h = 0;
+  for (let q = 0; q < depth; q++) {
+    const n = c.level - q;
+    const child = cs.childTypes(n, type).find((ch) => ch.pos === slots[q]);
+    if (!child) return null;
+    const k = arcs.kids(n, arcs.typeOf(type));
+    const x = 6 * slots[q];
+    [a, b, e, f, g, h] = [a * k[x] + b * k[x + 3], a * k[x + 1] + b * k[x + 4], a * k[x + 2] + b * k[x + 5] + e, f * k[x] + g * k[x + 3], f * k[x + 1] + g * k[x + 4], f * k[x + 2] + g * k[x + 5] + h];
+    type = child.type;
+  }
+  const pts = outlinePts(cs, c.level - depth, type, fine);
+  const outline = new Float64Array(2 * pts.length);
+  pts.forEach((p, j) => {
+    outline[2 * j] = a * p.x + b * p.y + e;
+    outline[2 * j + 1] = f * p.x + g * p.y + h;
+  });
+  return { path: slots.join('.'), type, outline };
+}
+
+/** A side with its supertiles set against the neighbour's by place: `mine` and `other` the supertiles each runs through. */
+function withPlaces(side: Side, d: Descent, c: BornCircuit, mine: ReadonlyMap<number, number>, other: ReadonlyMap<number, number>): Side {
+  const depth = c.level - side.level;
+  const idOf = (path: string) => path.split('.').reduce((x, sl) => x * 8 + Number(sl), 0);
+  let alone = 0, differ = 0;
+  for (const [id, n] of mine) {
+    const m = other.get(id);
+    if (m === undefined) alone++;
+    else if (m !== n) differ++;
+  }
+  const ghosts: Ghost[] = [];
+  let absent = 0;
+  for (const id of other.keys()) {
+    if (mine.has(id)) continue;
+    absent++;
+    if (ghosts.length < SUPERTILE_CAP) {
+      const g = ghostAt(d, c, id, depth, side.level - side.straight);
+      if (g) ghosts.push(g);
+    }
+  }
+  return {
+    ...side,
+    supertiles: side.supertiles.map((s) => {
+      const id = idOf(s.path);
+      const m = other.get(id) ?? 0;
+      return { ...s, passes: [mine.get(id) ?? 0, m] as const, ...(m ? {} : { alone: true }) };
+    }),
+    places: { same: mine.size - alone - differ, differ, alone, absent },
+    ghosts,
+  };
 }
 
 /** Points as x, y pairs, at most `CIRCUIT_POINTS` of them, evenly spaced. */
@@ -215,5 +364,18 @@ export function chainPicture(
     const r = reading(j);
     return sideAt(cs, m.circuit, level, shared[j], m.keep && r && r.raw <= READ_CAP ? m.keep(level) : undefined, m.descent);
   });
-  return { k, sides, steps };
+  // by place: each member against the one before (the lowest against the one above), where both are born in the same type
+  const descents = members.map((m) => m.descent ?? circuitDescent(arcsOf(cs), m.circuit));
+  const places = members.map((m, j) => (members.length > 1 ? placesOf(descents[j], k + m.circuit.level - base) : null));
+  const placed = sides.map((side, j) => {
+    const nb = j ? j - 1 : 1;
+    const mine = places[j], other = places[nb];
+    if (!mine || !other || members[j].circuit.type !== members[nb].circuit.type) return side;
+    try {
+      return withPlaces(side, descents[j], members[j].circuit, mine, other);
+    } catch {
+      return side;
+    }
+  });
+  return { k, sides: placed, steps };
 }

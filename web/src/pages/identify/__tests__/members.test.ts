@@ -30,13 +30,14 @@ describe('the members an identification shows', () => {
     const cand: MemberSpec = { kind: 'predicted', from: { level: 4, length: 303 }, level: 6 };
     const lowest: MemberSpec = { kind: 'built', level: 4, length: 303 };
     const specs = [strand, cand, lowest];
-    // k = 1: the strand and the candidate at level 3, the 303 at level 1
+    // k = 1: the strand and the candidate drawn at level 3, the 303 at level 1; the rows go on to level 0 of the 303
     const rows = m.rows(specs, 1);
     expect(rows.members.map((r) => r.levels.map((l) => l.level))).toEqual([
-      [5, 4, 3],
-      [5, 4, 3],
-      [3, 2, 1],
+      [5, 4, 3, 2],
+      [5, 4, 3, 2],
+      [3, 2, 1, 0],
     ]);
+    expect(rows.drawn).toBe(2);
     // above its arc the strand is its ancestors, one visit a level
     expect(rows.members[0].levels[0].raw).toBe(1);
     expect(rows.members[0].levels[1].raw).toBe(1);
