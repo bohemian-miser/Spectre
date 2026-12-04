@@ -1,15 +1,15 @@
 /**
  * The hierarchies of one circuit as a list: their order, the choices a level
- * still has given the levels below it, and the page's address.
+ * has given the levels below it, and the page's address.
  *
  * A hierarchy is the ancestors of the circuit's first tile, bottom up
  * (`breakdowns/starts.ts`). As text it is two digits per level, the parent's
  * place in `HEX_TYPES` and the slot: `8381` is slot 3 of a Psi, itself slot 1
- * of a Psi. The list is sorted by that text read level by level, so the
- * hierarchies that share their lowest levels lie together and a hierarchy
- * that stops comes before the ones that go on above it.
+ * of a Psi. The page lists the hierarchies of one height, so every text in
+ * a list has the same length (`atHeight`), sorted, which puts the
+ * hierarchies that share their lowest levels together.
  */
-import { HEX_TYPES, type HexType, type Link } from '../../core';
+import { HEX_TYPES, childType, type HexType, type Link } from '../../core';
 
 export type Stack = readonly Link[];
 
@@ -26,46 +26,84 @@ export function stackOf(text: string): Stack | null {
 /** The stacks as texts, in the page's order, each once. */
 export const ordered = (stacks: readonly Stack[]): string[] => [...new Set(stacks.map(stackText))].sort();
 
-/** How many stacks there are of each height. */
-export function heightsOf(texts: readonly string[]): Map<number, number> {
-  const out = new Map<number, number>();
-  for (const t of texts) out.set(t.length / 2, (out.get(t.length / 2) ?? 0) + 1);
-  return new Map([...out].sort((a, b) => a[0] - b[0]));
+let homes: Map<HexType, string[]> | null = null;
+/** Per tile type, the cells (parent and slot) a supertile of that type can sit in. */
+function homesOf(type: HexType): readonly string[] {
+  if (!homes) {
+    homes = new Map(HEX_TYPES.map((t) => [t, []]));
+    HEX_TYPES.forEach((parent, p) => { for (let slot = 0; slot < 8; slot++) { const c = childType(parent, slot); if (c) homes!.get(c as HexType)!.push(`${p}${slot}`); } });
+  }
+  return homes.get(type)!;
 }
 
-/** One choice at a level: the ancestor there (`''` for a stack that stops below the level), and the stacks that have it. */
-export interface Option { readonly cell: string; readonly parent: HexType | null; readonly slot: number; readonly count: number }
+/**
+ * Every stack exactly `height` levels high that one of `texts` sits in. A
+ * circuit that fits in a stack lies inside its top supertile, so it fits the
+ * same way in whatever that supertile is put in: a shorter stack stands for
+ * all the ways of going on above it. Texts taller than `height` are left out.
+ */
+export function atHeight(texts: readonly string[], height: number): string[] {
+  const out = new Set<string>();
+  const grow = (text: string): void => {
+    if (text.length === 2 * height) { out.add(text); return; }
+    for (const cell of homesOf(HEX_TYPES[Number(text[text.length - 2])])) grow(text + cell);
+  };
+  for (const t of texts) if (t.length >= 2 && t.length <= 2 * height) grow(t);
+  return [...out].sort();
+}
+
+/** The place of the first text at or after `prefix` in a sorted list. */
+function lowerBound(texts: readonly string[], prefix: string): number {
+  let lo = 0, hi = texts.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (texts[mid] < prefix) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+
+/** The places `[from, to)` of the texts that start with `prefix`, in a sorted list. */
+export function span(texts: readonly string[], prefix: string): [from: number, to: number] {
+  return [lowerBound(texts, prefix), lowerBound(texts, `${prefix}￿`)];
+}
+
+/** One choice at a level: the ancestor there, and the stacks that have it. */
+export interface Option { readonly cell: string; readonly parent: HexType; readonly slot: number; readonly count: number }
 
 /**
  * The ancestors level `level` (1 = the parent) can have, given the levels
- * below it in stack `text`, in the list's order.
+ * below it in stack `text`, in the list's order. `texts` is sorted.
  */
 export function optionsAt(texts: readonly string[], text: string, level: number): Option[] {
   const below = text.slice(0, 2 * (level - 1));
-  const counts = new Map<string, number>();
-  for (const t of texts) {
-    if (!t.startsWith(below)) continue;
-    const cell = t.slice(below.length, below.length + 2);
-    counts.set(cell, (counts.get(cell) ?? 0) + 1);
+  const [from, to] = span(texts, below);
+  const out: Option[] = [];
+  for (let at = from; at < to;) {
+    const cell = texts[at].slice(below.length, below.length + 2);
+    const [, next] = span(texts, below + cell);
+    out.push({ cell, parent: HEX_TYPES[Number(cell[0])], slot: Number(cell[1]), count: next - at });
+    at = next;
   }
-  return [...counts].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([cell, count]) => ({ cell, parent: cell ? HEX_TYPES[Number(cell[0])] : null, slot: cell ? Number(cell[1]) : -1, count }));
+  return out;
 }
 
 /**
  * The stack to show when level `level` of stack `text` is changed to `cell`:
- * the levels below kept, and above it the same ancestors as before where a
- * stack has them, otherwise the first that goes on from the new cell.
+ * the levels below kept, and each level above kept where a stack still has
+ * it, otherwise the first ancestor the list has there. `texts` is sorted;
+ * `text` comes back when no stack has `cell` at that level.
  */
 export function withCell(texts: readonly string[], text: string, level: number, cell: string): string {
-  const head = text.slice(0, 2 * (level - 1)) + cell;
-  const same = head + (cell ? text.slice(2 * level) : '');
-  if (texts.includes(same)) return same;
-  return texts.find((t) => (cell ? t.startsWith(head) : t === head)) ?? text;
+  let head = text.slice(0, 2 * (level - 1)) + cell;
+  if (span(texts, head)[0] === span(texts, head)[1]) return text;
+  while (head.length < text.length) {
+    const same = head + text.slice(head.length, head.length + 2);
+    const [from, to] = span(texts, same);
+    head = from < to ? same : texts[span(texts, head)[0]].slice(0, head.length + 2);
+  }
+  return head;
 }
 
 /**
  * Every index below `n` once, spread: any first part of the order is close to
- * evenly spaced over the list, so outcomes worked out in this order are a
+ * evenly spaced over the list, so results worked out in this order are a
  * sample of it wherever they stop.
  */
 export function spread(n: number): number[] {
@@ -81,36 +119,6 @@ export function spread(n: number): number[] {
   return out;
 }
 
-/** What one hierarchy gives with `k` layers removed, as the page files it: the ring's key and the keys of the strands through it. */
-export interface Filed { readonly ring: string; readonly things: readonly string[] }
-
-/** A filter on the list: hierarchies whose result with `layers` removed has the ring or strand `key`. */
-export interface Filter { readonly layers: 1 | 2; readonly key: string }
-
-/** The indices of the hierarchies that pass the filter, in order. One with no result worked out does not pass. */
-export function passing(count: number, filed: (at: number, layers: 1 | 2) => Filed | undefined, filter: Filter | null): number[] {
-  const out: number[] = [];
-  for (let at = 0; at < count; at++) {
-    if (!filter) { out.push(at); continue; }
-    const f = filed(at, filter.layers);
-    if (f && (f.ring === filter.key || f.things.includes(filter.key))) out.push(at);
-  }
-  return out;
-}
-
-/** What the page shows of one hierarchy: its place in the list and the layers removed in the large picture. */
-export interface View { readonly at: number; readonly layers: 1 | 2 }
-
-/**
- * The view after a thing is picked among the outcomes: the picture turns to
- * the layers the thing came out at, and to the first hierarchy that gives
- * it when the one shown does not. `list` is what the filter passes.
- */
-export function afterPick(view: View, filter: Filter | null, list: readonly number[]): View {
-  if (!filter) return view;
-  return { layers: filter.layers, at: list.length && !list.includes(view.at) ? list[0] : view.at };
-}
-
 /** The index `by` places on from `at` in `list` (a sorted list of indices), wrapping; from the nearest place when `at` is not in it. */
 export function stepIn(list: readonly number[], at: number, by: number): number {
   if (!list.length) return at;
@@ -120,8 +128,8 @@ export function stepIn(list: readonly number[], at: number, by: number): number 
   return list[(((i + by) % list.length) + list.length) % list.length];
 }
 
-export type Chooser = 'picker' | 'stack' | 'scroller';
-export const CHOOSERS: readonly Chooser[] = ['picker', 'stack', 'scroller'];
+export type Chooser = 'levels' | 'nested';
+export const CHOOSERS: readonly Chooser[] = ['levels', 'nested'];
 
 /** What the page's address holds. */
 export interface PageState {
@@ -130,48 +138,51 @@ export interface PageState {
   readonly level: number;
   /** The circuit's tiles. */
   readonly tiles: number;
-  /** Levels above the lowest height the circuit fits in that hierarchies are looked for in. */
-  readonly above: number;
+  /** The height of the hierarchies listed; null for the lowest the circuit fits in. */
+  readonly height: number | null;
   /** The hierarchy shown, as `stackText`; empty for the first. */
   readonly stack: string;
-  /** The layers removed in the large picture. */
+  /** The layers forgotten. */
   readonly layers: 1 | 2;
   readonly chooser: Chooser;
-  readonly filter: Filter | null;
+  /** The key of the outcome picked; null for none. */
+  readonly pick: string | null;
 }
 
-/** The most levels above the lowest that the page looks in. */
-export const MOST_ABOVE = 3;
+/** The most levels above the lowest that the page lists. */
+export const MOST_ABOVE = 2;
 
-export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, above: 1, stack: '', layers: 1, chooser: 'picker', filter: null };
+export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'levels', pick: null };
 
-/** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&above=1&h=8381&layers=2&by=scroller&only=2:57.1a2b`). */
+/** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=2&by=nested&only=57.1a2b`). */
 export function readState(search: string): PageState {
   const q = new URLSearchParams(search);
   const num = (k: string, d: number, lo: number, hi: number): number => { const v = Number(q.get(k)); return q.has(k) && Number.isInteger(v) && v >= lo && v <= hi ? v : d; };
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
   const named = /^[0-8]+$/.test(rule) && /^[0-9a-z]{9}$/.test(combo);
   const by = q.get('by') as Chooser | null;
-  const only = /^([12]):(.+)$/.exec(q.get('only') ?? '');
+  const only = q.get('only') ?? '';
   const h = q.get('h') ?? '';
+  const height = num('height', 0, 1, 16);
   return {
     rule: named ? rule : DEFAULT_STATE.rule,
     combo: named ? combo : DEFAULT_STATE.combo,
     level: num('level', DEFAULT_STATE.level, 1, 7),
     tiles: num('tiles', DEFAULT_STATE.tiles, 1, 1e7),
-    above: num('above', DEFAULT_STATE.above, 0, MOST_ABOVE),
+    height: height || null,
     stack: stackOf(h) ? h : '',
     layers: num('layers', 1, 1, 2) as 1 | 2,
     chooser: by && CHOOSERS.includes(by) ? by : DEFAULT_STATE.chooser,
-    filter: only ? { layers: Number(only[1]) as 1 | 2, key: only[2] } : null,
+    pick: /^[a-z0-9.]{1,40}$/.test(only) ? only : null,
   };
 }
 
 export function writeState(s: PageState): string {
-  const q = new URLSearchParams({ rule: s.rule, combo: s.combo, level: String(s.level), tiles: String(s.tiles), above: String(s.above) });
+  const q = new URLSearchParams({ rule: s.rule, combo: s.combo, level: String(s.level), tiles: String(s.tiles) });
+  if (s.height !== null) q.set('height', String(s.height));
   if (s.stack) q.set('h', s.stack);
   q.set('layers', String(s.layers));
   if (s.chooser !== DEFAULT_STATE.chooser) q.set('by', s.chooser);
-  if (s.filter) q.set('only', `${s.filter.layers}:${s.filter.key}`);
+  if (s.pick) q.set('only', s.pick);
   return q.toString();
 }

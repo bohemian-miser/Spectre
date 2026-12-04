@@ -9,7 +9,9 @@
  * with the edge the circuit comes into it by and the edge it leaves by.
  * Each of those supertiles is a tile of the tiling `k` levels up, and the
  * combination's strands run through it there: `through` follows every one
- * of them until it closes, leaves the top supertile or passes the cap.
+ * of them until it closes, leaves the top supertile or passes the cap. A
+ * strand that leaves the top supertile is not known at that height: what it
+ * does depends on what the top supertile sits in.
  */
 import type { StrandState } from '../../core';
 import { strandFrom, type Walker } from '../breakdowns/lift';
@@ -50,23 +52,23 @@ export function* walkStacks(walker: Walker, circuit: readonly StrandState[], max
 export interface Found {
   /** The lowest height the circuit fits in. */
   readonly lowest: number;
-  /** The tallest height looked at. */
-  readonly highest: number;
+  /** The height looked at: `lowest` at least, `lowest + most` at most. */
+  readonly height: number;
+  /** The stacks the circuit occurs in that are no taller than `height`, each as tall as the circuit reads and no taller. */
   readonly stacks: Hierarchy[];
-  /** Placements cut off because they lie across a boundary above `highest`. */
-  readonly cut: number;
 }
 
-/** Every stack the circuit occurs in, from the lowest height it fits in to `above` levels over that. */
-export function* findStacks(walker: Walker, circuit: readonly StrandState[], above: number): Generator<WalkProgress, Found> {
+/** The stacks a circuit occurs in up to `height` levels (the lowest it fits in, for null), which is kept within `most` levels of that lowest. */
+export function* findStacks(walker: Walker, circuit: readonly StrandState[], height: number | null, most: number): Generator<WalkProgress, Found> {
   let lowest = 1;
   let at = yield* walkStacks(walker, circuit, lowest);
   while (!at.stacks.length) {
     if (lowest >= 14) throw new Error('the circuit fits in no supertile up to level 14');
     at = yield* walkStacks(walker, circuit, ++lowest);
   }
-  if (above > 0) at = yield* walkStacks(walker, circuit, lowest + above);
-  return { lowest, highest: lowest + above, stacks: at.stacks, cut: at.cut };
+  const to = Math.max(lowest, Math.min(lowest + most, height ?? lowest));
+  if (to > lowest) at = yield* walkStacks(walker, circuit, to);
+  return { lowest, height: to, stacks: at.stacks };
 }
 
 /** A strand through supertiles of the ring. */
@@ -151,16 +153,10 @@ export function remove(walker: Walker, circuit: readonly StrandState[], layers: 
   return { layers, raw: f.raw, visits: f.visits, ring: rotated(turnsOf(f.visits)), broken: broken(walker, f.visits), supertiles: tiles.size, through, complete };
 }
 
-/**
- * The tiles of the strands through a ring that have key `key`, each strand's
- * in order; a strand that does not close is followed both ways from the
- * supertile it was met in.
- */
-export function strandsWith(walker: Walker, removed: Removed, key: string): { closed: boolean; states: readonly StrandState[] }[] {
-  return removed.through.filter((t) => t.key === key).flatMap((t): { closed: boolean; states: readonly StrandState[] }[] => {
-    const s = strandFrom(walker, t.start, CAP)!;
-    if (s.end === 'circuit') return [{ closed: true, states: s.states }];
-    const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
-    return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
-  });
+/** The tiles of one strand through a ring, in order; a strand that does not close is followed both ways from the supertile it was met in, as two runs. */
+export function tilesOf(walker: Walker, t: Through): { closed: boolean; states: readonly StrandState[] }[] {
+  const s = strandFrom(walker, t.start, CAP)!;
+  if (s.end === 'circuit') return [{ closed: true, states: s.states }];
+  const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
+  return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
 }

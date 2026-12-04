@@ -6,17 +6,17 @@
  *    the ancestors that level can have given the levels below;
  *  - `NestedStack`: the tile inside its ancestors as the tiling places them,
  *    a row per level, a level opened to its choices by clicking it;
- *  - `Scroller`: the list itself, by position, with a filter on what a
- *    hierarchy gives.
+ *  - `Stepper`: the list itself, by position.
+ *
+ * Changing a level keeps the levels below it, and the levels above it where
+ * a hierarchy still has them (`withCell`).
  */
 import { useMemo, useState } from 'react';
 import { buildSystem, flatten, idOf, leafPts, levelMirror, transPt, type Address, type HexType, type Pt } from '../../core';
 import { tilePoints, xformInRoot } from '../../lib/hexBoard';
 import { tileColor } from '../../lib/palette';
 import { childOf } from '../breakdowns/lift';
-import { AncestorFlow } from '../walker/AncestorFlow';
-import type { World } from '../walker/possible';
-import { optionsAt, stackOf, stepIn, withCell, type Filter, type Option } from './stacks';
+import { optionsAt, stackOf, stepIn, withCell, type Option } from './stacks';
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
@@ -51,19 +51,17 @@ export function SlotGlyph({ parent, slot, size = 56 }: { parent: HexType | null;
   );
 }
 
-const nameOf = (o: Pick<Option, 'parent' | 'slot'>): string => (o.parent ? `${o.parent} · ${o.slot}` : 'ends');
-/** What stands in a level's slot: the tile for level 1, the level below otherwise. */
-const levelsOf = (text: string, highest: number): number[] => Array.from({ length: Math.min(highest, text.length / 2 + 1) }, (_, i) => i + 1);
+const nameOf = (o: Pick<Option, 'parent' | 'slot'>): string => `${o.parent} · ${o.slot}`;
+const levelsOf = (text: string): number[] => Array.from({ length: text.length / 2 }, (_, i) => i + 1);
 
 interface ChooserProps {
   readonly texts: readonly string[];
   readonly text: string;
-  readonly highest: number;
   onChoose(text: string): void;
 }
 
-export function LevelPicker({ texts, text, highest, onChoose }: ChooserProps): JSX.Element {
-  const levels = levelsOf(text, highest);
+export function LevelPicker({ texts, text, onChoose }: ChooserProps): JSX.Element {
+  const levels = levelsOf(text);
   const options = useMemo(() => levels.map((level) => optionsAt(texts, text, level)), [texts, text, levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="hy-picker" data-testid="hy-picker">
@@ -76,12 +74,12 @@ export function LevelPicker({ texts, text, highest, onChoose }: ChooserProps): J
           <div key={level} className="hy-level" data-testid={`hy-level-${level}`}>
             <span className="hy-level__name">level {level}</span>
             <SlotGlyph parent={here.parent} slot={here.slot} />
-            <select value={cell} onChange={(e) => onChoose(withCell(texts, text, level, e.target.value))} aria-label={`Level ${level}`}>
+            <select value={cell} disabled={options[i].length < 2} onChange={(e) => onChoose(withCell(texts, text, level, e.target.value))} aria-label={`Level ${level}`}>
               {options[i].map((o) => <option key={o.cell} value={o.cell}>{nameOf(o)} ({count(o.count)})</option>)}
             </select>
             <span className="hy-level__step">
               <button type="button" disabled={options[i].length < 2} onClick={() => step(-1)} aria-label={`Level ${level}: previous`}>‹</button>
-              <span>{at + 1}/{options[i].length}</span>
+              <span data-testid={`hy-level-${level}-at`}>{at + 1}/{options[i].length}</span>
               <button type="button" disabled={options[i].length < 2} onClick={() => step(1)} aria-label={`Level ${level}: next`}>›</button>
             </span>
           </div>
@@ -117,81 +115,69 @@ function nestedOf(leaf: HexType, text: string): { regions: { level: number; type
   return { regions, viewBox: `${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + 2 * pad} ${box.y1 - box.y0 + 2 * pad}` };
 }
 
-export function NestedStack({ texts, text, highest, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
+export function NestedStack({ texts, text, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
   const [open, setOpen] = useState(1);
-  const levels = levelsOf(text, highest);
+  const levels = levelsOf(text);
   const nested = useMemo(() => nestedOf(leaf, text), [leaf, text]);
   const level = Math.min(open, levels.length);
   const options = useMemo(() => optionsAt(texts, text, level), [texts, text, level]);
-  const worlds = useMemo(() => texts.map((t): World => ({ chain: stackOf(t)!, at: { leaf, path: [] }, entry: 0 })), [texts, leaf]);
-  const shown = useMemo(() => [{ chain: stackOf(text)!, at: { leaf, path: [] }, entry: 0 }], [text, leaf]);
   const stack = stackOf(text)!;
   return (
     <div className="hy-stack" data-testid="hy-stack">
-      <svg className="hy-nested" viewBox={nested.viewBox} role="img" aria-label="The tile inside its ancestors">
+      <figure className="hy-nested">
+      <svg viewBox={nested.viewBox} role="img" aria-label={`The tile inside its ancestors up to level ${Math.min(DRAWN, levels.length)}`}>
         {nested.regions.map((r) => (
           <path
             key={r.level}
             d={r.d}
             className={`hy-nested__region${r.level === 0 ? ' is-tile' : ''}${r.level === level ? ' is-open' : ''}`}
             onClick={() => r.level > 0 && setOpen(r.level)}
+            data-level={r.level}
           >
             <title>{r.level ? `level ${r.level}: ${r.type}` : `the tile: ${r.type}`}</title>
           </path>
         ))}
       </svg>
+      <figcaption className="shapes-note">the tile in levels 1 to {Math.min(DRAWN, levels.length)}</figcaption>
+      </figure>
       <ol className="hy-rows" reversed>
         {[...levels].reverse().map((l) => {
           const link = stack[l - 1];
           return (
             <li key={l}>
-              <button type="button" className="hy-row" aria-pressed={l === level} onClick={() => setOpen(l)} title={l > DRAWN ? 'Above the levels drawn' : undefined} data-testid={`hy-row-${l}`}>
-                <SlotGlyph parent={link?.parent ?? null} slot={link?.slot ?? -1} size={34} />
+              <button type="button" className="hy-row" aria-pressed={l === level} onClick={() => setOpen(l)} data-testid={`hy-row-${l}`}>
+                <SlotGlyph parent={link.parent} slot={link.slot} size={34} />
                 <span>level {l}</span>
-                <b>{link ? `${link.parent} · ${link.slot}` : 'ends'}</b>
+                <b>{nameOf(link)}</b>
               </button>
             </li>
           );
         })}
         <li><span className="hy-row is-tile"><span className="hy-row__dot" style={{ background: tileColor(leaf) }} /><span>tile</span><b>{leaf}</b></span></li>
       </ol>
-      <div className="hy-options" data-testid="hy-options">
-        <span className="shapes-note">level {level}</span>
+      <div className="hy-options" data-testid="hy-options" data-level={level}>
+        <span className="shapes-note">level {level}: {count(options.length)} {options.length === 1 ? 'choice' : 'choices'}</span>
         {options.map((o) => (
-          <button key={o.cell} type="button" className="hy-option" aria-pressed={o.cell === text.slice(2 * (level - 1), 2 * level)} onClick={() => onChoose(withCell(texts, text, level, o.cell))}>
+          <button key={o.cell} type="button" className="hy-option" data-cell={o.cell} aria-pressed={o.cell === text.slice(2 * (level - 1), 2 * level)} onClick={() => onChoose(withCell(texts, text, level, o.cell))}>
             <SlotGlyph parent={o.parent} slot={o.slot} size={40} />
             <span>{nameOf(o)}</span>
             <span className="shapes-note">{count(o.count)}</span>
           </button>
         ))}
       </div>
-      <AncestorFlow start={leaf} shown={shown} behind={worlds} />
     </div>
   );
 }
 
-export interface FilterChoice { readonly filter: Filter; readonly label: string; readonly count: number }
-
-export function Scroller(props: {
-  texts: readonly string[];
-  at: number;
-  /** The indices the filter passes, in order. */
-  list: readonly number[];
-  filter: Filter | null;
-  /** How many hierarchies have outcomes worked out: the filter passes none of the others. */
-  worked: number;
-  choices: readonly FilterChoice[];
-  onAt(at: number): void;
-  onFilter(f: Filter | null): void;
-}): JSX.Element {
-  const { texts, at, list, filter, choices } = props;
+/** Steps through `list` (indices into the page's list, in order): the hierarchy before, the one after, any one, or one by place. */
+export function Stepper(props: { id: string; label: string; at: number; list: readonly number[]; onAt(at: number): void }): JSX.Element {
+  const { at, list, id: name, label } = props;
   const place = list.indexOf(at);
-  const value = filter ? `${filter.layers}:${filter.key}` : '';
+  const still = !list.length || (list.length < 2 && place >= 0);
   return (
-    <div className="hy-scroller" data-testid="hy-scroller">
-      <button type="button" onClick={() => props.onAt(stepIn(list, at, -1))} disabled={!list.length} aria-label="Previous hierarchy">‹ previous</button>
-      <button type="button" onClick={() => props.onAt(stepIn(list, at, 1))} disabled={!list.length} aria-label="Next hierarchy">next ›</button>
-      <button type="button" onClick={() => props.onAt(list[Math.floor(Math.random() * list.length)])} disabled={!list.length}>random</button>
+    <span className="hy-stepper" data-testid={`hy-step-${name}`}>
+      <button type="button" onClick={() => props.onAt(stepIn(list, at, -1))} disabled={still} aria-label={`Previous ${label}`} data-testid={`hy-prev-${name}`}>‹</button>
+      <button type="button" onClick={() => props.onAt(stepIn(list, at, 1))} disabled={still} aria-label={`Next ${label}`} data-testid={`hy-next-${name}`}>›</button>
       <input
         type="range"
         min={0}
@@ -199,18 +185,11 @@ export function Scroller(props: {
         value={Math.max(0, place)}
         onChange={(e) => props.onAt(list[Number(e.target.value)])}
         disabled={list.length < 2}
-        aria-label="Position in the list"
+        aria-label={`Place: ${label}`}
+        data-testid={`hy-place-${name}`}
       />
-      <span data-testid="hy-position">{place >= 0 ? count(place + 1) : '–'} of {count(list.length)}{filter && props.worked < texts.length ? `, among the ${count(props.worked)} worked out` : ''}</span>
-      <label>
-        only{' '}
-        <select value={value} onChange={(e) => props.onFilter(choices.find((c) => `${c.filter.layers}:${c.filter.key}` === e.target.value)?.filter ?? null)} data-testid="hy-filter">
-          <option value="">all {count(texts.length)}</option>
-          {filter && !choices.some((c) => `${c.filter.layers}:${c.filter.key}` === value) && <option value={value}>{value}</option>}
-          {choices.map((c) => <option key={`${c.filter.layers}:${c.filter.key}`} value={`${c.filter.layers}:${c.filter.key}`}>{c.label} ({count(c.count)})</option>)}
-        </select>
-      </label>
-    </div>
+      <button type="button" onClick={() => props.onAt(list[Math.floor(Math.random() * list.length)])} disabled={list.length < 2} data-testid={`hy-any-${name}`}>any one</button>
+    </span>
   );
 }
 

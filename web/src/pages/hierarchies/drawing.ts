@@ -14,6 +14,7 @@ import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, supertileEdg
 import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
 import { childOf, type Walker } from '../breakdowns/lift';
 import { codeAbove, supertilesOf, type Visit } from '../breakdowns/starts';
+import { tilesOf, type Removed, type Through } from './outcomes';
 
 const top = (a: Address): HexType => (a.path.length ? a.path[a.path.length - 1].parent : a.leaf);
 const worldOf = (a: Address): BoardWorld => ({ root: top(a), level: a.path.length, startId: '' });
@@ -157,4 +158,42 @@ export function circuitThumb(walker: Walker, states: readonly StrandState[], cur
   const d = steps.length <= curved ? strandPathD(steps, walker.subset) : `M${centres.map((c) => `${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join('L')}${closed ? 'Z' : ''}`;
   const box = expandBox(boxOfPoints(centres), 1);
   return { d, box, width: Math.max(box.max.x - box.min.x, box.max.y - box.min.y) };
+}
+
+/** The strands of one kind through a ring, as one path. */
+export interface Passing {
+  readonly key: string;
+  readonly end: Through['end'];
+  /** A circuit's tiles. */
+  readonly length: number;
+  /** The most of the ring's supertiles one of them runs through. */
+  readonly on: number;
+  readonly d: string;
+  /** The outlines of their tiles; empty past `OUTLINED` tiles. */
+  readonly tiles: string;
+  readonly box: Box;
+}
+
+/** Strands longer than this are drawn without their tiles. */
+const OUTLINED = 4000;
+
+/** The strands through a ring, one entry per key, laid where `ringOf` laid the ring (`Ring.by`). */
+export function passingOf(walker: Walker, removed: Removed, by: Affine): Passing[] {
+  const out = new Map<string, { key: string; end: Through['end']; length: number; on: number; d: string; tiles: string; box: Box }>();
+  const world = removed.visits.length ? worldOf(removed.visits[0].address) : null;
+  for (const t of removed.through) {
+    for (const run of tilesOf(walker, t)) {
+      const thumb = circuitThumb(walker, run.states, OUTLINED, by, run.closed);
+      const tiles = world && run.states.length <= OUTLINED ? run.states.map((st) => outlineD(mul(by, placed(world, st.address)))).join('') : '';
+      const p = out.get(t.key);
+      if (!p) out.set(t.key, { key: t.key, end: t.end, length: t.length, on: t.on, d: thumb.d, tiles, box: thumb.box });
+      else {
+        p.d += thumb.d;
+        p.tiles += tiles;
+        p.on = Math.max(p.on, t.on);
+        p.box = { min: { x: Math.min(p.box.min.x, thumb.box.min.x), y: Math.min(p.box.min.y, thumb.box.min.y) }, max: { x: Math.max(p.box.max.x, thumb.box.max.x), y: Math.max(p.box.max.y, thumb.box.max.y) } };
+      }
+    }
+  }
+  return [...out.values()];
 }
