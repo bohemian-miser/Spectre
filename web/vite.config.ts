@@ -51,6 +51,7 @@ export default defineConfig({
         repeats: resolve(__dirname, 'repeats.html'),
         pieces: resolve(__dirname, 'pieces.html'),
         breakdowns: resolve(__dirname, 'breakdowns.html'),
+        hierarchies: resolve(__dirname, 'hierarchies.html'),
         legacy: resolve(__dirname, 'legacy.html'),
         widgets: resolve(__dirname, 'widgets.html'),
       },
