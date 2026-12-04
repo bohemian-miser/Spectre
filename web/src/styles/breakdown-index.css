@@ -82,6 +82,7 @@
 @media (max-width: 700px) {
   .bdx__family > summary { flex-wrap: wrap; }
   .bdx__template { flex-basis: 60%; }
+  .bdx__count { flex: 0 1 auto; }
   .bdx__family .bdx__family { margin-left: 10px; }
 }
 
@@ -111,3 +112,6 @@
   display: block;
   color: var(--accent);
 }
+
+.bdx__chain { font-variant-numeric: tabular-nums; }
+.bdx__chain a { color: var(--accent); }

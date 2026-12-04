@@ -2,15 +2,18 @@
  * Breakdowns: the circuits found in every combination of a rule, sorted by
  * the symmetry of their turn word and then by the template of their breakdown
  * into repeated pieces (`breakdowns/template.ts`), as a tree. A family opens
- * to its circuits, each linked to the Repeats page and to hexturtle. Naming
- * one combination adds a table of its circuits by level
+ * to its circuits, each linked to the Repeats page and to hexturtle, and
+ * each with its chain: the circuits it lifts to and the ones that lift to it
+ * (`breakdowns/lift.ts`). Naming one combination adds a table of its
+ * circuits by level and one of its chains
  * (`?combo=140000001&min=50&max=5000&order=combinations`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { navHref, navItem, normalizeBase } from '../lib/siteNav';
 import { EXPLORER_ROUTE, stateToHash } from '../lib/urlState';
 import { DEFAULT_LINK_STATE, comboToMatchingIndices } from '../core';
 import { DEPTH, circuitsOf, familiesOf, pathOf, type BreakdownData, type Circuit, type Family, type Order } from './breakdowns/data';
+import { chainsOf, type Chain, type LiftData } from './breakdowns/liftData';
 import { longestRepeatCut, symmetryLabel } from './breakdowns/template';
 import { hexturtleHref, programOf } from './repeats/program';
 import { run } from './repeats/repeatsJob';
@@ -22,8 +25,12 @@ const SUBSET = [...RULE].map(Number);
 
 const base = (): string => import.meta.env.BASE_URL;
 
+type ChainOf = (c: Circuit) => Chain | null;
+/** The chain of a circuit; none until the lifts are loaded. */
+const Chains = createContext<ChainOf>(() => null);
+
 /** The Repeats page on a circuit, at the layer a template of `depth` is read from. */
-function repeatsHref(c: Circuit, depth: number): string {
+function repeatsHref(c: Pick<Circuit, 'combo' | 'level' | 'tiles'>, depth: number): string {
   const q = new URLSearchParams({ rule: RULE, combo: c.combo, level: String(c.level), tiles: String(c.tiles), layer: String(depth + 1) });
   return `${navHref(navItem('repeats')!, base())}?${q}`;
 }
@@ -80,20 +87,50 @@ function Template(props: { text: string }): JSX.Element {
   );
 }
 
+/** A chain's circuits, smallest to largest: the circuit of the row in bold, the index's others linked to Repeats; `⇒` before one two levels up. */
+function ChainOfCircuits(props: { combo: string; chain: Chain; at?: number; depth: number }): JSX.Element {
+  return (
+    <span className="bdx__chain">
+      {props.chain.members.map((m, i) => (
+        <Fragment key={i}>
+          {i > 0 && (m.up === 2 ? <span title="two levels up"> ⇒ </span> : ' → ')}
+          {i === props.at ? <b>{m.tiles}</b> : m.level === null ? m.tiles : <a href={repeatsHref({ combo: props.combo, level: m.level, tiles: m.tiles }, props.depth)}>{m.tiles}</a>}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.Element {
-  const rows = useMemo(() => [...props.circuits].sort((a, b) => a.tiles - b.tiles || (a.combo < b.combo ? -1 : 1)), [props.circuits]);
+  const chainOf = useContext(Chains);
+  // circuits of one chain together, the chains in the order of their shortest circuit here
+  const rows = useMemo(() => {
+    const groupOf = (c: Circuit): string => chainOf(c)?.key ?? `${c.combo}/${c.level}/${c.tiles}`;
+    const first = new Map<string, Circuit>();
+    for (const c of props.circuits) {
+      const g = groupOf(c), f = first.get(g);
+      if (!f || c.tiles < f.tiles) first.set(g, c);
+    }
+    return [...props.circuits].sort((a, b) => {
+      const fa = first.get(groupOf(a))!, fb = first.get(groupOf(b))!;
+      return fa.tiles - fb.tiles || (fa.combo < fb.combo ? -1 : fa.combo > fb.combo ? 1 : 0) || (groupOf(a) < groupOf(b) ? -1 : groupOf(a) > groupOf(b) ? 1 : 0) || a.tiles - b.tiles;
+    });
+  }, [props.circuits, chainOf]);
   return (
     <div className="bdx__members shapes-tablewrap">
       <table className="shapes-table">
         <thead>
-          <tr><th>combination</th><th>level</th><th>tiles</th><th /></tr>
+          <tr><th>combination</th><th>level</th><th>tiles</th><th>chain</th><th /></tr>
         </thead>
         <tbody>
-          {rows.map((c) => (
+          {rows.map((c) => {
+            const chain = chainOf(c);
+            return (
             <tr key={`${c.combo}/${c.level}/${c.tiles}/${c.templates[DEPTH]}`}>
               <td>{c.combo}</td>
               <td>{c.level}</td>
               <td>{c.tiles}</td>
+              <td>{chain && <ChainOfCircuits combo={c.combo} chain={chain} at={chain.at} depth={props.depth} />}</td>
               <td className="bdx__links">
                 <a href={explorerHref(c)}>explorer</a>
                 <a href={harmonicsHref(c)}>harmonics</a>
@@ -101,31 +138,72 @@ function Members(props: { circuits: readonly Circuit[]; depth: number }): JSX.El
                 <button type="button" onClick={() => openHexturtle(c, props.depth)}>hexturtle</button>
               </td>
             </tr>
-          ))}
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
 }
 
+/** The chains a family's circuits are on, and how many of them have two or more of its circuits. */
+function chainCount(circuits: readonly Circuit[], chainOf: ChainOf): { chains: number; joined: number } {
+  const by = new Map<string, number>();
+  for (const c of circuits) {
+    const chain = chainOf(c);
+    if (chain) by.set(chain.key, (by.get(chain.key) ?? 0) + 1);
+  }
+  let joined = 0;
+  for (const n of by.values()) if (n > 1) joined++;
+  return { chains: by.size, joined };
+}
+
 function FamilyNode(props: { family: Family }): JSX.Element {
   const f = props.family;
   const [open, setOpen] = useState(false);
+  const chainOf = useContext(Chains);
+  const { chains, joined } = useMemo(() => chainCount(f.circuits, chainOf), [f.circuits, chainOf]);
   return (
     <details className="bdx__family" data-depth={f.depth} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary data-testid={f.depth === 0 ? `bd-${f.text}` : undefined}>
         <Thumb circuit={f.example} />
         {f.depth === 0 ? <span className="bdx__template"><span>{f.text}</span></span> : <Template text={f.text} />}
         {f.depth > 0 && <span className="bdx__provisional" title="From the cut at the longest repeated stretch">provisional</span>}
-        <span className="bdx__count">{f.circuits.length} {f.circuits.length === 1 ? 'circuit' : 'circuits'} · {f.combinations} {f.combinations === 1 ? 'combination' : 'combinations'}</span>
+        <span className="bdx__count">{f.circuits.length} {f.circuits.length === 1 ? 'circuit' : 'circuits'} · {f.combinations} {f.combinations === 1 ? 'combination' : 'combinations'}{chains > 0 && ` · ${chains} ${chains === 1 ? 'chain' : 'chains'}`}{joined > 0 && `, ${joined} with two or more here`}</span>
       </summary>
       {open && (f.families.length ? f.families.map((g) => <FamilyNode key={g.text} family={g} />) : <Members circuits={f.circuits} depth={f.depth} />)}
     </details>
   );
 }
 
+/** One combination's chains, a row each, the longest first. */
+function Lifted(props: { circuits: readonly Circuit[] }): JSX.Element | null {
+  const chainOf = useContext(Chains);
+  const rows = useMemo(() => {
+    const by = new Map<string, Chain>();
+    for (const c of props.circuits) {
+      const chain = chainOf(c);
+      if (chain && (by.get(chain.key)?.members.length ?? 0) < chain.members.length) by.set(chain.key, chain);
+    }
+    return [...by.values()].sort((a, b) => b.members.length - a.members.length || a.members[0].tiles - b.members[0].tiles);
+  }, [props.circuits, chainOf]);
+  if (!rows.length) return null;
+  return (
+    <div className="shapes-tablewrap">
+      <table className="shapes-table" data-testid="bd-lifted">
+        <thead>
+          <tr><th>chain</th></tr>
+        </thead>
+        <tbody>
+          {rows.map((chain) => <tr key={chain.key}><td><ChainOfCircuits combo={props.circuits[0].combo} chain={chain} depth={1} /></td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /** One combination's circuits by the level they were found at, a row per template at depth 1. */
-function Chains(props: { circuits: readonly Circuit[]; levels: readonly number[] }): JSX.Element {
+function ByLevel(props: { circuits: readonly Circuit[]; levels: readonly number[] }): JSX.Element {
   const rows = useMemo(() => {
     const by = new Map<string, Circuit[]>();
     for (const c of [...props.circuits].sort((a, b) => a.tiles - b.tiles)) {
@@ -168,6 +246,7 @@ function fromAddress(): Filters {
 
 export default function BreakdownsPage(): JSX.Element {
   const [data, setData] = useState<BreakdownData | null>(null);
+  const [lifts, setLifts] = useState<LiftData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filters, setFilters] = useState<Filters>(fromAddress);
 
@@ -177,6 +256,11 @@ export default function BreakdownsPage(): JSX.Element {
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`${res.status} ${res.statusText}`))))
       .then(setData)
       .catch((e: Error) => { if (e.name !== 'AbortError') setError(e.message); });
+    // the page stands without its chains
+    fetch(`${base()}data/breakdowns/hex-${RULE}-lifts.json`, { signal: stop.signal })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(setLifts)
+      .catch(() => undefined);
     return () => stop.abort();
   }, []);
 
@@ -191,6 +275,7 @@ export default function BreakdownsPage(): JSX.Element {
   }, [filters]);
 
   const all = useMemo(() => (data ? circuitsOf(data) : []), [data]);
+  const chainOf = useMemo<ChainOf>(() => (lifts ? chainsOf(lifts) : () => null), [lifts]);
   const shown = useMemo(() => {
     const min = Number(filters.min) || 0, max = Number(filters.max) || Infinity;
     return all.filter((c) => c.combo.startsWith(filters.combo) && c.tiles >= min && c.tiles <= max);
@@ -229,11 +314,15 @@ export default function BreakdownsPage(): JSX.Element {
         <>
           <p className="shapes-note" data-testid="bd-count">
             {shown.length} circuits in {combos} of {data.swept} combinations of {data.rule}, sampled at levels {data.levels.join(', ')}; sampling misses rare circuits
+            {lifts && lifts.swept < data.swept && `; chains for ${lifts.swept} combinations so far`}
           </p>
-          {one && <Chains circuits={shown} levels={data.deep.includes(filters.combo) && data.deepLevel !== null ? [...data.levels, data.deepLevel] : data.levels} />}
-          <div className="bdx__tree" data-testid="bd-tree">
-            {families.map((f) => <FamilyNode key={f.text} family={f} />)}
-          </div>
+          <Chains.Provider value={chainOf}>
+            {one && <ByLevel circuits={shown} levels={data.deep.includes(filters.combo) && data.deepLevel !== null ? [...data.levels, data.deepLevel] : data.levels} />}
+            {one && <Lifted circuits={shown} />}
+            <div className="bdx__tree" data-testid="bd-tree">
+              {families.map((f) => <FamilyNode key={f.text} family={f} />)}
+            </div>
+          </Chains.Provider>
         </>
       )}
       {!data && !error && <p className="shapes-note">Loading…</p>}
