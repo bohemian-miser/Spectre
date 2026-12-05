@@ -102,6 +102,29 @@ export function withCell(texts: readonly string[], text: string, level: number, 
 }
 
 /**
+ * The place of the hierarchy to show for one with type `want.get(k)` at each
+ * level `k` asked (1 = the parent): of the texts that have them, the one
+ * that shares most levels from the bottom with the text at `at`, the nearest
+ * after it in the list on a tie. Only places in `prefer` are taken when one
+ * of them has the types. -1 when none has.
+ */
+export function through(texts: readonly string[], at: number, want: ReadonlyMap<number, HexType>, prefer?: ReadonlySet<number>): number {
+  const text = texts[at] ?? '';
+  const asked = [...want].filter(([k]) => k > 0).map(([k, t]) => [2 * (k - 1), String(HEX_TYPES.indexOf(t))] as const);
+  let best = -1, bestShared = -1, bestGap = Infinity, preferred = false;
+  texts.forEach((t, i) => {
+    if (!asked.every(([p, d]) => t[p] === d)) return;
+    const mine = !!prefer?.has(i);
+    if (preferred && !mine) return;
+    let shared = 0;
+    while (shared < t.length && t.slice(shared, shared + 2) === text.slice(shared, shared + 2)) shared += 2;
+    const gap = (i - at + texts.length) % texts.length;
+    if ((mine && !preferred) || shared > bestShared || (shared === bestShared && gap < bestGap)) { best = i; bestShared = shared; bestGap = gap; preferred = mine; }
+  });
+  return best;
+}
+
+/**
  * Every index below `n` once, spread: any first part of the order is close to
  * evenly spaced over the list, so results worked out in this order are a
  * sample of it wherever they stop.
