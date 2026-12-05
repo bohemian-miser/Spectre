@@ -39,7 +39,7 @@ export function PassingPath({ p, subset, view, fine, className, stroke }: { p: P
     }
     long = kept.current!.d;
   }
-  return <path d={p.d + long} className={className} style={{ stroke }} data-testid="hy-passing" data-key={p.key} data-fine={fine || !p.long.length} />;
+  return <path d={p.d + long} className={className} style={{ stroke }} data-testid="hy-passing" data-key={p.key} data-tone={stroke} data-fine={fine || !p.long.length} />;
 }
 
 export interface Above {

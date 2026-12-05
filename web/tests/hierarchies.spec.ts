@@ -614,12 +614,14 @@ test('half and half: the circuit stays put while levels change, and the level st
   await page.goto(`${THE_57}&height=6&layout=a`);
   await settled(page);
   const circuit = page.getByTestId('hy-view').getByTestId('hy-circuit-strand');
-  const at = (await circuit.boundingBox())!;
+  /** The circuit's place in the picture (clicking a control may scroll the page). */
+  const where = async (): Promise<{ x: number; y: number }> => { const a = (await circuit.boundingBox())!, v = (await page.getByTestId('hy-view').boundingBox())!; return { x: a.x - v.x, y: a.y - v.y }; };
+  const at = await where();
   for (const level of [2, 3, 5]) {
     const before = await text(page);
     await page.getByLabel(`Level ${level}: next`).click();
     await expect.poll(() => text(page)).not.toBe(before);
-    const now = (await circuit.boundingBox())!;
+    const now = await where();
     expect(Math.abs(now.x - at.x) + Math.abs(now.y - at.y)).toBeLessThan(2);
     await expect(page.getByTestId('hy-view').locator('.hy-xray.is-lit')).toHaveAttribute('data-level', String(level));
     // the levels below the one changed are where they were
@@ -710,7 +712,7 @@ test('the faint strands are coloured by circuit: the colours stay put and the st
     const s = await strands(page);
     // exactly that circuit is strong, in its card's colour
     expect(s.strong).toEqual([key]);
-    expect(await page.getByTestId('hy-view').locator('.hy-strong').evaluate((p) => (p as SVGPathElement).style.stroke)).toBe(await attr(card, 'data-tone'));
+    await expect(page.getByTestId('hy-view').locator('.hy-strong')).toHaveAttribute('data-tone', await attr(card, 'data-tone'));
     // every faint strand is in one of the cards' colours, or grey
     expect(Object.keys(s.faint).length).toBeGreaterThan(0);
     for (const [k, tone] of Object.entries(s.faint)) expect([...s.cards, 'var(--muted)'], `faint ${k}`).toContain(tone);

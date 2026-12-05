@@ -498,7 +498,7 @@ export default function HierarchiesPage(): JSX.Element {
   const apiAfter = useRef<PanZoomApi | null>(null);
   const link = (to: React.MutableRefObject<PanZoomApi | null>) => (c: Camera): void => { to.current?.setCamera(c); };
 
-  const chooserBlock = texts && text !== null && circuit && (
+  const chooserBlock = asked && texts && text !== null && circuit && (
     <>
       <div className="hy-bar">
         <h2 data-testid="hy-which">Hierarchy {count(at + 1)} of {count(total)}</h2>
