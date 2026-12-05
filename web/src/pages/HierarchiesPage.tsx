@@ -424,10 +424,11 @@ export default function HierarchiesPage(): JSX.Element {
     [job.things, job.version, part], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  /** The hierarchies worked out, each coloured by the circuit it gives with `layers` forgotten (grey for none), strong when it gives the thing picked. */
+  /** The hierarchies worked out, each coloured by the circuit it gives with `layers` forgotten (grey for none), strong when it gives the thing picked; redrawn when the worker rests. */
+  const resting = job.phase === 'working' ? -1 : job.version;
   const flow = useMemo(() => {
     if (!texts) return null;
-    const picked = new Set(having);
+    const picked = new Set(pick ? havingOf(job.rows, layers, pick) : []);
     /** A circuit picked colours every stack that gives it, also where another circuit comes first. */
     const pickedCircuit = !!pick && job.things.get(pick)?.kind === 'circuit';
     const stacks: Link[][] = [], of: number[] = [];
@@ -446,7 +447,7 @@ export default function HierarchiesPage(): JSX.Element {
     const at = new Map(order.map((id, i) => [id, i]));
     for (const id of keys) of.push(at.get(id)!);
     return { stacks, groups: order.map((id) => ids.get(id)!), groupOf: (i: number) => of[i] };
-  }, [texts, job.rows, job.version, job.things, layers, having, pick, tone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [texts, job.rows, resting, layers, pick, part]); // eslint-disable-line react-hooks/exhaustive-deps
   const goThrough = (want: Map<number, HexType>): void => {
     if (!texts) return;
     const i = through(texts, at, want, new Set(having));
