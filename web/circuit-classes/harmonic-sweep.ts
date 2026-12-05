@@ -91,7 +91,7 @@ for (const combo of combos) {
       results.push({ root: s.x.c.length, level: s.x.c.level, type: s.x.T, nugget: !!s.x.c.nugget, built: s.x.chain, f, minpoly: mp.coefficients, verified: mp.verified, lengths: ls,
         agrees: s.x.chain.every((b, k) => k + 1 >= ls.length || ls[k + 1] === String(b)) });
     }
-    results.push({ system: { f, gluing: systems.reduce((a, s) => a + gluingViolations(states[f], states[f + 2], s.sys.phi!, adj), 0), symbols: systems.map((s) => s.sys.keys.length), disagreed: systems.reduce((a, s) => a + s.sys.disagreed, 0), checked: systems.reduce((a, s) => a + s.sys.checked, 0), maxDepth: Math.max(...systems.map((s) => s.sys.maxDepth)) } });
+    results.push({ system: { f, tried, gluing: systems.reduce((a, s) => a + gluingViolations(states[f], states[f + 2], s.sys.phi!, adj), 0), symbols: systems.map((s) => s.sys.keys.length), disagreed: systems.reduce((a, s) => a + s.sys.disagreed, 0), checked: systems.reduce((a, s) => a + s.sys.checked, 0), maxDepth: Math.max(...systems.map((s) => s.sys.maxDepth)) } });
     break;
   }
   if (!results.some((r) => r.system)) results.push({ system: null, tried });

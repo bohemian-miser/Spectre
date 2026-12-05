@@ -13,7 +13,7 @@ import type { HexType } from '../../core';
 import type { State } from '../period/period';
 import { solveArcs, type Arc, type PartialPhi } from './csp';
 import { twoDown } from './chain';
-import { patchKey } from './patch';
+import { patchHash } from './patch';
 import { edgeOfPos, offsets, PieceGraph } from './simulation';
 import type { RawVisit, Unfolder } from './unfold';
 
@@ -22,7 +22,7 @@ export interface Occurrence { readonly type: HexType; readonly p: number; readon
 export const symbolOf = (g: PieceGraph, R: number, v: RawVisit): { key: string; occ: Occurrence } => {
   const id = v.path.join('.');
   const p = Math.min(v.enter, v.exit), q = Math.max(v.enter, v.exit);
-  return { key: `${v.type}.${p}.${q}|${patchKey(g, id, R)}`, occ: { type: v.type, p, q, id } };
+  return { key: `${v.type}.${p}.${q}|${patchHash(g, id, R)}`, occ: { type: v.type, p, q, id } };
 };
 
 /**
@@ -80,7 +80,7 @@ export interface SymbolSystem {
   readonly maxDepth: number;
 }
 
-export interface CloseOptions { readonly f: number; readonly R: number; readonly depth: number; readonly maxSymbols?: number; readonly recheck?: number; readonly log?: (s: string) => void }
+export interface CloseOptions { readonly f: number; readonly R: number; readonly depth: number; readonly injective?: boolean; readonly maxSymbols?: number; readonly recheck?: number; readonly log?: (s: string) => void }
 
 /** The closure of the symbols of `start` (raw level-f visits of one circuit) under phi's image. */
 export function close(states: readonly State[], u: Unfolder, g: PieceGraph, start: readonly RawVisit[], opt: CloseOptions): SymbolSystem {
@@ -106,7 +106,7 @@ export function close(states: readonly State[], u: Unfolder, g: PieceGraph, star
   const image: ([number, number][] | null)[] = [];
   const failures: string[] = [];
   let phi: PartialPhi | null = null;
-  const relCache = new Map<string, Map<number, Set<number>>>();
+  const relCache = new Map<string, Map<number, readonly number[]>>();
   let done = 0;
   let maxDepth = 0;
   const imageOf = (occ: Occurrence): { img: [number, number][]; depth: number } | null => {
@@ -126,7 +126,7 @@ export function close(states: readonly State[], u: Unfolder, g: PieceGraph, star
     }
     // phi on every symbol's arc so far
     const arcs: Arc[] = occurrences.map((o, i) => ({ T: o.type, p: o.p, q: o.q, at: { g, id: o.id, depth }, key: keys[i] }));
-    const s = solveArcs(lo, hi, arcs, undefined, 1, relCache);
+    const s = solveArcs(lo, hi, arcs, undefined, 1, relCache, opt.injective ?? true);
     if (!s.ok) {
       failures.push(`no phi on ${keys.length} symbols (wiped ${s.wiped})`);
       break;

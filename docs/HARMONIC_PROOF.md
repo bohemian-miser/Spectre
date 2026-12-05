@@ -23,7 +23,26 @@ Module: [`web/src/pages/harmonicProof/`](../web/src/pages/harmonicProof/)
 [`harmonic-contraction.ts`](../web/circuit-classes/harmonic-contraction.ts)
 (the one property of the substitution the matrix relies on).
 
-<!-- RESULTS -->
+## Results in short
+
+- **Definition (§3).** B is the harmonic of A when B = φ(A): the strand
+  that walks every level-f arc of A again at level f + 2, through the
+  crossings φ picks, with excursions that come back. φ is one finite table
+  per combination. f is the lowest level at which a certificate exists, so
+  it is computed, not chosen to make the build look settled. Agreement of
+  readings from f up follows (Theorem 1), and agreement at one level implies
+  agreement at every level above (Lemma 1).
+- **Chains are infinite, with exact recurrences (§4), proved given Lemma
+  C.** Lemma C is a property of the substitution alone, computed over
+  supertiles, not proved for all patches. The certificate is Σ, φ, the image
+  matrix and its minimal polynomial.
+
+<!-- TABLE -->
+
+- **What R is.** R is not a rewrite of readings. It is φ on crossings, plus
+  the excursions the walk makes, which are bounded by 3 pieces. Read as a
+  substitution, it acts on symbols (a level-f arc and its radius-6 patch):
+  536 symbols in 000000000 and 4,192 in 140000001.
 
 ## 1. Objects
 
@@ -179,3 +198,35 @@ modulo a prime, solves over the rationals and checks the identity
 M^d v = Σ c_i M^i v on every coordinate in exact integers. Every second
 occurrence of a symbol met while closing is recomputed and compared with
 the first.
+
+## 5. What did not work, and what grows
+
+These were tried first and fail.
+
+| attempt | what happens |
+|---|---|
+| φ on every arc of every type (a total simulation), f = 0 to 4 | none exists at any f. A total φ would give every circuit born above f a harmonic, nuggets included |
+| a neighbour across one edge sending the strand straight back (pokes of depth 1), the same for every neighbour type | fails on the 303's arcs: the level-4 walks wind round corners through two or three pieces (17, 11, 10, 17, ... in the 14679) |
+| a reading token by token (σ² of A's reading, rewritten locally) | the reading does not pin B: at level 2 the 57 of level 5 reads the same as the 57, the 447 and the 3,090 of level 7 |
+| symbols with radius-4 patches | the image of a symbol is not yet a function of the symbol (Lemma C needs radius 6 for excursions of depth 3) |
+
+What grows from level to level is the walk of a simulation measured in
+child crossings, as [`FOUNDATIONS.md`](FOUNDATIONS.md) §3 found for single
+arcs. What does not grow is everything the certificate uses: crossings at
+level f and f + 2, excursions of depth at most 3, patches of radius 6. The
+growth sits in the matrix, as powers.
+
+## 6. The edge machine
+
+The edge machine of [`NO_MONSTERS.md`](NO_MONSTERS.md) §4 (branch
+`no-monsters`) names a crossing by its address in the edge substitution and
+finds about 98 classes of residual map from level 4 up. φ acts at the
+bottom of such an address. A crossing of a level-k edge, k ≥ f, is a
+sequence of pieces down to a level-f edge and a crossing there. Applying φ
+to that last crossing, and keeping the pieces above, gives a crossing of
+the level-(k+2) edge with the same pieces. For edges this is "push two
+digits under the address", which is how the hexmachine finds chains by
+pushing Psi.0 under a tile's address (kb note of 2026-11-30). So "the same
+circuit two levels up" in the machine is B = φ(A) here, with the machine's
+residual classes as the natural states for a proof that the symbols of §4
+close for every circuit at once rather than chain by chain.

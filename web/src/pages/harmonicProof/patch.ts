@@ -32,3 +32,14 @@ export function patchKey(g: PieceGraph, id: string, R: number): string {
   }
   return rows.join(' ');
 }
+
+/** `patchKey` hashed to 16 hex digits (two 32-bit FNV-1a hashes of the key and of its reverse). */
+export function patchHash(g: PieceGraph, id: string, R: number): string {
+  const k = patchKey(g, id, R);
+  let a = 0x811c9dc5, b = 0x811c9dc5;
+  for (let i = 0; i < k.length; i++) {
+    a = Math.imul(a ^ k.charCodeAt(i), 0x01000193);
+    b = Math.imul(b ^ k.charCodeAt(k.length - 1 - i), 0x01000193);
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}

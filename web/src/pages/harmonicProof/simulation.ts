@@ -20,7 +20,7 @@
  * phi on one crossing forces it along the arc through it, so each component
  * of crossings has one free choice.
  */
-import { HEX_TYPES, addressFromId, idOf, neighbourOf, type HexType } from '../../core';
+import { HEX_TYPES, addressFromId, childType, edgeParts, idOf, neighbourOf, type HexType } from '../../core';
 import type { Border, State } from '../period/period';
 import { neighboursByEdge } from './adjacency';
 
@@ -295,6 +295,7 @@ export class PieceGraph {
         const x = neighbourOf(a, j);
         return x.ok ? { id: idOf(x.address), type: x.address.leaf, jj: x.edge } : null;
       });
+      if (this.nbs.size > 300000) this.nbs.clear();
       this.nbs.set(id, n);
     }
     return n;
@@ -332,4 +333,24 @@ export function stopsOnGraph(hi: State, g: PieceGraph, X: string, j: number, i: 
     if (stack.length === 1 && cur !== X) return out;
   }
   return out;
+}
+
+/**
+ * A place for a supertile of type T two levels down inside a bigger one,
+ * with none of its edges on the bigger one's border, so that walks may leave
+ * it: [grandparent type, slot in it, slot in the parent]. Null if T is never
+ * buried two levels down.
+ */
+export function burial(T: HexType): { top: HexType; prefix: number[] } | null {
+  const onBorder = (P: HexType, s: number, edges: number[]): number[] =>
+    [0, 1, 2, 3, 4, 5].filter((j) => edgeParts(P, j).some((p) => p.s === s && edges.includes(p.e)));
+  for (const P2 of HEX_TYPES) for (let s2 = 0; s2 < 8; s2++) {
+    const P = childType(P2, s2);
+    if (!P) continue;
+    for (let s = 0; s < 8; s++) {
+      if (childType(P, s) !== T) continue;
+      if (onBorder(P2, s2, onBorder(P, s, [0, 1, 2, 3, 4, 5])).length === 0) return { top: P2, prefix: [s2, s] };
+    }
+  }
+  return null;
 }
