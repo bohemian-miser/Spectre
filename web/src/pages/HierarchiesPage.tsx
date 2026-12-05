@@ -256,14 +256,15 @@ function drawnOf(walker: Walker, first: StrandState, text: string, tiles: number
   const place = { root: patch.world.root, id: patch.tiles[0].id, entry: first.entry, level: a.path.length };
   const removed = layers <= patch.world.level ? remove(walker, patch.states, layers, BUDGET) : null;
   let ground: Ground | null = null, above: Above | null = null;
-  if (seen === 'tiles') ground = groundOf(walker, patch);
-  else if (removed) {
+  if (seen === 'up' && removed) {
     ground = groundUp(walker, patch, layers, removed);
     if (ground) {
       const ring = removed.visits.length ? ringOf(walker, removed.visits, new Map(), undefined, ground.by) : null;
       above = { through: ring ? ring.hexes.map((h) => h.d).join('') : '', box: ring ? expandBox(ring.box, 1.5 * ring.size) : null, passing: passingOf(walker, removed, ground.by) };
     }
   }
+  // with nothing to draw above, the tiles
+  if (!ground) ground = groundOf(walker, patch);
   return { patch, place, removed, ring: removed ? ringKey(removed.visits) : '', through: removed ? throughOf(removed) : [], ground, above };
 }
 
@@ -490,7 +491,7 @@ export default function HierarchiesPage(): JSX.Element {
   const view = (d: Drawn, testId: string, fitBox: Box, fitKey: string, extra: Partial<Parameters<typeof PatchView>[0]> = {}): JSX.Element => (
     <PatchView patch={d.patch} ground={d.ground} above={d.above} tone={tone} pick={pick} lit={lit} fitBox={fitBox} fitKey={fitKey} subset={asked!.subset} testId={testId} {...extra} />
   );
-  const viewNote = (d: Drawn | null): JSX.Element | null => (seen === 'up' && d && !d.ground ? <span className="hy-none" data-testid="hy-none">{d.removed ? (d.removed.visits.length ? 'too few supertiles to draw' : 'inside one supertile') : `this hierarchy has ${plural(d.patch.world.level, 'level')}`}</span> : null);
+  const viewNote = (d: Drawn | null): JSX.Element | null => (seen === 'up' && d && d.ground?.level === 0 ? <span className="hy-none" data-testid="hy-none">{d.removed ? (d.removed.visits.length ? 'too few supertiles to draw' : 'inside one supertile') : `this hierarchy has ${plural(d.patch.world.level, 'level')}`}</span> : null);
 
   // B: linked cameras
   const apiBefore = useRef<PanZoomApi | null>(null);
@@ -582,7 +583,7 @@ export default function HierarchiesPage(): JSX.Element {
       <div className="hy-a" data-testid="hy-layout-a">
         <div className="hy-a__view hy-panel" data-testid="hy-removed">
           <div className="hy-bar"><span className="hy-panel__name">{seen === 'tiles' ? plural(asked!.tiles, 'tile') : `${layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}: ${shown!.removed ? nameOf('ring', shown!.removed.visits.length, shown!.removed.supertiles) : ''}`}</span>{seenSwitch}</div>
-          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!.box, fitA!.key)}
+          {viewNote(shown)}{view(shown!, 'hy-view', fitA!.box, fitA!.key)}
           {throughList(shown, null, '')}
         </div>
         <div className="hy-a__side">
@@ -600,7 +601,7 @@ export default function HierarchiesPage(): JSX.Element {
     const side = (d: Drawn, name: 'before' | 'after', api: React.MutableRefObject<PanZoomApi | null>, other: React.MutableRefObject<PanZoomApi | null>, otherD: Drawn): JSX.Element => (
       <div className="hy-panel" data-testid={`hy-${name}`} data-text={d.patch.text}>
         <span className="hy-panel__name">{name === 'before' ? (before ? `before: level ${k} was ${spelt(circuit!.leaf, d.patch.text).split(' in ')[k!]}` : 'change a level to compare') : (before ? `after: level ${k} is ${spelt(circuit!.leaf, d.patch.text).split(' in ')[k!]}` : 'now')}</span>
-        {viewNote(d) ?? view(d, `hy-view-${name}`, fitB, fitKeyB, { marked: k, apiRef: api, onCameraChange: link(other) })}
+        {viewNote(d)}{view(d, `hy-view-${name}`, fitB, fitKeyB, { marked: k, apiRef: api, onCameraChange: link(other) })}
         {throughList(d, before ? otherD : null, `-${name}`)}
       </div>
     );
@@ -636,7 +637,7 @@ export default function HierarchiesPage(): JSX.Element {
       <div className="hy-c" data-testid="hy-layout-c">
         <div className="hy-panel" data-testid="hy-removed">
           <div className="hy-bar"><span className="hy-panel__name">{seen === 'tiles' ? plural(asked!.tiles, 'tile') : `${layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}`}</span>{seenSwitch}</div>
-          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!.box, fitA!.key)}
+          {viewNote(shown)}{view(shown!, 'hy-view', fitA!.box, fitA!.key)}
         </div>
         <section className="hy-one" data-testid="hy-one" data-at={at + 1} data-text={text}>
           {chooserBlock}

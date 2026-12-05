@@ -88,9 +88,10 @@ export function PatchView(props: PatchViewProps): JSX.Element {
         const fine = k * size * Math.sqrt(3) >= FINE_FROM;
         const vars = {
           '--u': size,
-          '--hy-chord': Math.max(size * 0.07, 1.1 / k),
-          '--hy-edge': Math.max(size * 0.03, 0.6 / k),
-          '--hy-thick': Math.max(size * (level ? 0.06 : 0.16), 2.6 / k),
+          // a line keeps a pixel or two on screen, and never gets wider than part of a tile
+          '--hy-chord': Math.max(size * 0.07, Math.min(1.1 / k, size * 0.14)),
+          '--hy-edge': Math.max(size * 0.03, Math.min(0.6 / k, size * 0.08)),
+          '--hy-thick': Math.max(size * (level ? 0.06 : 0.16), Math.min(2.6 / k, size * 0.3)),
           '--hy-thin': Math.max(0.08, 1.2 / k),
           '--hy-px': 1 / k,
         } as CSSProperties;

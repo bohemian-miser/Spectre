@@ -488,3 +488,8 @@
 .hy-xray-tag.is-marked circle { stroke: var(--accent); stroke-width: 2; }
 .hy-xray-tag.is-lit circle { fill: var(--accent); stroke: var(--accent); }
 .hy-xray-tag.is-lit text { fill: var(--accent-ink); }
+.hy-title .hy-switch { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .hy-title .hy-switch button { padding-left: 8px; padding-right: 8px; }
+}
+.hy-panel > .hy-none { height: auto; border: 0; place-items: start; padding: 0; }
