@@ -68,12 +68,14 @@ for (const combo of combos) {
   }
   // one phi for the combination: the lowest f at which every chain's symbols close together
   const tried: unknown[] = [];
-  const lowest = Math.min(...found.map((x) => x.c.level));
-  for (let f = 1; f <= Math.min(4, lowest - 1) && found.length; f++) {
+  // f from 0 up; a root takes part when it agrees with its harmonic on at least two levels (born at f + 2 or above)
+  for (let f = 0; f <= 4 && found.length; f++) {
     if (f + 2 > states.length - 1) break;
+    const inPlay = found.filter((x) => x.c.level >= f + 2);
+    if (!inPlay.length) break;
     // one piece graph per top type; a symbol's key is its patch, so graphs of different roots do not mix keys
     const byType = new Map<HexType, PieceGraph>();
-    const starts = found.map((x) => {
+    const starts = inPlay.map((x) => {
       const g = byType.get(x.T) ?? byType.set(x.T, new PieceGraph(x.T)).get(x.T)!;
       return { x, g, visits: u.rawAt(x.c.level, x.T, x.A, f) };
     });
@@ -91,7 +93,7 @@ for (const combo of combos) {
       results.push({ root: s.x.c.length, level: s.x.c.level, type: s.x.T, nugget: !!s.x.c.nugget, built: s.x.chain, f, minpoly: mp.coefficients, verified: mp.verified, lengths: ls,
         agrees: s.x.chain.every((b, k) => k + 1 >= ls.length || ls[k + 1] === String(b)) });
     }
-    results.push({ system: { f, tried, gluing: systems.reduce((a, s) => a + gluingViolations(states[f], states[f + 2], s.sys.phi!, adj), 0), symbols: systems.map((s) => s.sys.keys.length), disagreed: systems.reduce((a, s) => a + s.sys.disagreed, 0), checked: systems.reduce((a, s) => a + s.sys.checked, 0), maxDepth: Math.max(...systems.map((s) => s.sys.maxDepth)) } });
+    results.push({ system: { f, tried, below: found.filter((x) => x.c.level < f + 2).map((x) => `${x.c.length}@${x.c.level}`), gluing: systems.reduce((a, s) => a + gluingViolations(states[f], states[f + 2], s.sys.phi!, adj), 0), symbols: systems.map((s) => s.sys.keys.length), disagreed: systems.reduce((a, s) => a + s.sys.disagreed, 0), checked: systems.reduce((a, s) => a + s.sys.checked, 0), maxDepth: Math.max(...systems.map((s) => s.sys.maxDepth)) } });
     break;
   }
   if (!results.some((r) => r.system)) results.push({ system: null, tried });

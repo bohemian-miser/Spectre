@@ -230,3 +230,148 @@ pushing Psi.0 under a tile's address (kb note of 2026-11-30). So "the same
 circuit two levels up" in the machine is B = φ(A) here, with the machine's
 residual classes as the natural states for a proof that the symbols of §4
 close for every circuit at once rather than chain by chain.
+
+## 7. Four combinations
+
+**Computed** with
+[`harmonic-sweep.ts`](../web/circuit-classes/harmonic-sweep.ts): one φ per
+combination, solved over the symbols of every chain the foundations sweep
+found, and closed. Lengths are those the matrix gives for the next three
+members, against the harmonics the build closes (FOUNDATIONS §2 to level 9;
+the level-10 and 11 values of §3 where they exist).
+
+### 000000000: f = 1, 536 symbols
+
+| chain | members by the matrix | in the build |
+|---|---|---|
+| 9 at 2 | 189, 3,789, 75,609 | 189, 3,789, 75,609 |
+| 27 at 2 | 513, 10,215, 203,769 | 513, 10,215, 203,769 |
+| 15 at 4 | 321, 6,423, 128,157 | 321, 6,423 |
+| 75 at 4 | 1,479, 29,487, 588,243 | 1,479, 29,487 |
+
+Minimal polynomial of every chain: x^k (x - 1)(x² - 20x + 1). The growth
+over two levels is 10 + 3√11 = 19.95. Excursions reach depth 2.
+
+### 140000001: f = 2, 4,192 symbols
+
+| chain | members by the matrix | in the build or predicted (FOUNDATIONS §2, §3) |
+|---|---|---|
+| 303 at 4 | 14,679, 734,256, 36,701,253 | 14,679, 734,256, 36,701,253 (level 10) |
+| 2,079 at 5 | 103,851, 5,191,191, 259,474,518 | 103,851, 5,191,191, 259,474,518 (level 11) |
+| 57 at 5 | 3,090, 153,327, 7,662,954 | 3,090, 153,327, 7,662,954 (level 11) |
+| 447 at 6 | 21,705, 1,083,894, 54,176,298 | 21,705, 1,083,894 (level 10), 54,176,298 (level 12) |
+
+Every chain has minimal polynomial x²(x - 1)(x³ - 50x² + x - 9). The roots
+of x³ - 50x² + x - 9 are the squares of the roots of x³ - 8x² + 7x - 3, the
+one-level cubic of FOUNDATIONS §3: with e1 = 8, e2 = 7, e3 = 3 for the
+cubic, the squares have e1² - 2e2 = 50, e2² - 2e1e3 = 1 and e3² = 9. The
+factor x - 1 is the c(n mod 2) of that recurrence seen two levels at a
+time. So the recurrence fitted in FOUNDATIONS §3 is now proved for these
+four chains (given Lemma C), and for every member, not only to level 12:
+
+    s(k + 4) = 51 s(k + 3) - 51 s(k + 2) + 10 s(k + 1) - 9 s(k),  k ≥ 2
+
+with s(k) the member born at the root's level + 2k. Continuing the 303's
+chain: 1,834,460,910 at level 12 (as found from the level-11 tables in
+FOUNDATIONS §3), then 91,692,952,956 at 14 and 4,583,143,498,572 at 16.
+The members to level 8 were also walked with φ and counted symbol by
+symbol: they match M^k v exactly.
+
+### 110000001: f = 3, 7,742 symbols
+
+| root | members by the matrix | GPU census ([`ABOVE_THE_BUILD.md`](https://github.com/bohemian-miser/Spectre/blob/gpu-level-step/docs/ABOVE_THE_BUILD.md), branch `gpu-level-step`) |
+|---|---|---|
+| 60 at 5 | 1,662, 130,434, 7,261,917, 402,626,814, 22,321,985,073 | 1,662, 130,434, 7,261,917, 402,626,814, 22,321,985,073 (level 15) |
+| 57 at 5 | the same strand as the 60's, 1,662 at level 7 | the build calls 2,244 the 57's harmonic |
+| 2,244 at 7 | 101,271, 5,592,396, 310,031,859, 17,188,416,912, then 952,940,356,527 at 17 | 101,271, 5,592,396, 310,031,859, 17,188,416,912 (level 15) |
+
+Both chains have minimal polynomial x^k (x - 1)(x² - 56x + 31). The
+growth over two levels is 28 + √753 = 55.4408…, the rate a kb note of
+2026-11-28 could not name from five terms. It is below the chords' growth
+(4 + √15)² = 61.98, so each chain's share of chords shrinks by
+(28 + √753)/(4 + √15)² = 0.8945 every two levels and the sum converges.
+The Foundations page leaves the 60's chain unforecast because its first
+step has a share ratio of 1.27. That step (60 to 1,662) is the transient
+the factor x^k carries, and every step after it is exact.
+
+The 57 and the 60 read alike at level 3. Every one of the 50 solutions of
+φ over the 57's own arcs sends it to the 1,662. So under this definition
+the 57 and the 60 have one harmonic between them, and the 2,244 at level 7
+is the root of its own chain, with a certificate of its own. The
+repository pairs the 57 with the 2,244 by the readings of §1. The two
+definitions disagree here and nowhere else in §7.
+
+### 120000001: no certificate, and why
+
+No φ exists at f = 1 to 4 for the four chains together, and none at f = 3
+for the 69 or the 516 alone. That still holds with the supertile buried
+two levels down, so that walks may leave it, and with excursions allowed to
+depth 5. At f = 4 the 69 closes (50 symbols) but goes to a 516-tile strand
+at level 7 and grows by exactly 6 every two levels. That is the weak
+agreement on one level that the condition f ≤ n - 2 excludes, not the
+build's 5,181.
+
+The reason shows in the raw visits (computed,
+`hp-diag`-style listing in the session; pieces by slot path):
+
+    69 at level 5, read at 3:     00 07 00 07 15 07 15 00 15
+    5,181 at level 7, read at 5:  00 15 00 15 ... 00 07 00 15 ... 07 15 07 ...
+
+Both run round one corner where three pieces meet, and both read the same
+once backtracks are cancelled. But the 69 itself pokes back and forth
+(00 07 00 07), and the 5,181 makes its pokes in another order, starting
+towards 15 where the 69 starts towards 07. A crossing map simulates A arc
+by arc, in A's order, so it cannot produce B here. What corresponds is a
+whole meander of A round the corner to a whole meander of B. A finite
+description has to take a run round a corner or along a seam as one
+symbol, as the edge machine's residual classes do (§6). This is the
+obstruction for every combination the sweep fails on that I looked at;
+§8 has the counts.
+
+## 9. What is proved, computed and open
+
+Proved:
+
+- Lemma 1: agreement of readings at one level implies it at every level
+  above.
+- Theorem 1: if every level-f arc of A is simulated, φ(A) is a circuit born
+  two levels up in the same place, reading as A from level f up.
+- Theorem 2, given Lemma C: a closed set of simulated symbols makes every
+  chain starting in it infinite, with count vectors M^k v and lengths
+  satisfying the minimal polynomial of v under M, a monic integer
+  polynomial.
+
+Computed (exact integers, scripts above):
+
+- the certificates of §7 and §8: Σ closed, every symbol simulated, φ
+  agreeing across every edge, the minimal polynomial checked coordinate by
+  coordinate;
+- the members to level 8 walked and counted against M^k v (140000001).
+
+Sampled:
+
+- Lemma C, over every piece of a level-5 supertile of each type whose
+  radius-6 ball lies inside it (16,585 to 18,760 pieces a type): the pieces
+  within 6 of a piece lie under pieces within 2 of its ancestor two levels
+  up. A proof needs every configuration of a piece, its ball and its
+  ancestors to occur there, which is the standard closure of patches under
+  the substitution and is not done here.
+- That every occurrence of a symbol has the same image: 7,048 second
+  occurrences compared in 140000001, none differing. Lemma C makes this a
+  consequence, so it is a check of the code, not of the mathematics.
+
+Open:
+
+1. **Lemma C as a proof.** A finite computation in principle (the patches
+   of radius 6 closed under two-level deflation), not done.
+2. **φ is not unique.** The solver takes the first solution its search
+   finds. In 140000001 and 000000000 every solution tried gives the
+   harmonics of the build. 110000001 (§8) shows where the choice matters.
+3. **No monsters is not shown.** Theorem 2 runs forward: every member of a
+   certified chain exists. It does not say that every circuit born from
+   some level up is a member of a certified chain. That needs the
+   converse: every circuit born at n + 2 is φ of one born at n, from a
+   level on. Whether φ maps onto the circuits born above f + 4 is the
+   statement to prove next, and the edge machine's classes (§6) are the
+   states to prove it with.
+4. **Every combination.** §8 lists what the sweep has run.
