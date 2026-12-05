@@ -1,12 +1,12 @@
 /**
  * What the Hierarchies page asks of its worker, and the work itself.
  *
- * One worker serves one circuit. It finds the circuit, walks it on every
- * tiling for the stacks it occurs in (`findStacks`), and then works out
- * what each stack gives with one and two layers removed (`remove`), in an
- * order spread over the list (`spread`), so the rows sent so far are a
- * sample of it. It stops after `sample` rows until asked for more, and
- * works out a row asked for by name ahead of the rest.
+ * One worker serves one circuit at one height. It finds the circuit, walks
+ * it on every tiling for the stacks it occurs in (`findStacks`), lists the
+ * stacks of that height (`atHeight`), and then works out what each gives
+ * with one and two layers removed (`remove`), in an order spread over the
+ * list (`spread`), so the rows sent so far are a sample of it. It stops
+ * after `sample` rows until asked for more.
  */
 import { addressFromId, idOf, type HexType, type StrandState } from '../../core';
 import { strandFrom, walkerOf, type Walker } from '../breakdowns/lift';
@@ -14,7 +14,7 @@ import { placedIn } from '../breakdowns/starts';
 import { findCircuits } from '../repeats/circuit';
 import { circuitThumb, ringOf, type Ring, type Thumb } from './drawing';
 import { CAP, findStacks, remove, ringKey, type Removed, type WalkProgress } from './outcomes';
-import { ordered, spread, stackOf } from './stacks';
+import { MOST_ABOVE, atHeight, ordered, spread, stackOf } from './stacks';
 
 /** Tiles walked along strands through one ring before the rest are left. */
 const BUDGET = 600000;
@@ -28,8 +28,10 @@ export interface Thing {
   readonly kind: 'ring' | 'circuit' | 'open' | 'cap';
   /** A circuit's tiles, or a ring's supertiles counted once per visit. */
   readonly size: number;
-  /** For a ring: visits that do not follow the combination's pairing. */
-  readonly broken: number;
+  /** For a ring: its supertiles, each once. */
+  readonly supertiles: number;
+  /** For a ring: every visit follows the combination's pairing, so the ring is a strand of the tiling above. */
+  readonly exact: boolean;
   readonly thumb: Thumb | null;
   readonly ring: Ring | null;
   /** For a circuit: one tile of it. */
@@ -49,15 +51,14 @@ export interface RowPart {
 export interface Row { readonly at: number; readonly parts: readonly [RowPart, RowPart] }
 
 export type Request =
-  | { readonly type: 'open'; readonly subset: readonly number[]; readonly combo: string; readonly level: number; readonly tiles: number; readonly above: number; readonly sample: number }
-  | { readonly type: 'want'; readonly at: number }
+  | { readonly type: 'open'; readonly subset: readonly number[]; readonly combo: string; readonly level: number; readonly tiles: number; readonly height: number | null; readonly sample: number }
   | { readonly type: 'more' }
   | { readonly type: 'stop' };
 
 export type Reply =
   | { readonly type: 'circuit'; readonly leaf: HexType; readonly entry: number; readonly found: Place }
   | ({ readonly type: 'progress' } & WalkProgress)
-  | { readonly type: 'stacks'; readonly texts: readonly string[]; readonly lowest: number; readonly highest: number; readonly cut: number }
+  | { readonly type: 'stacks'; readonly texts: readonly string[]; readonly lowest: number; readonly height: number }
   | { readonly type: 'rows'; readonly rows: readonly Row[]; readonly things: readonly Thing[] }
   | { readonly type: 'idle'; readonly stopped: boolean }
   | { readonly type: 'error'; readonly error: string };
@@ -81,13 +82,13 @@ export class Rows {
     const ring = ringKey(r.visits);
     if (!this.known.has(ring)) {
       this.known.add(ring);
-      this.fresh.push({ key: ring, kind: 'ring', size: r.visits.length, broken: r.broken, thumb: null, ring: ringOf(this.walker, r.visits), place: null });
+      this.fresh.push({ key: ring, kind: 'ring', size: r.visits.length, supertiles: r.supertiles, exact: r.visits.length > 0 && r.broken === 0, thumb: null, ring: ringOf(this.walker, r.visits), place: null });
     }
     for (const t of r.through) {
       if (this.known.has(t.key)) continue;
       this.known.add(t.key);
       const states = t.end === 'circuit' ? strandFrom(this.walker, t.start, CAP)!.states : null;
-      this.fresh.push({ key: t.key, kind: t.end, size: states ? t.length : 0, broken: 0, thumb: states && circuitThumb(this.walker, states), ring: null, place: states && placeOf(t.start) });
+      this.fresh.push({ key: t.key, kind: t.end, size: states ? t.length : 0, supertiles: 0, exact: false, thumb: states && circuitThumb(this.walker, states), ring: null, place: states && placeOf(t.start) });
     }
     return { ring, raw: r.raw, supertiles: r.supertiles, things: r.through.map((t) => [t.key, t.on] as const), complete: r.complete };
   }
@@ -128,19 +129,15 @@ export async function serve(
   const circuit = circuitOf(walker, open.level, open.tiles);
   post({ type: 'circuit', leaf: circuit[0].address.leaf, entry: circuit[0].entry, found: placeOf(circuit[0]) });
 
-  /** Takes 'stop' and 'more' out of the inbox; the rows wanted by name stay. */
   let stopped = false, limit = open.sample;
   const read = (): void => {
-    for (let i = inbox.length - 1; i >= 0; i--) {
-      const m = inbox[i];
-      if (m.type === 'want') continue;
+    for (const m of inbox.splice(0)) {
       if (m.type === 'stop') stopped = true;
       else if (m.type === 'more') { stopped = false; limit = Infinity; }
-      inbox.splice(i, 1);
     }
   };
 
-  const walk = findStacks(walker, circuit, open.above);
+  const walk = findStacks(walker, circuit, open.height, MOST_ABOVE);
   let found, last = Date.now();
   for (;;) {
     const step = walk.next();
@@ -152,35 +149,21 @@ export async function serve(
     if (stopped) { post({ type: 'idle', stopped: true }); return; }
     last = Date.now();
   }
-  const texts = ordered(found.stacks);
-  post({ type: 'stacks', texts, lowest: found.lowest, highest: found.highest, cut: found.cut });
+  const texts = atHeight(ordered(found.stacks), found.height);
+  post({ type: 'stacks', texts, lowest: found.lowest, height: found.height });
 
   const rows = new Rows(open.subset, open.combo, circuit[0], open.tiles);
-  const done = new Uint8Array(texts.length);
   const order = spread(texts.length);
-  let next = 0, sampled = 0, batch: Row[] = [];
+  let next = 0, batch: Row[] = [];
   const flush = (): void => {
     if (batch.length) post({ type: 'rows', rows: batch, things: rows.takeFresh() });
     batch = [];
-  };
-  const work = (at: number): void => {
-    if (at < 0 || at >= texts.length || done[at]) return;
-    done[at] = 1;
-    batch.push(rows.row(at, texts[at]));
   };
   last = Date.now();
   let resting = false;
   for (;;) {
     read();
-    const wanted = inbox.findIndex((m) => m.type === 'want');
-    if (wanted >= 0) {
-      work((inbox.splice(wanted, 1)[0] as Extract<Request, { type: 'want' }>).at);
-      flush();
-      await pause();
-      continue;
-    }
-    while (next < order.length && done[order[next]]) next++;
-    if (stopped || next >= order.length || sampled >= limit) {
+    if (stopped || next >= order.length || next >= limit) {
       flush();
       if (!resting) post({ type: 'idle', stopped: stopped && next < order.length });
       resting = true;
@@ -188,8 +171,8 @@ export async function serve(
       continue;
     }
     resting = false;
-    work(order[next]);
-    sampled++;
+    batch.push(rows.row(order[next], texts[order[next]]));
+    next++;
     if (Date.now() - last < 150) continue;
     flush();
     await pause();

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { strandFrom, walkerOf } from '../../breakdowns/lift';
 import { hierarchiesOf, placedIn } from '../../breakdowns/starts';
 import { backwards, mirrored } from '../../repeats/word';
-import { circuitThumb, fit, originalOf, ringOf, tonesOf } from '../drawing';
+import { circuitThumb, detailOf, fit, originalOf, passingOf, ringOf, tonesOf } from '../drawing';
 import { circuitOf, serve, type Reply, type Request, type Row, type Thing } from '../job';
-import { circuitKey, findStacks, remove, strandsWith, walkStacks } from '../outcomes';
-import { heightsOf, ordered, stackOf } from '../stacks';
+import { circuitKey, findStacks, remove, tilesOf, walkStacks } from '../outcomes';
+import { MOST_ABOVE, atHeight, ordered, stackOf } from '../stacks';
 
 const RULE = [0, 2, 3, 4, 6, 8];
 const walker = walkerOf(RULE, '140000001');
@@ -29,24 +29,49 @@ describe('walkStacks', () => {
 });
 
 describe('findStacks', () => {
-  it('counts the hierarchies of the 57: 480 five levels high, 2,988 with one level more', () => {
-    const low = drain(findStacks(walker, c57, 0)).value;
-    expect(low).toMatchObject({ lowest: 5, highest: 5 });
-    expect(low.stacks).toHaveLength(480);
-    const more = drain(findStacks(walker, c57, 1)).value;
-    expect(more).toMatchObject({ lowest: 5, highest: 6 });
-    const texts = ordered(more.stacks);
-    expect(texts).toHaveLength(2988);
-    expect([...heightsOf(texts)]).toEqual([[5, 480], [6, 2508]]);
+  const stacksAt = (circuit: typeof c57, height: number | null): { lowest: number; height: number; texts: string[] } => {
+    const found = drain(findStacks(walker, circuit, height, MOST_ABOVE)).value;
+    return { lowest: found.lowest, height: found.height, texts: atHeight(ordered(found.stacks), found.height) };
+  };
+
+  it('counts the hierarchies of the 57: 480 five levels high, 6,288 six levels high', () => {
+    const low = stacksAt(c57, null);
+    expect(low).toMatchObject({ lowest: 5, height: 5 });
+    expect(low.texts).toHaveLength(480);
+    const more = drain(findStacks(walker, c57, 6, MOST_ABOVE)).value;
+    expect(more).toMatchObject({ lowest: 5, height: 6 });
+    // 480 that fit in five levels and 2,508 that need the sixth
+    expect(ordered(more.stacks).map((t) => t.length / 2).sort().join('').replace(/5+/, (m) => `${m.length}x5,`).replace(/6+/, (m) => `${m.length}x6`)).toBe('480x5,2508x6');
+    const six = atHeight(ordered(more.stacks), 6);
+    expect(six).toHaveLength(6288);
+    for (const t of six) expect(t).toHaveLength(12);
+    // every hierarchy five levels high goes on in some six levels high
+    for (const t of low.texts.slice(0, 40)) expect(six.some((u) => u.startsWith(t))).toBe(true);
   });
 
-  it('counts nine for the 60, however high it looks', () => {
-    for (const above of [0, 1, 2]) expect(ordered(drain(findStacks(walker, c60, above)).value.stacks)).toHaveLength(9);
+  it('keeps the height within what the page lists', () => {
+    expect(stacksAt(c57, 2)).toMatchObject({ lowest: 5, height: 5 });
+    expect(drain(findStacks(walker, c60, 40, 1)).value).toMatchObject({ lowest: 3, height: 4 });
+  });
+
+  it('counts nine for the 60 at three levels, and each of them in several ways one level up', () => {
+    expect(stacksAt(c60, null).texts).toHaveLength(9);
+    const up = stacksAt(c60, 4).texts;
+    expect(up.length).toBeGreaterThan(9);
+    for (const t of up) expect(t).toHaveLength(8);
+  });
+
+  it('places the circuit in a taller stack as it lies in the shorter one', () => {
+    const low = stacksAt(c57, null).texts[7];
+    const tall = atHeight([low], 6)[0];
+    const a = placedIn(walker, c57[0], stackOf(low)!, 58), b = placedIn(walker, c57[0], stackOf(tall)!, 58);
+    expect(b.end).toBe('circuit');
+    expect(b.word).toBe(a.word);
   });
 });
 
 describe('remove', () => {
-  const stacks57 = ordered(drain(findStacks(walker, c57, 0)).value.stacks);
+  const stacks57 = ordered(drain(findStacks(walker, c57, null, MOST_ABOVE)).value.stacks);
   const in57 = placedIn(walker, c57[0], stackOf(stacks57[0])!, 58).states;
 
   it('leaves of the 57 three supertiles round a point, at one layer and at two', () => {
@@ -71,7 +96,7 @@ describe('remove', () => {
   });
 
   it('gives nothing when more layers are removed than the hierarchy has', () => {
-    const in60 = placedIn(walker, c60[0], drain(findStacks(walker, c60, 0)).value.stacks[0], 61).states;
+    const in60 = placedIn(walker, c60[0], drain(findStacks(walker, c60, null, MOST_ABOVE)).value.stacks[0], 61).states;
     expect(remove(walker, in60, 4)).toMatchObject({ visits: [], through: [], supertiles: 0 });
     expect(remove(walker, in60, 3).visits).toHaveLength(0);
   });
@@ -82,14 +107,14 @@ describe('remove', () => {
   });
 });
 
-describe('strandsWith', () => {
+describe('tilesOf', () => {
   // the first hierarchy of the 57 that gives a circuit with one layer removed
-  const stacks = ordered(drain(findStacks(walker, c57, 0)).value.stacks);
+  const stacks = ordered(drain(findStacks(walker, c57, null, MOST_ABOVE)).value.stacks);
   const found = stacks.map((t) => remove(walker, placedIn(walker, c57[0], stackOf(t)!, 58).states, 1)).find((r) => r.through.some((t) => t.end === 'circuit'))!;
 
-  it('gives the tiles of every strand through the ring, by key, to draw over it', () => {
+  it('gives the tiles of a strand through the ring, to draw over it', () => {
     for (const t of found.through) {
-      const strands = strandsWith(walker, found, t.key);
+      const strands = tilesOf(walker, t);
       expect(strands.length).toBeGreaterThan(0);
       for (const s of strands) expect(s.closed).toBe(t.end === 'circuit');
       // drawn over the ring: a path through the ring's own supertiles, in the ring's frame
@@ -99,11 +124,7 @@ describe('strandsWith', () => {
       expect(over.some((o) => o.box.min.x < ring.box.max.x && o.box.max.x > ring.box.min.x && o.box.min.y < ring.box.max.y && o.box.max.y > ring.box.min.y)).toBe(true);
     }
     const circuit = found.through.find((t) => t.end === 'circuit')!;
-    expect(strandsWith(walker, found, circuit.key)[0].states).toHaveLength(circuit.length);
-  });
-
-  it('gives nothing for a key the ring has no strand of', () => {
-    expect(strandsWith(walker, found, '1.none')).toEqual([]);
+    expect(tilesOf(walker, circuit)[0].states).toHaveLength(circuit.length);
   });
 });
 
@@ -118,7 +139,7 @@ describe('circuitKey', () => {
 });
 
 describe('drawings', () => {
-  const stack = drain(findStacks(walker, c60, 0)).value.stacks[0];
+  const stack = drain(findStacks(walker, c60, null, MOST_ABOVE)).value.stacks[0];
   const placed = placedIn(walker, c60[0], stack, 61).states;
   const r = remove(walker, placed, 1);
 
@@ -154,13 +175,13 @@ describe('drawings', () => {
 });
 
 describe('serve', () => {
-  async function run(tiles: number, level: number, sample: number, later: Request[] = []): Promise<Reply[]> {
+  async function run(tiles: number, level: number, sample: number, later: Request[] = [], height: number | null = null): Promise<Reply[]> {
     const out: Reply[] = [];
     const inbox: Request[] = [];
     let idle = 0;
     const stop = new Error('test over');
     await serve(
-      { type: 'open', subset: RULE, combo: '140000001', level, tiles, above: 0, sample },
+      { type: 'open', subset: RULE, combo: '140000001', level, tiles, height, sample },
       inbox,
       (r) => { out.push(r); },
       async () => undefined,
@@ -175,7 +196,7 @@ describe('serve', () => {
     const out = await run(60, 3, 100);
     expect(out[0]).toMatchObject({ type: 'circuit', entry: c60[0].entry });
     const stacks = out.find((r) => r.type === 'stacks')!;
-    expect(stacks).toMatchObject({ lowest: 3, highest: 3 });
+    expect(stacks).toMatchObject({ lowest: 3, height: 3 });
     expect((stacks as Extract<Reply, { type: 'stacks' }>).texts).toHaveLength(9);
     expect(rowsOf(out).map((r) => r.at).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const keys = thingsOf(out).map((t) => t.key);
@@ -184,13 +205,63 @@ describe('serve', () => {
     expect(out[out.length - 1]).toEqual({ type: 'idle', stopped: false });
   });
 
-  it('stops at the sample, works out a row asked for by name, and goes on when asked for more', async () => {
+  it('stops at the sample, and goes on when asked for more', async () => {
     const sampled = await run(57, 5, 6);
     expect(rowsOf(sampled)).toHaveLength(6);
-    const out = await run(57, 5, 6, [{ type: 'want', at: 479 }, { type: 'stop' }]);
-    expect(rowsOf(out).map((r) => r.at)).toContain(479);
-    expect(rowsOf(out)).toHaveLength(rowsOf(sampled).some((r) => r.at === 479) ? 6 : 7);
+    expect(new Set(rowsOf(sampled).map((r) => r.at)).size).toBe(6);
     const all = await run(60, 3, 2, [{ type: 'more' }]);
     expect(rowsOf(all)).toHaveLength(9);
+  });
+
+  it('lists the stacks of the height asked for', async () => {
+    const out = await run(60, 3, 3, [], 4);
+    const stacks = out.find((r) => r.type === 'stacks') as Extract<Reply, { type: 'stacks' }>;
+    expect(stacks).toMatchObject({ lowest: 3, height: 4 });
+    for (const t of stacks.texts) expect(t).toHaveLength(8);
+    expect(rowsOf(out)).toHaveLength(3);
+  });
+
+  it('rests when stopped, with what it had', async () => {
+    const out = await run(57, 5, 400, [{ type: 'stop' }]);
+    expect(out.some((r) => r.type === 'stacks')).toBe(true);
+    expect(out.filter((r) => r.type === 'idle').length).toBeGreaterThan(0);
+  });
+});
+
+describe('passingOf', () => {
+  const straight = (d: string): number => (d.match(/L/g) ?? []).length;
+
+  it('draws the strands through the ring once per kind, the tiles of a short one under it', () => {
+    const texts = atHeight(ordered(drain(findStacks(walker, c57, 6, MOST_ABOVE)).value.stacks), 6);
+    const placed = placedIn(walker, c57[0], stackOf(texts[0])!, 58).states;
+    const removed = remove(walker, placed, 1);
+    const ring = ringOf(walker, removed.visits)!;
+    const passing = passingOf(walker, removed, ring.by);
+    expect(passing.map((p) => p.key).sort()).toEqual([...new Set(removed.through.map((t) => t.key))].sort());
+    for (const p of passing) {
+      expect((p.d + p.coarse).startsWith('M')).toBe(true);
+      expect(p.box.max.x).toBeGreaterThan(p.box.min.x);
+      expect(straight(p.d)).toBe(0);
+      if (p.end === 'circuit' && p.length <= 4000) expect(p.tiles.split('Z').length - 1).toBe(p.length);
+    }
+  });
+
+  it('keeps a long strand centre to centre as a whole, and curved through each tile of any part asked for', () => {
+    // the 57 seven levels high with the 14,679 through its ring
+    const placed = placedIn(walker, c57[0], stackOf('75560037660407')!, 58).states;
+    const removed = remove(walker, placed, 1);
+    const ring = ringOf(walker, removed.visits)!;
+    const long = passingOf(walker, removed, ring.by).find((p) => p.length === 14679)!;
+    expect(long.d).toBe('');
+    expect(straight(long.coarse)).toBe(14678);
+    expect(long.long[0].steps).toHaveLength(14679);
+    const near = { min: { x: ring.box.min.x - 4, y: ring.box.min.y - 4 }, max: { x: ring.box.max.x + 4, y: ring.box.max.y + 4 } };
+    const detail = detailOf(long, walker.subset, near);
+    expect(straight(detail)).toBe(0);
+    const curves = (detail.match(/C/g) ?? []).length;
+    expect(curves).toBeGreaterThan(2);
+    expect(curves).toBeLessThan(400);
+    expect((detailOf(long, walker.subset, long.box).match(/C/g) ?? []).length).toBe(14679);
+    expect(detailOf(long, walker.subset, { min: { x: 1e6, y: 1e6 }, max: { x: 2e6, y: 2e6 } })).toBe('');
   });
 });

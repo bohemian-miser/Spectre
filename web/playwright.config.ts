@@ -10,9 +10,12 @@ export default defineConfig({
   use: {
     // Both `vite dev` and `vite preview` serve under `base: '/Spectre/'`, so the
     // baseURL includes it and specs navigate with *relative* paths
-    // (`''`, `'legacy.html'`, `'widgets.html'`).
-    baseURL: 'http://localhost:8081/Spectre/',
+    // (`''`, `'legacy.html'`, `'widgets.html'`). E2E_BASE_URL points the specs at
+    // another server, such as a dev server on its own port.
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:8081/Spectre/',
     trace: 'on-first-retry',
+    // E2E_CHROMIUM names a Chromium to use where Playwright's own is not installed.
+    launchOptions: process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {},
   },
   projects: [
     {

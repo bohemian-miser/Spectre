@@ -13,7 +13,9 @@
 .hy-lengths,
 .hy-bar,
 .hy-head__controls,
-.hy-scroller,
+.hy-stepper,
+.hy-unknown,
+.hy-picked,
 .hy-through {
   display: flex;
   flex-wrap: wrap;
@@ -50,26 +52,46 @@
 .hy-head__side > span:first-child { color: var(--text); }
 .hy-head__controls { gap: 6px 14px; }
 
-.hy-sets {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  align-items: start;
-}
 .hy-outcomes {
+  display: grid;
+  gap: 10px;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 10px 12px 12px;
   background: var(--panel);
   min-width: 0;
 }
+.hy-groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  align-items: start;
+}
+.hy-group { display: grid; gap: 4px; min-width: 0; }
+.hy-group.is-wide { flex: 1 1 320px; }
+.hy-group__name { font-size: 12px; color: var(--muted); }
+.hy-unknown,
+.hy-picked {
+  gap: 6px 12px;
+  padding: 6px 10px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.hy-unknown b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.hy-unknown.is-on { border-color: var(--accent); }
+.hy-unknown button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.hy-up { font-weight: 600; }
+.hy-picked { border: 1px solid var(--accent); background: var(--panel-2); }
+.hy-picked > i { width: 10px; height: 10px; border-radius: 50%; background: var(--tone); flex: none; }
+.hy-stepper { gap: 4px 6px; }
+.hy-stepper input[type='range'] { width: 160px; max-width: 40vw; }
 .hy-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, 138px);
   gap: 8px;
-  max-height: 520px;
-  overflow-y: auto;
 }
+.hy-group:not(.is-wide) .hy-cards { grid-template-columns: repeat(auto-fit, 138px); }
 .hy-card {
   display: grid;
   gap: 2px;
@@ -78,7 +100,7 @@
   background: var(--panel-2);
   min-width: 0;
 }
-.hy-card.is-on { outline: 2px solid var(--accent); }
+.hy-card.is-on { outline: 3px solid var(--accent); background: var(--panel); }
 .hy-card__pick {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -167,7 +189,7 @@
   flex: none;
 }
 .hy-level__name { font-size: 12px; color: var(--muted); }
-.hy-level select { max-width: 9.5em; }
+.hy-level select { max-width: 11.5em; }
 .hy-level__step {
   display: flex;
   align-items: center;
@@ -179,11 +201,12 @@
 
 .hy-stack {
   display: grid;
-  grid-template-columns: minmax(180px, 280px) 210px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(180px, 280px) 210px minmax(0, 1fr);
   gap: 12px;
   align-items: start;
 }
-.hy-nested {
+.hy-nested { margin: 0; display: grid; gap: 4px; }
+.hy-nested svg {
   width: 100%;
   max-height: 300px;
   border: 1px solid var(--line);
@@ -226,7 +249,7 @@
   max-height: 300px;
   overflow-y: auto;
 }
-.hy-options > .shapes-note { width: 100%; }
+.hy-options > .shapes-note { flex: 0 0 100%; max-width: none; }
 .hy-option {
   display: grid;
   justify-items: center;
@@ -237,41 +260,23 @@
 }
 .hy-option[aria-pressed='true'] .shapes-note { color: inherit; }
 
-.hy-scroller { gap: 6px 12px; }
-.hy-scroller input[type='range'] { flex: 1 1 180px; max-width: 420px; }
-.hy-scroller select { max-width: 16em; }
-
 .hy-pictures {
   display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: start;
 }
 .hy-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .hy-panel__name { font-size: 13px; color: var(--muted); }
-.hy-panel__pick {
+.hy-none {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  white-space: normal;
-  gap: 6px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.hy-panel.is-ring .hy-ring {
-  width: 100%;
-  aspect-ratio: 1;
+  place-items: center;
+  height: 160px;
   border: 1px solid var(--line);
   border-radius: 8px;
-  background: var(--canvas-bg);
+  color: var(--muted);
+  font-size: 13px;
 }
-.hy-panel.is-on .hy-ring { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.hy-panel.is-on .hy-panel__name { color: var(--text); }
-.hy-ring.is-none { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 /* .panzoom sets its own height; this one is the page's */
 .hy .hy-picture {
   height: min(70vh, 720px);
@@ -323,12 +328,25 @@
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.hy-ring__strand.is-off { stroke-dasharray: calc(var(--u) * 0.3) calc(var(--u) * 0.24); stroke-linecap: butt; }
-.hy-ring__picked {
+.hy-picture .hy-super { stroke-width: var(--hy-edge); }
+.hy-picture .hy-ring__strand { stroke-width: calc(var(--hy-thin) * 1.6); }
+.hy-under { fill: none; stroke: var(--muted); stroke-opacity: 0.45; stroke-width: calc(var(--hy-edge) * 0.6); }
+.hy-passing {
   fill: none;
-  stroke-width: calc(var(--u) * 0.13);
+  stroke-width: var(--hy-thin);
   stroke-linecap: round;
   stroke-linejoin: round;
+  stroke-opacity: 0.6;
+}
+.hy-passing.is-loose { stroke-opacity: 0.45; }
+.hy-passing.is-other { stroke-opacity: 0.3; }
+.hy-passing.is-picked { stroke-width: var(--hy-thick); stroke-opacity: 1; }
+.hy-halo {
+  fill: none;
+  stroke: var(--text);
+  stroke-width: var(--hy-edge);
+  stroke-dasharray: calc(var(--hy-edge) * 3) calc(var(--hy-edge) * 3);
+  pointer-events: none;
 }
 .hy-through { gap: 4px 6px; }
 .hy-chip {
@@ -338,18 +356,20 @@
   padding: 1px 7px;
   border: 1px solid var(--line);
   border-radius: 999px;
+  font: inherit;
   font-size: 12px;
   white-space: nowrap;
+  background: none;
+  color: inherit;
+  cursor: pointer;
 }
+.hy-chip[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .hy-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
 
 @media (max-width: 900px) {
-  .hy-sets,
   .hy-pictures,
   .hy-stack { grid-template-columns: minmax(0, 1fr); }
-  .hy-pictures { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hy-pictures > .hy-panel:first-child { grid-column: 1 / -1; }
   .hy .hy-picture { height: 62vh; }
-  .hy-cards { max-height: none; }
+  .hy-count { white-space: normal; }
   .hy-count b { font-size: 44px; }
 }
