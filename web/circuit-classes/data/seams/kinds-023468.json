@@ -1,0 +1,1663 @@
+{
+ "walls": {
+  "pairs": [
+   "Gamma.0|Pi.3",
+   "Gamma.5|Xi.3",
+   "Delta.2|Phi.3",
+   "Delta.2|Psi.3",
+   "Xi.1|Phi.2",
+   "Xi.2|Pi.4",
+   "Xi.3|Gamma.5",
+   "Xi.4|Phi.4",
+   "Pi.1|Pi.2",
+   "Pi.1|Psi.2",
+   "Pi.2|Pi.1",
+   "Pi.3|Gamma.0",
+   "Pi.4|Xi.2",
+   "Sigma.2|Psi.3",
+   "Phi.2|Xi.1",
+   "Phi.2|Phi.3",
+   "Phi.3|Delta.2",
+   "Phi.3|Phi.2",
+   "Phi.4|Xi.4",
+   "Phi.4|Psi.4",
+   "Psi.1|Psi.2",
+   "Psi.2|Pi.1",
+   "Psi.2|Psi.1",
+   "Psi.3|Delta.2",
+   "Psi.3|Sigma.2",
+   "Psi.4|Phi.4",
+   "Psi.4|Psi.4"
+  ],
+  "components": [
+   {
+    "keys": [
+     "Gamma.5|Xi.3",
+     "Gamma.0|Pi.3"
+    ],
+    "closed": true,
+    "steps": [
+     {
+      "from": "Gamma.5|Xi.3",
+      "near": {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "to": "Gamma.0|Pi.3"
+     },
+     {
+      "from": "Gamma.0|Pi.3",
+      "near": {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "to": "Gamma.5|Xi.3"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Xi.2|Pi.4",
+     "Pi.4|Xi.2"
+    ],
+    "closed": true,
+    "steps": [
+     {
+      "from": "Xi.2|Pi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     },
+     {
+      "from": "Pi.4|Xi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Delta.2|Phi.3"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Delta.2|Phi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Xi.3|Gamma.5",
+     "Pi.3|Gamma.0"
+    ],
+    "closed": true,
+    "steps": [
+     {
+      "from": "Xi.3|Gamma.5",
+      "near": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      "to": "Pi.3|Gamma.0"
+     },
+     {
+      "from": "Pi.3|Gamma.0",
+      "near": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      "to": "Xi.3|Gamma.5"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Xi.4|Phi.4"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Xi.4|Phi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Gamma"
+      },
+      "to": "Pi.3|Gamma.0"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Phi.4|Xi.4"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Phi.4|Xi.4",
+      "near": {
+       "slot": 6,
+       "parent": "Gamma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "to": "Gamma.0|Pi.3"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Pi.2|Pi.1"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Pi.2|Pi.1",
+      "near": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Gamma"
+      },
+      "to": "Xi.3|Gamma.5"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Phi.2|Xi.1"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Phi.2|Xi.1",
+      "near": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Xi.1|Phi.2"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Xi.1|Phi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Pi.1|Pi.2"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Pi.1|Pi.2",
+      "near": {
+       "slot": 0,
+       "parent": "Gamma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "to": "Gamma.5|Xi.3"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Phi.3|Delta.2"
+    ],
+    "closed": false,
+    "steps": [
+     {
+      "from": "Phi.3|Delta.2",
+      "near": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     }
+    ]
+   },
+   {
+    "keys": [
+     "Psi.2|Psi.1",
+     "Psi.4|Psi.4",
+     "Psi.1|Psi.2",
+     "Psi.3|Sigma.2",
+     "Psi.4|Phi.4",
+     "Psi.3|Delta.2",
+     "Psi.2|Pi.1",
+     "Phi.3|Phi.2",
+     "Pi.1|Psi.2",
+     "Phi.2|Phi.3",
+     "Sigma.2|Psi.3",
+     "Phi.4|Psi.4",
+     "Delta.2|Psi.3"
+    ],
+    "closed": true,
+    "steps": [
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Xi.4|Phi.4"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Pi.1|Pi.2"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "to": "Pi.1|Psi.2"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Phi.4|Psi.4"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Psi.4|Phi.4"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Psi.4|Psi.4"
+     },
+     {
+      "from": "Psi.2|Psi.1",
+      "near": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "to": "Psi.1|Psi.2"
+     },
+     {
+      "from": "Psi.4|Psi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Xi.4|Phi.4"
+     },
+     {
+      "from": "Psi.4|Psi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "to": "Phi.4|Xi.4"
+     },
+     {
+      "from": "Psi.4|Psi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Phi.4|Psi.4"
+     },
+     {
+      "from": "Psi.4|Psi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Psi.4|Phi.4"
+     },
+     {
+      "from": "Psi.4|Psi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Psi.4|Psi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Pi.2|Pi.1"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "to": "Phi.4|Xi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Phi.4|Psi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Psi.4|Phi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Psi.4|Psi.4"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Psi.2|Pi.1"
+     },
+     {
+      "from": "Psi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "to": "Psi.2|Psi.1"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Phi"
+      },
+      "to": "Xi.1|Phi.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Pi"
+      },
+      "to": "Pi.1|Pi.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Psi"
+      },
+      "to": "Pi.1|Psi.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Delta"
+      },
+      "to": "Phi.3|Delta.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Phi"
+      },
+      "to": "Phi.3|Phi.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Delta"
+      },
+      "to": "Psi.3|Delta.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Sigma"
+      },
+      "to": "Psi.3|Sigma.2"
+     },
+     {
+      "from": "Psi.3|Sigma.2",
+      "near": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 4,
+       "parent": "Psi"
+      },
+      "to": "Psi.1|Psi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Xi.1|Phi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "to": "Pi.4|Xi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "to": "Pi.1|Pi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Pi.1|Psi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "to": "Phi.3|Delta.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Phi.3|Phi.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "to": "Psi.3|Delta.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Sigma"
+      },
+      "to": "Psi.3|Sigma.2"
+     },
+     {
+      "from": "Psi.4|Phi.4",
+      "near": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Psi.1|Psi.2"
+     },
+     {
+      "from": "Psi.3|Delta.2",
+      "near": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Phi"
+      },
+      "to": "Xi.4|Phi.4"
+     },
+     {
+      "from": "Psi.3|Delta.2",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Xi"
+      },
+      "to": "Phi.4|Xi.4"
+     },
+     {
+      "from": "Psi.3|Delta.2",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Psi"
+      },
+      "to": "Phi.4|Psi.4"
+     },
+     {
+      "from": "Psi.3|Delta.2",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Phi"
+      },
+      "to": "Psi.4|Phi.4"
+     },
+     {
+      "from": "Psi.3|Delta.2",
+      "near": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 1,
+       "parent": "Psi"
+      },
+      "to": "Psi.4|Psi.4"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Phi"
+      },
+      "to": "Xi.1|Phi.2"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "to": "Phi.4|Xi.4"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Delta"
+      },
+      "to": "Phi.3|Delta.2"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Phi"
+      },
+      "to": "Phi.3|Phi.2"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Delta"
+      },
+      "to": "Psi.3|Delta.2"
+     },
+     {
+      "from": "Psi.2|Pi.1",
+      "near": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Sigma"
+      },
+      "to": "Psi.3|Sigma.2"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 6,
+       "parent": "Gamma"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "to": "Gamma.0|Pi.3"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Delta.2|Phi.3"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Delta.2|Psi.3"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Pi"
+      },
+      "to": "Pi.2|Pi.1"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Sigma"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Sigma.2|Psi.3"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Xi"
+      },
+      "to": "Phi.2|Xi.1"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Phi.2|Phi.3"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Pi"
+      },
+      "to": "Psi.2|Pi.1"
+     },
+     {
+      "from": "Phi.3|Phi.2",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Psi"
+      },
+      "to": "Psi.2|Psi.1"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Delta.2|Phi.3"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Delta.2|Psi.3"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Xi.4|Phi.4"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Sigma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Sigma.2|Psi.3"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "to": "Phi.2|Xi.1"
+     },
+     {
+      "from": "Pi.1|Psi.2",
+      "near": {
+       "slot": 5,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Phi.2|Phi.3"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 6,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Xi.1|Phi.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 6,
+       "parent": "Gamma"
+      },
+      "to": "Pi.3|Gamma.0"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 6,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "to": "Pi.1|Pi.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 6,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Pi.1|Psi.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "to": "Phi.3|Delta.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "to": "Phi.3|Phi.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "to": "Psi.3|Delta.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Sigma"
+      },
+      "to": "Psi.3|Sigma.2"
+     },
+     {
+      "from": "Phi.2|Phi.3",
+      "near": {
+       "slot": 6,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "to": "Psi.1|Psi.2"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Delta.2|Phi.3"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Delta.2|Psi.3"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Pi.2|Pi.1"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Sigma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Sigma.2|Psi.3"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "to": "Phi.2|Xi.1"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Phi.2|Phi.3"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Psi.2|Pi.1"
+     },
+     {
+      "from": "Sigma.2|Psi.3",
+      "near": {
+       "slot": 4,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "to": "Psi.2|Psi.1"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Delta.2|Phi.3"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Delta"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Delta.2|Psi.3"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Pi"
+      },
+      "to": "Xi.2|Pi.4"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Pi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Pi.2|Pi.1"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Sigma"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Psi"
+      },
+      "to": "Sigma.2|Psi.3"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Xi"
+      },
+      "to": "Phi.2|Xi.1"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 2,
+       "parent": "Phi"
+      },
+      "to": "Phi.2|Phi.3"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Pi"
+      },
+      "to": "Psi.2|Pi.1"
+     },
+     {
+      "from": "Phi.4|Psi.4",
+      "near": {
+       "slot": 3,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      "to": "Psi.2|Psi.1"
+     },
+     {
+      "from": "Delta.2|Psi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Xi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Xi.4|Phi.4"
+     },
+     {
+      "from": "Delta.2|Psi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Xi"
+      },
+      "to": "Phi.4|Xi.4"
+     },
+     {
+      "from": "Delta.2|Psi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Phi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Phi.4|Psi.4"
+     },
+     {
+      "from": "Delta.2|Psi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Phi"
+      },
+      "to": "Psi.4|Phi.4"
+     },
+     {
+      "from": "Delta.2|Psi.3",
+      "near": {
+       "slot": 1,
+       "parent": "Psi"
+      },
+      "far": {
+       "slot": 0,
+       "parent": "Psi"
+      },
+      "to": "Psi.4|Psi.4"
+     }
+    ]
+   }
+  ]
+ },
+ "corners": {
+  "keys": [
+   "Gamma.0",
+   "Xi.3",
+   "Pi.4",
+   "Phi.3",
+   "Psi.2"
+  ],
+  "components": [
+   {
+    "keys": [
+     "Gamma.0"
+    ],
+    "closed": true
+   },
+   {
+    "keys": [
+     "Pi.4",
+     "Xi.3"
+    ],
+    "closed": true
+   },
+   {
+    "keys": [
+     "Phi.3"
+    ],
+    "closed": true
+   },
+   {
+    "keys": [
+     "Psi.2"
+    ],
+    "closed": true
+   }
+  ]
+ },
+ "stars": {
+  "keys": [
+   "Gamma.0:5>3 Xi.3:2>4 Pi.4:3>0",
+   "Gamma.0:0>3 Pi.4:4>2 Xi.3:3>5",
+   "Phi.3:2>3 Phi.3:2>3 Phi.3:2>3",
+   "Phi.3:3>2 Phi.3:3>2 Phi.3:3>2",
+   "Psi.2:1>2 Psi.2:1>2 Psi.2:1>2",
+   "Psi.2:2>1 Psi.2:2>1 Psi.2:2>1"
+  ],
+  "components": [
+   {
+    "keys": [
+     "Gamma.0:0>3 Pi.4:4>2 Xi.3:3>5",
+     "Gamma.0:5>3 Xi.3:2>4 Pi.4:3>0"
+    ],
+    "closed": true
+   },
+   {
+    "keys": [
+     "Phi.3:3>2 Phi.3:3>2 Phi.3:3>2",
+     "Phi.3:2>3 Phi.3:2>3 Phi.3:2>3"
+    ],
+    "closed": true
+   },
+   {
+    "keys": [
+     "Psi.2:2>1 Psi.2:2>1 Psi.2:2>1",
+     "Psi.2:1>2 Psi.2:1>2 Psi.2:1>2"
+    ],
+    "closed": true
+   }
+  ],
+  "steps": {
+   "Gamma.0:5>3 Xi.3:2>4 Pi.4:3>0": [
+    {
+     "links": [
+      {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      {
+       "slot": 2,
+       "parent": "Pi"
+      },
+      {
+       "slot": 2,
+       "parent": "Xi"
+      }
+     ],
+     "to": "Gamma.0:0>3 Pi.4:4>2 Xi.3:3>5"
+    }
+   ],
+   "Gamma.0:0>3 Pi.4:4>2 Xi.3:3>5": [
+    {
+     "links": [
+      {
+       "slot": 7,
+       "parent": "Gamma"
+      },
+      {
+       "slot": 2,
+       "parent": "Xi"
+      },
+      {
+       "slot": 2,
+       "parent": "Pi"
+      }
+     ],
+     "to": "Gamma.0:5>3 Xi.3:2>4 Pi.4:3>0"
+    }
+   ],
+   "Phi.3:2>3 Phi.3:2>3 Phi.3:2>3": [
+    {
+     "links": [
+      {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      {
+       "slot": 3,
+       "parent": "Phi"
+      }
+     ],
+     "to": "Phi.3:3>2 Phi.3:3>2 Phi.3:3>2"
+    }
+   ],
+   "Phi.3:3>2 Phi.3:3>2 Phi.3:3>2": [
+    {
+     "links": [
+      {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      {
+       "slot": 3,
+       "parent": "Phi"
+      },
+      {
+       "slot": 3,
+       "parent": "Phi"
+      }
+     ],
+     "to": "Phi.3:2>3 Phi.3:2>3 Phi.3:2>3"
+    }
+   ],
+   "Psi.2:1>2 Psi.2:1>2 Psi.2:1>2": [
+    {
+     "links": [
+      {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      {
+       "slot": 5,
+       "parent": "Psi"
+      }
+     ],
+     "to": "Psi.2:2>1 Psi.2:2>1 Psi.2:2>1"
+    }
+   ],
+   "Psi.2:2>1 Psi.2:2>1 Psi.2:2>1": [
+    {
+     "links": [
+      {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      {
+       "slot": 5,
+       "parent": "Psi"
+      },
+      {
+       "slot": 5,
+       "parent": "Psi"
+      }
+     ],
+     "to": "Psi.2:1>2 Psi.2:1>2 Psi.2:1>2"
+    }
+   ]
+  }
+ }
+}

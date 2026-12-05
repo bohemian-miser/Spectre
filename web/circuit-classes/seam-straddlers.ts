@@ -19,18 +19,20 @@
  *   node_modules/.bin/vite-node circuit-classes/seam-straddlers.ts -- <rule> <patch level> <word level> [combo,...|all] [out.json]
  */
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { buildShapes, closingGroups, wordKey } from '../src/pages/foundations/foundations';
+import { bornKey, closingGroups, closingKey, wordKey } from '../src/pages/foundations/foundations';
 import { patchOfPair, patchOfStar, starKinds, wallPairs } from '../src/pages/seams/seamPatches';
 import { piecesOf, walkKey, walkLength, walkPatch, type Patch } from '../src/pages/seams/straddle';
-import type { CircuitShapes } from '../src/pages/shapes/circuitShapes';
+import { CircuitShapes } from '../src/pages/shapes/circuitShapes';
 
 const [rule = '023468', patchArg = '5', wordsArg = '7', which = 'all', outArg] = process.argv.slice(2).filter((a) => a !== '--');
 const subset = [...rule].map(Number);
 const patchLevel = Number(patchArg);
 const wordLevel = Number(wordsArg);
 const NEAR = 12;
+/** Walks up to this many tiles are keyed by their word as well as their place. */
+const WORD_CAP = 200000;
 const dataDir = `circuit-classes/data/foundations/hex-${rule}`;
-const combos = which === 'all' ? readdirSync(dataDir).filter((f) => /^[0-9a-z]+\.json$/.test(f) && f !== 'index.json').map((f) => f.slice(0, -5)).sort() : which.split(',');
+const combos = which === 'all' ? readdirSync(dataDir).filter((f) => /^[0-9a-z]+\.json$/.test(f) && f !== 'index.json' && f.length === 14).map((f) => f.slice(0, -5)).sort() : which.split(',');
 const out = outArg ?? `circuit-classes/data/seams/straddlers-${rule}.json`;
 
 interface SweepClosing { id: number; place: number; level: number; length: number; status: string; nugget: boolean; root: number; families: string[] }
@@ -95,13 +97,32 @@ for (const combo of combos) {
   const sweep = JSON.parse(readFileSync(`${dataDir}/${combo}.json`, 'utf8')) as { closings: SweepClosing[]; floor: number; levels: number };
   const byPlace = new Map(sweep.closings.map((c) => [c.place, c]));
   const byId = new Map(sweep.closings.map((c) => [c.id, c]));
-  const cs = buildShapes(subset, combo, wordLevel);
+  // The sweep's build (`buildShapes`) keeps one walk per type and place, so
+  // of two words closing in one place only one is seen. Here the key also
+  // holds the word, for walks up to WORD_CAP tiles.
+  let shapes: CircuitShapes | null = null;
+  const keyOf = (c: Parameters<typeof bornKey>[0]): string => (c.length <= WORD_CAP ? `${bornKey(c)}|${wordKey(shapes!, c)}` : bornKey(c));
+  shapes = new CircuitShapes('hex', subset, [...combo].map((ch) => parseInt(ch, 36)), 0, 1, false, keyOf);
+  shapes.extend(wordLevel);
+  const cs: CircuitShapes = shapes;
   const groups = closingGroups(cs, wordLevel);
+  // A place (`closingKey`: level, length, family, cycle of slots) can hold
+  // different words in supertiles of different types, and the sweep names a
+  // place by one copy's word. So every born walk is keyed, each word gets
+  // the first place it closes in, and `own` says whether some place it
+  // closes in is named by it.
+  const groupOf = new Map(groups.map((g, i) => [g.key, i]));
+  const repKey = groups.map((g) => wordKey(cs, g.rep));
   const firstPlace = new Map<string, number>();
-  groups.forEach((g, i) => {
-    const k = wordKey(cs, g.rep);
-    if (!firstPlace.has(k)) firstPlace.set(k, i);
-  });
+  const own = new Set<string>(repKey);
+  for (const c of cs.born) {
+    if (c.level > wordLevel) continue;
+    const i = groupOf.get(closingKey(c))!;
+    const k = wordKey(cs, c);
+    if (!firstPlace.has(k) || i < firstPlace.get(k)!) firstPlace.set(k, i);
+  }
+  let shared = 0;
+  for (const k of firstPlace.keys()) if (!own.has(k)) shared++;
   const perPatch: Record<string, unknown>[] = [];
   for (const pt of patches) {
     const p = pt.at(patchLevel);
@@ -121,7 +142,8 @@ for (const combo of combos) {
       const root = c ? byId.get(c.root) : undefined;
       return {
         length: v.length, count: v.count, pieces: v.pieces.map((i) => p.pieces[i]),
-        born: c ? { id: c.id, level: c.level, status: c.nugget ? 'nugget' : c.status } : null,
+        born: place === undefined ? null : { place, level: groups[place].level, own: own.has(k) },
+        closing: c ? { id: c.id, level: c.level, status: c.nugget ? 'nugget' : c.status } : null,
         family: root ? { root: root.id, level: root.level, length: root.length, kind: root.nugget ? 'nugget' : 'chain' } : null,
       };
     }).sort((a, b) => a.length - b.length);
@@ -137,7 +159,8 @@ for (const combo of combos) {
     perPatch.push(entry);
   }
   const unborn = perPatch.reduce((a, x) => a + (x.unborn as number), 0);
-  results.push({ combo, patchLevel, wordLevel, unborn, patches: perPatch, seconds: (Date.now() - t0) / 1000 });
-  console.log(`${combo}: ${perPatch.map((x) => `${x.patch} ${x.straddling}`).join('; ')}; unborn ${unborn} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  const notOwn = perPatch.reduce((a, x) => a + (x.circuits as { born: { own: boolean } | null }[]).filter((c) => c.born && !c.born.own).length, 0);
+  results.push({ combo, patchLevel, wordLevel, unborn, notOwn, wordsBorn: firstPlace.size, wordsNotNamed: shared, patches: perPatch, seconds: (Date.now() - t0) / 1000 });
+  console.log(`${combo}: ${perPatch.map((x) => `${x.patch} ${x.straddling}`).join('; ')}; unborn ${unborn}; straddlers whose word names no place ${notOwn}; born words naming no place ${shared} of ${firstPlace.size} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   writeFileSync(out, JSON.stringify({ rule, patchLevel, wordLevel, near: NEAR, combos: results }));
 }
