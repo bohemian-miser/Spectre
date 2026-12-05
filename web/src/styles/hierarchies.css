@@ -249,7 +249,7 @@
   max-height: 300px;
   overflow-y: auto;
 }
-.hy-options > .shapes-note { flex: 0 0 100%; }
+.hy-options > .shapes-note { flex: 0 0 100%; max-width: none; }
 .hy-option {
   display: grid;
   justify-items: center;
