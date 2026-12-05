@@ -64,3 +64,25 @@ describe('minimal polynomial', () => {
     expect(lengths(image, [1, 1], [1n, 0n], 5)).toEqual([1n, 2n, 3n, 5n, 8n, 13n]);
   });
 });
+
+describe('a certificate, end to end', () => {
+  it('closes the chain of the 9 of 000000000 at f = 0 and gives its harmonics and recurrence', async () => {
+    const { close, symbolOf } = await import('../symbols');
+    const { gluingViolations } = await import('../csp');
+    const s0 = run([0, 2, 3, 4, 6, 8], [...'000000000'].map(Number), 4).states;
+    const u0 = new Unfolder(s0);
+    const g = new PieceGraph('Delta');
+    const A = u0.circuits(2, 'Delta').find((c) => u0.length(2, 'Delta', c) === 9)!;
+    const start = u0.rawAt(2, 'Delta', A, 0);
+    const sys = close(s0, u0, g, start, { f: 0, R: 6, depth: 3 });
+    expect(sys.closed).toBe(true);
+    expect(gluingViolations(s0[0], s0[2], sys.phi!, adjacencies())).toBe(0);
+    const v0 = sys.keys.map(() => 0n);
+    for (const v of start) v0[sys.index.get(symbolOf(g, 6, v).key)!]++;
+    expect(lengths(sys.image, sys.chords, v0, 3)).toEqual([9n, 189n, 3789n, 75609n]);
+    const mp = minimalPolynomial(sys.image, v0);
+    expect(mp.verified).toBe(true);
+    // x^k (x - 1)(x^2 - 20x + 1) = x^k (x^3 - 21x^2 + 21x - 1)
+    expect(mp.coefficients.slice(-4)).toEqual(['-1', '21', '-21', '1']);
+  }, 120000);
+});

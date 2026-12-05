@@ -37,12 +37,21 @@ Module: [`web/src/pages/harmonicProof/`](../web/src/pages/harmonicProof/)
   supertiles, not proved for all patches. The certificate is Σ, φ, the image
   matrix and its minimal polynomial.
 
-<!-- TABLE -->
+| combination | f | symbols | chains certified | two-level growth (minimal polynomial less x^k (x - 1)) | against the build |
+|---|---|---|---|---|---|
+| 000000000 | 0 | 544 | 9, 27, 15, 75 | x² - 20x + 1 (10 + 3√11) | every member to level 8 |
+| 140000001 | 2 | 4,192 | 303, 2,079, 57, 447 | x³ - 50x² + x - 9 (squares of the roots of x³ - 8x² + 7x - 3) | every member to level 9, and the level-10 to 12 values of FOUNDATIONS §3 |
+| 110000001 | 3 | 7,742 | 60 (and the 57 into the same chain), 2,244 | x² - 56x + 31 (28 + √753) | every member to level 15 of the GPU census |
+| 120000001 | none | | none | | the obstruction is in §7 |
 
 - **What R is.** R is not a rewrite of readings. It is φ on crossings, plus
   the excursions the walk makes, which are bounded by 3 pieces. Read as a
-  substitution, it acts on symbols (a level-f arc and its radius-6 patch):
-  536 symbols in 000000000 and 4,192 in 140000001.
+  substitution, it acts on symbols (a level-f arc and its radius-6 patch).
+  The certified combinations use 544 to 7,742 of them.
+- **Where it fails.** In 120000001 a circuit's own back-and-forth pokes
+  come in another order in its harmonic. An arc-by-arc map cannot follow
+  that. A finite description there has to treat a whole meander round a
+  corner as one symbol.
 
 ## 1. Objects
 
@@ -240,7 +249,7 @@ found, and closed. Lengths are those the matrix gives for the next three
 members, against the harmonics the build closes (FOUNDATIONS §2 to level 9;
 the level-10 and 11 values of §3 where they exist).
 
-### 000000000: f = 1, 536 symbols
+### 000000000: f = 0, 544 symbols
 
 | chain | members by the matrix | in the build |
 |---|---|---|
@@ -250,7 +259,7 @@ the level-10 and 11 values of §3 where they exist).
 | 75 at 4 | 1,479, 29,487, 588,243 | 1,479, 29,487 |
 
 Minimal polynomial of every chain: x^k (x - 1)(x² - 20x + 1). The growth
-over two levels is 10 + 3√11 = 19.95. Excursions reach depth 2.
+over two levels is 10 + 3√11 = 19.95. Excursions reach depth 2. (At f = 1 the same chains close with 536 symbols; the sweep takes the lowest f.)
 
 ### 140000001: f = 2, 4,192 symbols
 
