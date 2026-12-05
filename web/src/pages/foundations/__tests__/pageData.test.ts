@@ -46,7 +46,7 @@ describe('the page data', () => {
   it('is the sweep output cut, one file per combination', () => {
     expect(names).toHaveLength(320);
     for (const d of sweep) expect(read<PageCombo>(resolve(pageDir, `${d.combo}.json`))).toEqual(pageCombo(d));
-    expect(readdirSync(pageDir).filter((f) => f !== 'index.json').sort()).toEqual([...names].sort());
+    expect(readdirSync(pageDir).filter((f) => f !== 'index.json' && f !== 'families.json').sort()).toEqual([...names].sort());
   });
 
   it("splits every level's chords into nuggets, chains and tails, adding up to all of them, in every setting", () => {

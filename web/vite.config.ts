@@ -44,6 +44,7 @@ export default defineConfig({
         compare: resolve(__dirname, 'compare.html'),
         buildup: resolve(__dirname, 'buildup.html'),
         foundations: resolve(__dirname, 'foundations.html'),
+        families: resolve(__dirname, 'families.html'),
         period: resolve(__dirname, 'period.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),
