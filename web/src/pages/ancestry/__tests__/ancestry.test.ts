@@ -6,7 +6,7 @@ import { findStacks } from '../../hierarchies/outcomes';
 import { MOST_ABOVE, atHeight, ordered, stackOf, stackText } from '../../hierarchies/stacks';
 import { backwardsAlike, cellAt, cellName, cellOf, placeAll, startsAlike, summaryAt, tallOf, tileAncestries, type Depth } from '../ancestry';
 import { sampleSize, work, type Reply } from '../job';
-import { DEFAULT_STATE, readState, writeState } from '../state';
+import { DEFAULT_STATE, readState, writeState } from '../address';
 
 function drain<T, R>(g: Generator<T, R>): R { for (;;) { const r = g.next(); if (r.done) return r.value; } }
 
