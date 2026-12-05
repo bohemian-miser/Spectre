@@ -131,6 +131,12 @@ export function stepIn(list: readonly number[], at: number, by: number): number 
 export type Chooser = 'levels' | 'nested';
 export const CHOOSERS: readonly Chooser[] = ['levels', 'nested'];
 
+/** The page's arrangements: half and half, before and after, levels down the page. */
+export type Layout = 'a' | 'b' | 'c';
+export const LAYOUTS: readonly Layout[] = ['a', 'b', 'c'];
+/** What the pictures draw: the circuit's tiles, or the supertiles the layers forgotten leave. */
+export type Seen = 'tiles' | 'up';
+
 /** What the page's address holds. */
 export interface PageState {
   readonly rule: string;
@@ -147,12 +153,17 @@ export interface PageState {
   readonly chooser: Chooser;
   /** The key of the outcome picked; null for none. */
   readonly pick: string | null;
+  /** Null when the address does not say: the page then takes the one used last. */
+  readonly layout: Layout | null;
+  readonly seen: Seen;
+  /** The hierarchy before the last change of one level; empty for none. */
+  readonly was: string;
 }
 
 /** The most levels above the lowest that the page lists. */
 export const MOST_ABOVE = 2;
 
-export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'levels', pick: null };
+export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'levels', pick: null, layout: null, seen: 'tiles', was: '' };
 
 /** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=2&by=nested&only=57.1a2b`). */
 export function readState(search: string): PageState {
@@ -163,6 +174,8 @@ export function readState(search: string): PageState {
   const by = q.get('by') as Chooser | null;
   const only = q.get('only') ?? '';
   const h = q.get('h') ?? '';
+  const was = q.get('was') ?? '';
+  const layout = q.get('layout') as Layout | null;
   const height = num('height', 0, 1, 16);
   return {
     rule: named ? rule : DEFAULT_STATE.rule,
@@ -174,6 +187,9 @@ export function readState(search: string): PageState {
     layers: num('layers', 1, 1, 2) as 1 | 2,
     chooser: by && CHOOSERS.includes(by) ? by : DEFAULT_STATE.chooser,
     pick: /^[a-z0-9.]{1,40}$/.test(only) ? only : null,
+    layout: layout && LAYOUTS.includes(layout) ? layout : null,
+    seen: q.get('see') === 'up' ? 'up' : 'tiles',
+    was: stackOf(was) && was.length === h.length ? was : '',
   };
 }
 
@@ -184,5 +200,8 @@ export function writeState(s: PageState): string {
   q.set('layers', String(s.layers));
   if (s.chooser !== DEFAULT_STATE.chooser) q.set('by', s.chooser);
   if (s.pick) q.set('only', s.pick);
+  if (s.layout) q.set('layout', s.layout);
+  if (s.seen !== 'tiles') q.set('see', s.seen);
+  if (s.was && s.was.length === s.stack.length && s.was !== s.stack) q.set('was', s.was);
   return q.toString();
 }

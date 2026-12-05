@@ -20,7 +20,7 @@
  * lies on, followed through the top supertile, so each can be drawn in the
  * colour of that strand.
  */
-import { addressFromId, flatten, idOf, inv, mul, transPt, typeAt, type Address, type Affine, type HexType, type StrandState, type TileNode } from '../../core';
+import { addressFromId, flatten, idOf, inv, mul, transPt, typeAt, type Address, type Affine, type HexType, type MetaNode, type StrandState, type TileNode } from '../../core';
 import { HEX_OUTLINE, chordD, nodeAt, placeNear, pointOnEdge, strandPathD, tileCentre, tilesAround, xformInRoot, type BoardWorld, type PlacedTile } from '../../lib/hexBoard';
 import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
 import { strandFrom, type Walker } from '../breakdowns/lift';
@@ -152,7 +152,7 @@ function chordsOf(walker: Walker, tiles: readonly Drawn[], known: ReadonlyMap<st
   return [...out.values()].map((g) => ({ key: g.key, end: g.end, length: g.length, d: g.d.join(' ') }));
 }
 
-const byType = (tiles: readonly PlacedTile[]): { type: HexType; d: string }[] => {
+export const byType = (tiles: readonly PlacedTile[]): { type: HexType; d: string }[] => {
   const m = new Map<HexType, string[]>();
   for (const t of tiles) {
     const pts = [0, 1, 2, 3, 4, 5].map((i) => transPt(t.xform, HEX_OUTLINE[i]));
@@ -219,3 +219,23 @@ export function groundUp(walker: Walker, patch: Patch, k: number, removed: Remov
   return { level: k, tiles: byType(tiles), count: tiles.length, chords: chordsOf(walker, tiles, known, WALK), by, size: Math.hypot(by[0], by[3]) };
 }
 
+
+/** The circuit on its own tiles, its first tile placed as `patchOf` places it, for the page's head. */
+export function circuitPicture(walker: Walker, found: { root: HexType; id: string; entry: number }, tiles: number): { tiles: { type: HexType; d: string }[]; strand: string; box: Box } | null {
+  const s = strandFrom(walker, { address: addressFromId(found.root, found.id), entry: found.entry }, tiles + 1);
+  if (!s || s.end !== 'circuit') return null;
+  const world: BoardWorld = { root: found.root, level: s.states[0].address.path.length, startId: '' };
+  const frame = inv(xformInRoot(world, idOf(s.states[0].address)));
+  const at = new Map<string, PlacedTile>();
+  for (const st of s.states) { const id = idOf(st.address); if (!at.has(id)) at.set(id, { id, type: st.address.leaf, xform: mul(frame, xformInRoot(world, id)) }); }
+  const steps = s.states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: at.get(idOf(st.address))!.xform }));
+  const pts = [...at.values()].flatMap((t) => HEX_OUTLINE.map((q) => transPt(t.xform, q)));
+  return { tiles: byType([...at.values()]), strand: strandPathD(steps, walker.subset), box: expandBox(boxOfPoints(pts), 0.4) };
+}
+
+/** The supertiles `k` levels up that a node's children are, outlined, placed as `patch` places them; `slot` is the child the circuit is in. */
+export function childrenOf(patch: Patch, level: number): { d: string; slot: number }[] {
+  const { node, x } = nodeAt(patch.world, idOf(ancestor(patch.states[0].address, level)));
+  if (node.kind === 'leaf') return [];
+  return (node as MetaNode).children.map((c) => ({ d: outlineD(c.node, mul(mul(patch.frame, x), c.xform)).d, slot: c.pos }));
+}

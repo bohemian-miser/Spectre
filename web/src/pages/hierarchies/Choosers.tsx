@@ -60,31 +60,40 @@ interface ChooserProps {
   onChoose(text: string): void;
 }
 
-export function LevelPicker({ texts, text, onChoose }: ChooserProps): JSX.Element {
+/** One level's control: its ancestor, the list of the ones it can have, and steps through them. */
+export function LevelControl({ texts, text, onChoose, level, options, lit, onLit }: ChooserProps & { level: number; options: readonly Option[]; lit?: boolean; onLit?(level: number | null): void }): JSX.Element {
+  const cell = text.slice(2 * (level - 1), 2 * level);
+  const at = Math.max(0, options.findIndex((o) => o.cell === cell));
+  const here = options[at];
+  const choose = (next: string): void => onChoose(next);
+  const step = (by: number): void => choose(withCell(texts, text, level, options[(at + by + options.length) % options.length].cell));
+  return (
+    <div className={`hy-level${lit ? ' is-lit' : ''}`} data-testid={`hy-level-${level}`} onMouseEnter={() => onLit?.(level)} onMouseLeave={() => onLit?.(null)}>
+      <span className="hy-level__name">level {level}</span>
+      <SlotGlyph parent={here.parent} slot={here.slot} />
+      <select value={cell} disabled={options.length < 2} onChange={(e) => choose(withCell(texts, text, level, e.target.value))} aria-label={`Level ${level}`}>
+        {options.map((o) => <option key={o.cell} value={o.cell}>{nameOf(o)} ({count(o.count)})</option>)}
+      </select>
+      <span className="hy-level__step">
+        <button type="button" disabled={options.length < 2} onClick={() => step(-1)} aria-label={`Level ${level}: previous`}>‹</button>
+        <span data-testid={`hy-level-${level}-at`}>{at + 1}/{options.length}</span>
+        <button type="button" disabled={options.length < 2} onClick={() => step(1)} aria-label={`Level ${level}: next`}>›</button>
+      </span>
+    </div>
+  );
+}
+
+/** The choices of every level of `text`, bottom up. */
+export function useLevelOptions(texts: readonly string[], text: string): Option[][] {
   const levels = levelsOf(text);
-  const options = useMemo(() => levels.map((level) => optionsAt(texts, text, level)), [texts, text, levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => levels.map((level) => optionsAt(texts, text, level)), [texts, text, levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+export function LevelPicker({ texts, text, onChoose, lit = null, onLit }: ChooserProps & { lit?: number | null; onLit?(level: number | null): void }): JSX.Element {
+  const options = useLevelOptions(texts, text);
   return (
     <div className="hy-picker" data-testid="hy-picker">
-      {levels.map((level, i) => {
-        const cell = text.slice(2 * (level - 1), 2 * level);
-        const at = Math.max(0, options[i].findIndex((o) => o.cell === cell));
-        const here = options[i][at];
-        const step = (by: number): void => onChoose(withCell(texts, text, level, options[i][(at + by + options[i].length) % options[i].length].cell));
-        return (
-          <div key={level} className="hy-level" data-testid={`hy-level-${level}`}>
-            <span className="hy-level__name">level {level}</span>
-            <SlotGlyph parent={here.parent} slot={here.slot} />
-            <select value={cell} disabled={options[i].length < 2} onChange={(e) => onChoose(withCell(texts, text, level, e.target.value))} aria-label={`Level ${level}`}>
-              {options[i].map((o) => <option key={o.cell} value={o.cell}>{nameOf(o)} ({count(o.count)})</option>)}
-            </select>
-            <span className="hy-level__step">
-              <button type="button" disabled={options[i].length < 2} onClick={() => step(-1)} aria-label={`Level ${level}: previous`}>‹</button>
-              <span data-testid={`hy-level-${level}-at`}>{at + 1}/{options[i].length}</span>
-              <button type="button" disabled={options[i].length < 2} onClick={() => step(1)} aria-label={`Level ${level}: next`}>›</button>
-            </span>
-          </div>
-        );
-      })}
+      {options.map((o, i) => <LevelControl key={i} texts={texts} text={text} onChoose={onChoose} level={i + 1} options={o} lit={lit === i + 1} onLit={onLit} />)}
     </div>
   );
 }

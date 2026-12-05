@@ -132,14 +132,17 @@ describe('the page address', () => {
   });
 
   it('writes a state and reads it back', () => {
-    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, height: 7, stack: '83815102', layers: 2 as const, chooser: 'nested' as const, pick: '57.1x9a' };
+    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, height: 7, stack: '83815102', layers: 2 as const, chooser: 'nested' as const, pick: '57.1x9a', layout: 'b' as const, seen: 'up' as const, was: '83815002' };
     expect(readState(`?${writeState(state)}`)).toEqual(state);
-    expect(readState(writeState({ ...state, pick: null, chooser: 'levels', stack: '', height: null }))).toEqual({ ...state, pick: null, chooser: 'levels', stack: '', height: null });
+    expect(readState(writeState({ ...state, pick: null, chooser: 'levels', stack: '', height: null, was: '' }))).toEqual({ ...state, pick: null, chooser: 'levels', stack: '', height: null, was: '' });
     expect(readState(writeState({ ...state, pick: 'open' })).pick).toBe('open');
+    // a hierarchy before a change of level is kept only beside one as tall
+    expect(readState(writeState({ ...state, was: '8381' })).was).toBe('');
+    expect(readState(writeState({ ...state, layout: null })).layout).toBe(null);
   });
 
   it('falls back where a value names nothing', () => {
-    const s = readState('?rule=023468&combo=12&level=40&tiles=-3&height=99&h=99&layers=3&by=wheel&only=3:x');
+    const s = readState('?rule=023468&combo=12&level=40&tiles=-3&height=99&h=99&layers=3&by=wheel&only=3:x&layout=z&see=x&was=9');
     expect(s).toEqual(DEFAULT_STATE);
   });
 });

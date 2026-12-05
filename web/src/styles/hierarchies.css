@@ -373,3 +373,112 @@
   .hy-count { white-space: normal; }
   .hy-count b { font-size: 44px; }
 }
+
+/* The title row with the layout switch, and the selected circuit on top. */
+.hy-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
+.hy-title h1 { margin: 0; }
+.hy-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 24px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--panel);
+}
+.hy-head__pic { width: 150px; height: 150px; flex: none; }
+.hy-top__side { display: grid; gap: 8px; min-width: 0; flex: 1 1 300px; }
+.hy-top__name { margin: 0; font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.hy-combo > summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 2px 0; }
+.hy-combo[open] > summary { margin-bottom: 8px; }
+
+/* The patch: tiles in their type colours, every pairing faint in its strand's colour, the X-ray. */
+.hy-ground { fill-opacity: 0.22; stroke: var(--line); stroke-width: var(--hy-edge, 0.03); }
+.hy-ground.is-own { fill-opacity: 0.45; stroke: var(--muted); stroke-width: 0.04; }
+.hy-faint {
+  fill: none;
+  stroke-width: var(--hy-chord);
+  stroke-linecap: round;
+  stroke-opacity: 0.75;
+}
+.hy-faint.is-grey { stroke-opacity: 0.4; }
+.hy-xray {
+  fill: none;
+  stroke: var(--text);
+  stroke-opacity: 0.55;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.hy-xray.is-marked { stroke: var(--accent); stroke-opacity: 0.9; stroke-dasharray: calc(var(--hy-px) * 9) calc(var(--hy-px) * 5); }
+.hy-xray.is-lit { stroke: var(--accent); stroke-opacity: 1; stroke-dasharray: none; }
+.hy-casing,
+.hy-strong {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.hy-casing { stroke: var(--bg); stroke-width: calc(var(--hy-thick, 0.3px) * 1.9); }
+.hy-strong { stroke-width: var(--hy-thick, 0.2); }
+.hy-strong.is-circuit { stroke: var(--text); }
+.hy-head__pic .hy-casing { stroke-width: 0.5; }
+.hy-head__pic .hy-strong { stroke-width: 0.25; }
+.hy-shade { fill: var(--text); fill-opacity: 0.16; stroke: var(--text); stroke-opacity: 0.6; stroke-width: var(--hy-edge); }
+.hy-super.is-shaded { fill: var(--text); fill-opacity: 0.3; }
+.hy-view svg { background: var(--panel); }
+
+/* Half and half. */
+.hy-a {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.hy-a__view { position: sticky; top: 8px; }
+.hy-a .hy-picture { height: min(78vh, 820px); }
+.hy-a__side { display: grid; gap: 14px; min-width: 0; }
+.hy-a .hy-picker { flex-wrap: wrap; overflow: visible; }
+.hy-level { cursor: default; }
+.hy-level.is-lit { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
+/* Before and after. */
+.hy-b, .hy-c { display: grid; gap: 14px; min-width: 0; }
+.hy-chip.is-ring { cursor: default; font-weight: 600; }
+.hy-chip.is-diff { border-color: var(--text); border-width: 2px; font-weight: 600; }
+.hy-chip__diff { font-size: 11px; padding: 0 5px; border-radius: 999px; background: var(--text); color: var(--bg); }
+.hy-flipped { display: grid; grid-template-columns: minmax(0, 1fr); }
+
+/* Level by level. */
+.hy-c .hy-picture { height: min(60vh, 640px); }
+.hy-rowsc { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.hy-rowc {
+  display: grid;
+  grid-template-columns: auto 170px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.hy-rowc.is-lit { border-color: var(--accent); }
+.hy-rowc .hy-level { border: 0; padding: 4px; }
+.hy-levelpic { width: 170px; height: 150px; display: block; }
+.hy-levelpic path { vector-effect: non-scaling-stroke; fill: none; stroke-linejoin: round; }
+.hy-levelpic__outer { stroke: var(--text); stroke-width: 2; }
+.hy-levelpic__part { stroke: var(--muted); stroke-width: 1; }
+.hy-levelpic__part.is-in { fill: var(--accent); fill-opacity: 0.25; stroke: var(--accent); stroke-width: 1.5; }
+.hy-levelpic__circuit { stroke: var(--text); stroke-width: 1.6; }
+.hy-rowc__left { display: grid; gap: 4px; min-width: 0; }
+.hy-rowc__ring { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+.hy-rowc__ring .hy-ring { width: 56px; height: 48px; }
+
+@media (max-width: 900px) {
+  .hy-a { grid-template-columns: minmax(0, 1fr); }
+  .hy-a__view { position: static; }
+  .hy-a .hy-picture, .hy-c .hy-picture { height: 62vh; }
+  .hy-rowc { grid-template-columns: minmax(0, 1fr) 120px; }
+  .hy-rowc__left { grid-column: 1 / -1; }
+  .hy-levelpic { width: 120px; height: 110px; }
+  .hy-head__pic { width: 96px; height: 96px; }
+  .hy-top__name { font-size: 20px; }
+}
