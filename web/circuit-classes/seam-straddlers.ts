@@ -121,8 +121,19 @@ for (const combo of combos) {
     const k = wordKey(cs, c);
     if (!firstPlace.has(k) || i < firstPlace.get(k)!) firstPlace.set(k, i);
   }
+  /** The first place each place-naming word names: the sweep's circuits are listed by it (`place`). */
+  const firstOfRep = new Map<string, number>();
+  repKey.forEach((k, i) => {
+    if (!firstOfRep.has(k)) firstOfRep.set(k, i);
+  });
   let shared = 0;
-  for (const k of firstPlace.keys()) if (!own.has(k)) shared++;
+  const merged: { word: string; length: number; level: number; place: number; readAs: number | null }[] = [];
+  for (const [k, i] of firstPlace) {
+    if (own.has(k)) continue;
+    shared++;
+    const c = byPlace.get(firstOfRep.get(repKey[i])!);
+    merged.push({ word: k, length: groups[i].length, level: groups[i].level, place: i, readAs: c ? c.id : null });
+  }
   const perPatch: Record<string, unknown>[] = [];
   for (const pt of patches) {
     const p = pt.at(patchLevel);
@@ -138,7 +149,9 @@ for (const combo of combos) {
     }
     const circuits = [...words].map(([k, v]) => {
       const place = firstPlace.get(k);
-      const c = place === undefined ? undefined : byPlace.get(place);
+      // the sweep's circuit: the one named by this word, or, for a merged
+      // word, the one named by the word its first place is read as
+      const c = place === undefined ? undefined : byPlace.get(firstOfRep.get(own.has(k) ? k : repKey[place])!);
       const root = c ? byId.get(c.root) : undefined;
       return {
         length: v.length, count: v.count, pieces: v.pieces.map((i) => p.pieces[i]),
@@ -160,7 +173,7 @@ for (const combo of combos) {
   }
   const unborn = perPatch.reduce((a, x) => a + (x.unborn as number), 0);
   const notOwn = perPatch.reduce((a, x) => a + (x.circuits as { born: { own: boolean } | null }[]).filter((c) => c.born && !c.born.own).length, 0);
-  results.push({ combo, patchLevel, wordLevel, unborn, notOwn, wordsBorn: firstPlace.size, wordsNotNamed: shared, patches: perPatch, seconds: (Date.now() - t0) / 1000 });
+  results.push({ combo, patchLevel, wordLevel, unborn, notOwn, wordsBorn: firstPlace.size, wordsNotNamed: shared, merged, patches: perPatch, seconds: (Date.now() - t0) / 1000 });
   console.log(`${combo}: ${perPatch.map((x) => `${x.patch} ${x.straddling}`).join('; ')}; unborn ${unborn}; straddlers whose word names no place ${notOwn}; born words naming no place ${shared} of ${firstPlace.size} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
   writeFileSync(out, JSON.stringify({ rule, patchLevel, wordLevel, near: NEAR, combos: results }));
 }
