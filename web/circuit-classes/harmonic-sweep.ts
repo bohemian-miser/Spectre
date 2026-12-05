@@ -20,6 +20,9 @@ import { PieceGraph } from '../src/pages/harmonicProof/simulation';
 import { close, symbolOf } from '../src/pages/harmonicProof/symbols';
 import { lengths, minimalPolynomial } from '../src/pages/harmonicProof/krylov';
 import { HEX_TYPES, type HexType } from '../src/core';
+import { gluingViolations } from '../src/pages/harmonicProof/csp';
+import { adjacencies } from '../src/pages/harmonicProof/adjacency';
+const adj = adjacencies();
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const rule = args[0];
@@ -44,40 +47,55 @@ for (const combo of combos) {
   const top = Math.max(...roots.map((c) => c.level));
   const states = run([...rule].map(Number), [...combo].map(Number), Math.max(top, 6)).states;
   const u = new Unfolder(states);
-  const results: unknown[] = [];
+  const results: any[] = [];
+  // each chain root (and, with NUGGETS=1, each nugget) found in some type, with the build's chain after it
+  const found: { c: Closing; T: HexType; A: [number, number, number][]; chain: number[] }[] = [];
   for (const c of roots) {
-    // the build's chain from this root: harmonic of harmonic of ...
+    if (c.nugget && !process.env.NUGGETS) continue;
     const chain: number[] = [];
     for (let cur: Closing | undefined = c; cur;) {
       const id: number = cur.id;
       cur = closings.find((x) => x.status === 'harmonic' && x.of === id);
       if (cur) chain.push(cur.length);
     }
-    let T: HexType | null = null;
-    let A: [number, number, number][] | undefined;
-    for (const t of HEX_TYPES) {
-      A = u.circuits(c.level, t).find((w) => u.length(c.level, t, w) === c.length);
-      if (A) { T = t; break; }
+    let hit: { T: HexType; A: [number, number, number][] } | null = null;
+    for (const t of ['Delta', ...HEX_TYPES.filter((x) => x !== 'Delta')] as HexType[]) {
+      const A = u.circuits(c.level, t).find((w) => u.length(c.level, t, w) === c.length);
+      if (A) { hit = { T: t, A }; break; }
     }
-    if (!T || !A) { results.push({ root: c.length, level: c.level, error: 'not found in any type' }); continue; }
-    const tried: unknown[] = [];
-    let ok: unknown = null;
-    for (let f = 1; f <= Math.min(4, c.level - 1); f++) {
-      if (f + 2 > states.length - 1) break;
-      const g = new PieceGraph(T);
-      const start = u.rawAt(c.level, T, A, f);
-      const sys = close(states, u, g, start, { f, R, depth, maxSymbols, recheck: 2 });
-      if (!sys.closed) { tried.push({ f, symbols: sys.keys.length, why: sys.failures[0] }); continue; }
+    if (!hit) { results.push({ root: c.length, level: c.level, error: 'not found in any type' }); continue; }
+    found.push({ c, ...hit, chain });
+  }
+  // one phi for the combination: the lowest f at which every chain's symbols close together
+  const tried: unknown[] = [];
+  const lowest = Math.min(...found.map((x) => x.c.level));
+  for (let f = 1; f <= Math.min(4, lowest - 1) && found.length; f++) {
+    if (f + 2 > states.length - 1) break;
+    // one piece graph per top type; a symbol's key is its patch, so graphs of different roots do not mix keys
+    const byType = new Map<HexType, PieceGraph>();
+    const starts = found.map((x) => {
+      const g = byType.get(x.T) ?? byType.set(x.T, new PieceGraph(x.T)).get(x.T)!;
+      return { x, g, visits: u.rawAt(x.c.level, x.T, x.A, f) };
+    });
+    // close() walks one graph; roots in other types are closed on their own graph in turn, sharing nothing
+    const groups = [...byType.entries()];
+    const systems = groups.map(([T, g]) => ({ T, g, sys: close(states, u, g, starts.filter((s) => s.x.T === T).flatMap((s) => s.visits), { f, R, depth, maxSymbols, recheck: 2 }) }));
+    const failed = systems.find((s) => !s.sys.closed);
+    if (failed) { tried.push({ f, symbols: systems.map((s) => s.sys.keys.length), why: failed.sys.failures[0] }); continue; }
+    for (const s of starts) {
+      const { sys } = systems.find((y) => y.T === s.x.T)!;
       const v0 = sys.keys.map(() => 0n);
-      for (const v of start) v0[sys.index.get(symbolOf(g, R, v).key)!]++;
+      for (const v of s.visits) v0[sys.index.get(symbolOf(s.g, R, v).key)!]++;
       const mp = minimalPolynomial(sys.image, v0);
       const ls = lengths(sys.image, sys.chords, v0, 3).map(String);
-      ok = { f, symbols: sys.keys.length, disagreed: sys.disagreed, checked: sys.checked, maxDepth: sys.maxDepth, minpoly: mp.coefficients, verified: mp.verified, lengths: ls };
-      break;
+      results.push({ root: s.x.c.length, level: s.x.c.level, type: s.x.T, nugget: !!s.x.c.nugget, built: s.x.chain, f, minpoly: mp.coefficients, verified: mp.verified, lengths: ls,
+        agrees: s.x.chain.every((b, k) => k + 1 >= ls.length || ls[k + 1] === String(b)) });
     }
-    results.push({ root: c.length, level: c.level, type: T, nugget: !!c.nugget, built: chain, certificate: ok, tried });
+    results.push({ system: { f, gluing: systems.reduce((a, s) => a + gluingViolations(states[f], states[f + 2], s.sys.phi!, adj), 0), symbols: systems.map((s) => s.sys.keys.length), disagreed: systems.reduce((a, s) => a + s.sys.disagreed, 0), checked: systems.reduce((a, s) => a + s.sys.checked, 0), maxDepth: Math.max(...systems.map((s) => s.sys.maxDepth)) } });
+    break;
   }
+  if (!results.some((r) => r.system)) results.push({ system: null, tried });
   const line = { combo, floor: data.floor, seconds: Math.round((Date.now() - t0) / 1000), results };
   appendFileSync(outFile, JSON.stringify(line) + '\n');
-  console.log(`${combo}: ${results.map((r: any) => `${r.root}@${r.level}${r.nugget ? 'n' : ''} ${r.certificate ? `f${r.certificate.f} ${r.certificate.lengths.slice(1).join('/')} vs ${r.built.join('/')}` : 'no'}`).join('; ')} (${line.seconds} s)`);
+  console.log(`${combo}: ${results.map((r: any) => r.system !== undefined ? (r.system ? `f${r.system.f} symbols ${r.system.symbols.join('+')}` : `no system (${JSON.stringify(r.tried)})`) : `${r.root}@${r.level}${r.nugget ? 'n' : ''} ${r.lengths ? `${r.lengths.slice(1).join('/')} vs ${r.built.join('/')}${r.agrees ? '' : ' DIFFER'}` : r.error}`).join('; ')} (${line.seconds} s)`);
 }

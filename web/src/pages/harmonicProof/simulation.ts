@@ -126,7 +126,7 @@ export function edgeClasses(lo: State, hi: State, nb: Map<string, { U: HexType; 
       }
     }
   }
-  return { find, selfFlip };
+  return { find, selfFlip: new Set([...selfFlip].map((x) => find(x)[0])) };
 }
 
 export interface Solution { readonly phi: Phi; readonly pokes: number }

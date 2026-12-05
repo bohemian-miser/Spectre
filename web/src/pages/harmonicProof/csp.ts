@@ -20,7 +20,7 @@ export interface PartialPhi {
 export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: Map<string, Set<number>>, cap = 2, cache?: Map<string, Map<number, Set<number>>>):
   { ok: boolean; solutions: PartialPhi[]; domains: Map<string, Set<number>>; wiped?: string } {
   const nb = neighboursByEdge();
-  const { find } = edgeClasses(lo, hi, nb);
+  const { find, selfFlip } = edgeClasses(lo, hi, nb);
   const canon = (T: HexType, j: number, i: number) => {
     const [r, fl] = find(`${T}.${j}`);
     const m = lo[T].perEdge[j], M = hi[T].perEdge[j];
@@ -44,6 +44,18 @@ export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: 
     }
     rels.push({ a, b, pairs });
     for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, new Set(Array.from({ length: hi[arc.T].perEdge[c === a ? P.j : Q.j] }, (_, v) => c.to(v))));
+  }
+  // an edge kind met by itself reversed: phi(i) = M - 1 - phi(m - 1 - i) within the class
+  const id = (v: number) => v;
+  for (const key of [...domains.keys()]) {
+    const [r, istr] = key.split('#');
+    if (!selfFlip.has(r)) continue;
+    const [Tr, jr] = r.split('.');
+    const m = lo[Tr as HexType].perEdge[Number(jr)], M = hi[Tr as HexType].perEdge[Number(jr)];
+    const i = Number(istr), mirror = `${r}#${m - 1 - i}`;
+    if (!domains.has(mirror)) domains.set(mirror, new Set(Array.from({ length: M }, (_, v) => v)));
+    const pairs = new Map(Array.from({ length: M }, (_, v) => [v, new Set([M - 1 - v])] as [number, Set<number>]));
+    rels.push({ a: { key, to: id, from: id }, b: { key: mirror, to: id, from: id }, pairs });
   }
   if (initial) for (const [k, s] of initial) if (domains.has(k)) domains.set(k, new Set([...domains.get(k)!].filter((v) => s.has(v))));
   const ac = (dom: Map<string, Set<number>>): string | null => {
@@ -89,4 +101,17 @@ export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: 
   };
   rec(domains);
   return { ok: solutions.length > 0, solutions, domains };
+}
+
+/** Crossings where phi, read from the two sides of an edge, disagrees: must be none. */
+export function gluingViolations(lo: State, hi: State, phi: PartialPhi, adj: readonly { T: HexType; j: number; U: HexType; jj: number }[]): number {
+  let bad = 0;
+  for (const a of adj) {
+    const m = lo[a.T].perEdge[a.j], M = hi[a.T].perEdge[a.j];
+    for (let i = 0; i < m; i++) {
+      const x = phi.get(a.T, a.j, i), y = phi.get(a.U, a.jj, m - 1 - i);
+      if (x !== undefined && y !== undefined && x !== M - 1 - y) bad++;
+    }
+  }
+  return bad;
 }

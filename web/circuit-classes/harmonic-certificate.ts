@@ -13,6 +13,8 @@ import { PieceGraph } from '../src/pages/harmonicProof/simulation';
 import { close, symbolOf } from '../src/pages/harmonicProof/symbols';
 import { apply, lengths, minimalPolynomial } from '../src/pages/harmonicProof/krylov';
 import { harmonicStep } from '../src/pages/harmonicProof/chain';
+import { gluingViolations } from '../src/pages/harmonicProof/csp';
+import { adjacencies } from '../src/pages/harmonicProof/adjacency';
 import { edgeOfPos, offsets } from '../src/pages/harmonicProof/simulation';
 import type { HexType } from '../src/core';
 
