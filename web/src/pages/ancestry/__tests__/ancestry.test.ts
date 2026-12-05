@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { codeAbove, handedForm, mirrorForm, placedIn } from '../../breakdowns/starts';
+import { codeAbove, handedForm, mirrorForm, placedIn, startTiles } from '../../breakdowns/starts';
 import { strandFrom, walkerOf } from '../../breakdowns/lift';
 import { circuitOf } from '../../hierarchies/job';
 import { findStacks } from '../../hierarchies/outcomes';
 import { MOST_ABOVE, atHeight, ordered, stackOf, stackText } from '../../hierarchies/stacks';
-import { backwardsAlike, cellAt, cellName, cellOf, placeAll, startsAlike, summaryAt, tallOf, tileAncestries, type Depth } from '../ancestry';
+import { cellAt, cellName, cellOf, placeAll, summaryAt, tallOf, tileAncestries, type Depth } from '../ancestry';
 import { sampleSize, work, type Reply } from '../job';
 import { DEFAULT_STATE, readState, writeState } from '../address';
 
 function drain<T, R>(g: Generator<T, R>): R { for (;;) { const r = g.next(); if (r.done) return r.value; } }
 
 const RULE = [0, 2, 3, 4, 6, 8];
+// the walks take seconds each on a small machine
 
 function counted(combo: string, level: number, tiles: number, height: number | null) {
   const walker = walkerOf(RULE, combo);
@@ -25,7 +26,7 @@ function counted(combo: string, level: number, tiles: number, height: number | n
 
 const counts = (depths: readonly (readonly Depth[])[], d: number): number[] => depths.map((t) => t[d - 1].count);
 
-describe('placeAll and tallOf', () => {
+describe('placeAll and tallOf', { timeout: 120_000 }, () => {
   const c = counted('140000001', 5, 57, 6);
 
   it('gives every tile the address it has when the circuit is placed in the whole hierarchy', () => {
@@ -52,7 +53,7 @@ describe('placeAll and tallOf', () => {
   });
 });
 
-describe('tileAncestries', () => {
+describe('tileAncestries', { timeout: 120_000 }, () => {
   // [combo, level, tiles, height, hierarchies]
   const cases: [string, number, number, number | null, number][] = [
     ['140000001', 5, 57, null, 480],
@@ -99,7 +100,7 @@ describe('tileAncestries', () => {
   });
 });
 
-describe('placements', () => {
+describe('placements', { timeout: 120_000 }, () => {
   // [combo, level, tiles, starts alike, mirror axis, hierarchies at the lowest height and one up]
   const cases: [string, number, number, number, boolean, number, number][] = [
     ['140000001', 5, 57, 3, false, 480, 6288],
@@ -113,9 +114,8 @@ describe('placements', () => {
     it(`finds the ${tiles} of ${combo} ${k} times in each place`, () => {
       const walker = walkerOf(RULE, combo);
       const circuit = circuitOf(walker, level, tiles);
-      expect(startsAlike(circuit)).toBe(k);
-      // read backwards it is never the circuit, so a mirror axis adds nothing
-      expect(backwardsAlike(walker, circuit)).toBe(0);
+      // the k start tiles are all forwards (the orbits below are forward shifts), so a mirror axis adds nothing
+      expect(startTiles(walker, circuit)).toBe(k);
       const word = strandFrom(walker, circuit[0], tiles + 1)!.word;
       expect(handedForm(word) === mirrorForm(word)).toBe(mirror);
       const lowest = drain(findStacks(walker, circuit, null, MOST_ABOVE));
@@ -149,7 +149,7 @@ describe('placements', () => {
   }
 });
 
-describe('work', () => {
+describe('work', { timeout: 120_000 }, () => {
   it('reports the stacks, then a result with a depth per level for every tile', () => {
     const replies: Reply[] = [];
     work({ subset: RULE, combo: '140000001', level: 3, tiles: 60, height: 4 }, (r) => replies.push(r));

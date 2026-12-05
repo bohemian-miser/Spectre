@@ -144,30 +144,6 @@ export function tileAncestries(p: Placements, tall: Tall, tile: number, which: I
   return out;
 }
 
-/**
- * How many of a circuit's steps it can be started from and read the same:
- * the cyclic shifts that keep every step's tile type and entry edge. A
- * k-fold circuit is found k times over in one place, once with its first
- * tile on each of k tiles, so its hierarchies are k times its placements.
- */
-export function startsAlike(circuit: readonly StrandState[]): number {
-  const n = circuit.length;
-  const key = (i: number): string => `${circuit[i % n].address.leaf} ${circuit[i % n].entry}`;
-  let k = 0;
-  for (let s = 0; s < n; s++) if (circuit.every((_, i) => key(i) === key(i + s))) k++;
-  return k;
-}
-
-/** How many steps the circuit read backwards from is the circuit read forwards: each would find a placement once more, walked the other way. */
-export function backwardsAlike(walker: Walker, circuit: readonly StrandState[]): number {
-  const n = circuit.length;
-  const key = (i: number): string => `${circuit[i % n].address.leaf} ${circuit[i % n].entry}`;
-  const back = (i: number): string => { const st = circuit[(((-i) % n) + n) % n]; return `${st.address.leaf} ${walker.exits[st.address.leaf][st.entry]}`; };
-  let k = 0;
-  for (let s = 0; s < n; s++) if (circuit.every((_, i) => key(i) === back(i + s))) k++;
-  return k;
-}
-
 /** The median of some numbers. */
 export function median(xs: readonly number[]): number {
   if (!xs.length) return 0;

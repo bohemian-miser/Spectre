@@ -8,10 +8,11 @@
  */
 import type { HexType } from '../../core';
 import { walkerOf } from '../breakdowns/lift';
+import { startTiles } from '../breakdowns/starts';
 import { circuitOf } from '../hierarchies/job';
 import { findStacks } from '../hierarchies/outcomes';
 import { MOST_ABOVE, atHeight, ordered, spread, stackText } from '../hierarchies/stacks';
-import { placeAll, startsAlike, tallOf, tileAncestries, type Depth } from './ancestry';
+import { placeAll, tallOf, tileAncestries, type Depth } from './ancestry';
 
 /** Cells read while counting, at most. */
 export const BUDGET = 24_000_000;
@@ -29,7 +30,7 @@ export type Stage = 'walking' | 'placing' | 'counting';
 
 export type Reply =
   | { readonly type: 'progress'; readonly stage: Stage; readonly step: number; readonly of: number }
-  /** `alike`: the steps the circuit reads the same from (`startsAlike`); the hierarchies are that many times the placements. */
+  /** `alike`: the tiles the circuit is found from in one place (`startTiles`); the hierarchies are that many times the placements. */
   | { readonly type: 'stacks'; readonly lowest: number; readonly height: number; readonly total: number; readonly sampled: number; readonly alike: number }
   | {
       readonly type: 'result';
@@ -62,7 +63,7 @@ export function work(req: Request, post: (r: Reply) => void): void {
   const n = sampleSize(texts.length, placeAll(walker, circuit, found.stacks.slice(0, 1)).tiles, height);
   const which = n < texts.length ? spread(texts.length).slice(0, n).sort((a, b) => a - b) : null;
   const chosen = which ? which.map((i) => texts[i]) : texts;
-  post({ type: 'stacks', lowest: found.lowest, height, total: texts.length, sampled: chosen.length, alike: startsAlike(circuit) });
+  post({ type: 'stacks', lowest: found.lowest, height, total: texts.length, sampled: chosen.length, alike: startTiles(walker, circuit) });
 
   // place the circuit only in the stacks the chosen hierarchies extend
   const short = new Set(found.stacks.map((s) => s.length));
