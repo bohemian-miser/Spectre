@@ -119,7 +119,7 @@ function nameOf(kind: Kind, size: number, supertiles = size): string {
   if (kind === 'open') return 'leaves the top supertile';
   if (kind === 'cap') return `over ${count(CAP)} tiles`;
   if (!size) return 'inside one supertile';
-  return supertiles < size ? `ring of ${count(size)} steps over ${plural(supertiles, 'supertile')}` : `ring of ${plural(size, 'supertile')}`;
+  return supertiles < size ? `path of ${count(size)} steps over ${plural(supertiles, 'supertile')}` : `path over ${plural(size, 'supertile')}`;
 }
 
 /** A colour per circuit, by its place among the circuits met, shortest first; strands that do not close get the muted tone. */
@@ -135,24 +135,29 @@ interface Tally {
   /** The rings left, then the strands through them that close or pass the cap: each with the hierarchies that give it, most first. */
   readonly rings: readonly (readonly [key: string, hierarchies: number])[];
   readonly strands: readonly (readonly [key: string, hierarchies: number])[];
-  /** Hierarchies where a strand through the ring leaves the top supertile. */
+  /** Hierarchies where every strand through the ring leaves the top supertile, so none is known to close. */
   readonly open: number;
+  /** Hierarchies with more than one strand card: counted on each. */
+  readonly multi: number;
 }
+
+/** Whether a part's strands all leave the top supertile (and it has some). */
+const allOpen = (things: Row['parts'][number]['things']): boolean => things.length > 0 && things.every(([k]) => k === 'open');
 
 /** What the rows worked out give with `layers` forgotten. */
 function tallyOf(rows: ReadonlyMap<number, Row>, layers: 1 | 2): Tally {
   const rings = new Map<string, number>(), strands = new Map<string, number>();
-  let open = 0;
+  let open = 0, multi = 0;
   for (const row of rows.values()) {
     const p = row.parts[layers - 1];
     rings.set(p.ring, (rings.get(p.ring) ?? 0) + 1);
-    for (const key of new Set(p.things.map(([k]) => k))) {
-      if (key === 'open') open++;
-      else strands.set(key, (strands.get(key) ?? 0) + 1);
-    }
+    if (allOpen(p.things)) open++;
+    const keys = [...new Set(p.things.map(([k]) => k))].filter((k) => k !== 'open');
+    if (keys.length > 1) multi++;
+    for (const key of keys) strands.set(key, (strands.get(key) ?? 0) + 1);
   }
   const most = (m: Map<string, number>): [string, number][] => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  return { worked: rows.size, rings: most(rings), strands: most(strands), open };
+  return { worked: rows.size, rings: most(rings), strands: most(strands), open, multi };
 }
 
 /** The places of the rows that give `key` with `layers` forgotten, in order. */
@@ -160,7 +165,7 @@ function havingOf(rows: ReadonlyMap<number, Row>, layers: 1 | 2, key: string): n
   const out: number[] = [];
   for (const row of rows.values()) {
     const p = row.parts[layers - 1];
-    if (p.ring === key || p.things.some(([k]) => k === key)) out.push(row.at);
+    if (key === 'open' ? allOpen(p.things) : p.ring === key || p.things.some(([k]) => k === key)) out.push(row.at);
   }
   return out.sort((a, b) => a - b);
 }
@@ -509,7 +514,7 @@ export default function HierarchiesPage(): JSX.Element {
           </p>
           <div className="hy-head__side">
             {job.phase === 'finding' && <span>finding the circuit …</span>}
-            {job.phase === 'walking' && job.progress && <span data-testid="hy-progress">tile {count(job.progress.step)} of {count(job.progress.of)}, {plural(job.progress.maxLevel, 'level')} high · {plural(job.progress.stacks, 'hierarchy', 'hierarchies')} so far</span>}
+            {job.phase === 'walking' && job.progress && <span data-testid="hy-progress">tile {count(job.progress.step)} of {count(job.progress.of)}, {plural(job.progress.maxLevel, 'level')} high</span>}
             {job.error && <span className="error" data-testid="hy-error">{job.error}</span>}
             <span className="hy-head__controls">
               {lowest !== null && (
@@ -521,11 +526,11 @@ export default function HierarchiesPage(): JSX.Element {
               )}
               {texts && (
                 <span data-testid="hy-worked" data-worked={job.rows.size}>
-                  results from {job.rows.size >= total ? `all ${count(total)}` : `${count(job.rows.size)} of ${count(total)}`}
+                  results from {job.rows.size >= total ? `all ${count(total / starts)}` : `${count(Math.round(job.rows.size / starts))} of ${count(total / starts)}`}
                   {job.phase === 'working' ? ' …' : ''}
                 </span>
               )}
-              {texts && !busy && job.rows.size < total && <button type="button" onClick={() => send({ type: 'more' })} data-testid="hy-more">all {count(total)}</button>}
+              {texts && !busy && job.rows.size < total && <button type="button" onClick={() => send({ type: 'more' })} data-testid="hy-more">all {count(total / starts)}</button>}
               {busy && <button type="button" onClick={() => send({ type: 'stop' })} data-testid="hy-stop">Stop</button>}
               {job.phase === 'stopped' && !texts && <><span data-testid="hy-stopped">stopped</span><button type="button" onClick={again} data-testid="hy-again">Start again</button></>}
             </span>
@@ -555,6 +560,7 @@ export default function HierarchiesPage(): JSX.Element {
                 {tally.strands.map(([key, n]) => { const thing = job.things.get(key); return thing && <Card key={key} thing={thing} hierarchies={n} starts={starts} worked={tally.worked} on={pick === key} asked={asked} tone={tone(key)} onPick={() => toggle(key)} />; })}
                 {!tally.strands.length && <span className="shapes-note">{tally.worked ? 'none' : '…'}</span>}
               </div>
+              {tally.multi > 0 && <span className="shapes-note" data-testid="hy-overlap" data-hierarchies={tally.multi}>{plural(Math.round(tally.multi / starts), 'placement')} give more than one circuit, counted on each</span>}
             </div>
             {flow && circuit && flow.stacks.length > 0 && (
               <div className="hy-group" data-testid="hy-flow-group">
@@ -573,8 +579,8 @@ export default function HierarchiesPage(): JSX.Element {
             )}
           </div>
           {tally.open > 0 && (
-            <div className={`hy-unknown${pick === 'open' ? ' is-on' : ''}`} data-testid="hy-unknown" data-hierarchies={tally.open}>
-              <span><b>{count(Math.round(tally.open / starts))}</b> not known at {plural(high!, 'level')}: a strand leaves the top supertile</span>
+            <div className={`hy-unknown${pick === 'open' ? ' is-on' : ''}`} data-testid="hy-unknown" data-hierarchies={tally.open} data-placements={Math.round(tally.open / starts)}>
+              <span><b>{count(Math.round(tally.open / starts))}</b> not known at {plural(high!, 'level')}: their strands leave the top supertile</span>
               <button type="button" aria-pressed={pick === 'open'} onClick={() => toggle('open')} data-testid="hy-unknown-pick">step through them</button>
               {lowest !== null && high! < lowest + MOST_ABOVE && <button type="button" className="hy-up" onClick={() => heightChosen(high! + 1)} data-testid="hy-up">Look {plural(high! + 1, 'level')} high</button>}
             </div>

@@ -76,6 +76,13 @@ async function placementsAgree(page: Page): Promise<number> {
   await expect(count).toContainText(`${(total / k).toLocaleString('en-US')} placement`);
   await expect(count).toContainText(`found from ${k} start tile`);
   const all = num(await attr(page.getByTestId('hy-worked'), 'data-worked')) === total;
+  // every placement worked out is on one circuit card or in the not-known line, unless the page says some give more than one circuit
+  if (all && !(await page.getByTestId('hy-overlap').count())) {
+    const cards = await strandCards(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-placements'))));
+    const unknown = await page.getByTestId('hy-unknown').count() ? num(await attr(page.getByTestId('hy-unknown'), 'data-placements')) : 0;
+    const inside = await strandCards(page).count() + unknown ? 0 : total / k;
+    expect(cards.reduce((a, b) => a + b, 0) + unknown + inside).toBe(total / k);
+  }
   for (const [n, p] of await page.getByTestId('hy-card').evaluateAll((els) => els.map((e) => [Number(e.getAttribute('data-hierarchies')), Number(e.getAttribute('data-placements'))]))) {
     expect(p).toBe(Math.round(n / k));
     if (all) expect(n % k).toBe(0);
@@ -87,7 +94,7 @@ test('the 57: the counts on screen agree, and nothing that leaves the top is lis
   await page.goto(THE_57);
   expect(await settled(page)).toBe(480);
   await expect(page.getByTestId('hy-count')).toHaveText('160 placements found from 3 start tiles · 5 levels high');
-  await expect(page.getByTestId('hy-worked')).toHaveText('results from all 480');
+  await expect(page.getByTestId('hy-worked')).toHaveText('results from all 160');
   await countsAgree(page);
   await expect(page.getByTestId('hy-outcomes').locator('[data-kind="open"]')).toHaveCount(0);
   await expect(page.getByTestId('hy-outcomes').getByTestId('hy-card').filter({ hasText: 'leaves the top' })).toHaveCount(0);
@@ -155,7 +162,7 @@ test('one height at a time: a level up lists more hierarchies, all of that heigh
   expect(await text(page)).toHaveLength(12);
   expect(await text(page)).toContain(before);
   await expect(page.getByTestId('hy-picker')).not.toContainText('ends');
-  await expect(page.getByTestId('hy-worked')).toHaveText('results from 3,000 of 6,288');
+  await expect(page.getByTestId('hy-worked')).toHaveText('results from 1,000 of 2,096');
   await countsAgree(page);
 
   await page.getByTestId('hy-more').click();
@@ -167,7 +174,7 @@ test('one height at a time: a level up lists more hierarchies, all of that heigh
   expect(stoppedAt).toBeLessThan(6288);
   await countsAgree(page);
   await page.getByTestId('hy-more').click();
-  await expect(page.getByTestId('hy-worked')).toHaveText('results from all 6,288', { timeout: LONG });
+  await expect(page.getByTestId('hy-worked')).toHaveText('results from all 2,096', { timeout: LONG });
   await countsAgree(page);
 
   await page.getByTestId('hy-height-5').click();
@@ -444,8 +451,8 @@ test('where harmonics are exact, the ring left is itself the circuit two levels 
   await countsAgree(page);
   const ring = page.getByTestId('hy-rings').getByTestId('hy-card');
   await expect(ring).toHaveCount(1);
-  await expect(ring).toContainText('ring of 27 steps over 24 supertiles');
-  await expect(page.getByTestId('hy-removed')).toContainText('bottom 2 layers forgotten: ring of 27 steps over 24 supertiles');
+  await expect(ring).toContainText('path of 27 steps over 24 supertiles');
+  await expect(page.getByTestId('hy-removed')).toContainText('bottom 2 layers forgotten: path of 27 steps over 24 supertiles');
   await expect(ring).toContainText('itself a circuit');
   await expect(strandCards(page).filter({ hasText: /^27 tiles/ })).toHaveCount(1);
   // the 27 itself fits in one level-2 supertile
@@ -651,4 +658,31 @@ test('the marked path moves with the chooser, and a line or dot clicked chooses 
   await page.getByTestId('hy-flow').locator(`[data-dot="${dot}"]`).dispatchEvent('click');
   await expect.poll(async () => (await pathTypes(page)).split(' ')[5]).toBe(dot!.split(' ')[1]);
   expect(await pathTypes(page)).toBe(await spelledTypes(page));
+});
+
+test('the circuit cards and the not-known line add up to the placements: the 57 at 5 and 6 levels, the 516', async ({ page }) => {
+  const addUp = async (placements: number): Promise<void> => {
+    await expect(page.getByTestId('hy-count')).toHaveAttribute('data-placements', String(placements));
+    await expect(page.getByTestId('hy-overlap')).toHaveCount(0);
+    for (const layers of ['1', '2']) {
+      await page.getByTestId(`hy-layers-${layers}`).click();
+      const cards = await strandCards(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-placements'))));
+      const unknown = num(await attr(page.getByTestId('hy-unknown'), 'data-placements'));
+      expect(cards.reduce((a, b) => a + b, 0) + unknown).toBe(placements);
+      await expect(page.getByTestId('hy-unknown')).toContainText(`${unknown.toLocaleString('en-US')} not known`);
+    }
+  };
+  await page.goto(THE_57);
+  await settled(page);
+  await addUp(160);
+  await page.getByTestId('hy-layers-1').click();
+  await page.getByTestId('hy-height-6').click();
+  await expect(page.getByTestId('hy-count')).toHaveAttribute('data-height', '6', { timeout: LONG });
+  await settled(page);
+  await page.getByTestId('hy-more').click();
+  await expect(page.getByTestId('hy-worked')).toHaveText('results from all 2,096', { timeout: LONG });
+  await addUp(2096);
+  await page.goto('hierarchies.html?rule=023468&combo=120000001&level=5&tiles=516');
+  await settled(page);
+  await addUp(45);
 });
