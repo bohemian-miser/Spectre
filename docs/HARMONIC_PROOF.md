@@ -125,8 +125,9 @@ in excursions out of X and back.
 and suppose every raw level-f visit of A is simulated. Let B be the strand
 of the level-(n+2) T through φ of A's first crossing. Then:
 
-1. B is a circuit, it lies in the level-(n+2) T, and it is born there, in
-   the same child slots as A;
+1. B is a circuit and closes in the level-(n+2) T, in none of its
+   children and through the same child slots as A. As a word it may also
+   close lower somewhere else; the 516 of 120000001 in §7 is such a case;
 2. B read at level j + 2 equals A read at level j for every j ≥ f;
 3. B's raw level-(f+2) visits are the walks of the simulations of A's
    visits, one after another, so its length is the sum of their chords.
@@ -139,13 +140,16 @@ of its crossings, so B is the concatenation of the simulations and comes
 back to φ(p_1) after the last: a circuit. Each simulation is a closed walk
 at X_i followed by one step to X_(i+1), so B's level-(f+2) walk reduces to
 the reduction of X_1 X_2 ... X_m, which is A's reading at level f. Lemma 1
-gives every level above. Every walk stays inside S's pieces, so B lies in
-the level-(n+2) T. It passes through every piece A does, so it is not
-inside one child of that T, and it is born at level n + 2. ∎
+gives every level above. Every walk stays inside S's pieces (a walk that
+would leave them does not count as a simulation), so B lies in the
+level-(n+2) T. It passes through every piece A does, so it is not inside
+one child of that T. ∎
 
-**Definition (harmonic).** Fix f and φ for the combination. B is **the
-harmonic** of A when every raw level-f visit of A is simulated and B is
-the strand of Theorem 1. Nothing in this depends on which circuits the
+**Definition (harmonic).** Fix f and φ for the combination. For A born at
+n ≥ f + 2, B is **the harmonic** of A when every raw level-f visit of A is
+simulated and B is the strand of Theorem 1. (n ≥ f + 2 makes the two agree
+on at least two levels. At n = f + 1 they only share their child slots,
+and spurious partners appear.) Nothing in this depends on which circuits the
 build closes or on the top levels being clean. f and φ are fixed by the
 certificate of §4: f is the lowest level at which one exists.
 
@@ -167,9 +171,11 @@ visits of pieces within d of X) and take each visit two levels down. Each
 level-(f+2) arc splits into level-f arcs inside σ²(S) (`twoDown`), each
 again with its patch. Count them by symbol.
 
-**Lemma C (computed, sampled over supertiles).** For every piece x and its
-ancestor Y two levels up, the pieces within 6 of x lie under pieces within
-2 of Y. Since the substitution decides how the children of a patch meet,
+**Lemma C (sampled).** For every piece x and its ancestor Y two levels up,
+the pieces within 6 of x lie under pieces within 2 of Y. Checked for every
+piece of a level-5 supertile of each type whose radius-6 ball lies inside
+it ([`harmonic-contraction.ts`](../web/circuit-classes/harmonic-contraction.ts)),
+not proved for all. Since the substitution decides how the children of a patch meet,
 the radius-6 patch of x is then a function of the radius-3 patch of Y and
 x's two slots.
 
@@ -217,7 +223,7 @@ These were tried first and fail.
 | φ on every arc of every type (a total simulation), f = 0 to 4 | none exists at any f. A total φ would give every circuit born above f a harmonic, nuggets included |
 | a neighbour across one edge sending the strand straight back (pokes of depth 1), the same for every neighbour type | fails on the 303's arcs: the level-4 walks wind round corners through two or three pieces (17, 11, 10, 17, ... in the 14679) |
 | a reading token by token (σ² of A's reading, rewritten locally) | the reading does not pin B: at level 2 the 57 of level 5 reads the same as the 57, the 447 and the 3,090 of level 7 |
-| symbols with radius-4 patches | the image of a symbol is not yet a function of the symbol (Lemma C needs radius 6 for excursions of depth 3) |
+| φ without the constraint from edges that meet an edge of their own kind reversed | φ then disagrees across those edges, and the matrix counts a closed concatenation of walks that is not a strand (732,816 for the 303's second member instead of 734,256) |
 
 What grows from level to level is the walk of a simulation measured in
 child crossings, as [`FOUNDATIONS.md`](FOUNDATIONS.md) §3 found for single
@@ -235,10 +241,11 @@ sequence of pieces down to a level-f edge and a crossing there. Applying φ
 to that last crossing, and keeping the pieces above, gives a crossing of
 the level-(k+2) edge with the same pieces. For edges this is "push two
 digits under the address", which is how the hexmachine finds chains by
-pushing Psi.0 under a tile's address (kb note of 2026-11-30). So "the same
-circuit two levels up" in the machine is B = φ(A) here, with the machine's
-residual classes as the natural states for a proof that the symbols of §4
-close for every circuit at once rather than chain by chain.
+pushing Psi.0 under a tile's address (kb note of 2026-11-30). That suggests
+taking "the same circuit two levels up" in the machine to be B = φ(A), and
+the machine's residual classes as states for a proof that the symbols of
+§4 close for every circuit at once rather than chain by chain. Neither is
+done here.
 
 ## 7. Four combinations
 
@@ -333,9 +340,30 @@ towards 15 where the 69 starts towards 07. A crossing map simulates A arc
 by arc, in A's order, so it cannot produce B here. What corresponds is a
 whole meander of A round the corner to a whole meander of B. A finite
 description has to take a run round a corner or along a seam as one
-symbol, as the edge machine's residual classes do (§6). This is the
-obstruction for every combination the sweep fails on that I looked at;
-§8 has the counts.
+symbol, as the edge machine's residual classes do (§6). Only 120000001
+has been looked at this closely. Whether the same reason is behind the
+other failures of §8 is not checked.
+
+## 8. Every combination: the sweep
+
+`harmonic-sweep.ts` runs each combination of 023468 in turn, starting from
+the 33 that [`NO_MONSTERS.md`](NO_MONSTERS.md) §2 flags. For each, f runs
+from 0 to 4. At each f, every chain root of the foundations sweep born at
+f + 2 or above takes part, so that it agrees with its harmonic on at least
+two levels. The first f at which all of them close under one φ is kept.
+One line per combination goes to
+`web/circuit-classes/data/harmonic-proof/023468.jsonl`.
+[`harmonic-sweep-summary.ts`](../web/circuit-classes/harmonic-sweep-summary.ts)
+prints the tables: combinations by f, chains certified, members that agree
+or differ with the build, the distinct minimal polynomials, and the first
+reason for each combination with none.
+
+A combination takes from 11 seconds to about 11 minutes, mostly in arc
+consistency over thousands of symbols, and the heavy-job lock is shared
+with other work on this machine. When this page was written the sweep had
+done 000000000, 140000001, 110000001 and 120000001 (§7) and was still
+running. Its results are not in this page. Run the summary for the state
+of the file.
 
 ## 9. What is proved, computed and open
 
@@ -383,4 +411,26 @@ Open:
    level on. Whether φ maps onto the circuits born above f + 4 is the
    statement to prove next, and the edge machine's classes (§6) are the
    states to prove it with.
-4. **Every combination.** §8 lists what the sweep has run.
+4. **Every combination.** The sweep of §8 had finished four combinations when this was written. A combination with no certificate is open, not refuted: per-arc simulation may be the wrong unit there (§7, 120000001).
+
+## 10. Reproducing
+
+```bash
+cd web
+# one chain: closure, phi, matrix, minimal polynomial, lengths, members walked against M^k v
+R=6 KC=2 NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/harmonic-certificate.ts -- 140000001 6 2 303@4
+R=6 K=5 NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/harmonic-certificate.ts -- 110000001 7 3 60@5
+R=6 K=5 NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/harmonic-certificate.ts -- 110000001 7 3 2244@7
+# every chain of some combinations, one phi each (appends to data/harmonic-proof/023468.jsonl)
+NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/harmonic-sweep.ts -- 023468 000000000,140000001
+node_modules/.bin/vite-node circuit-classes/harmonic-sweep-summary.ts -- 023468
+# Lemma C, sampled
+node_modules/.bin/vite-node circuit-classes/harmonic-contraction.ts -- 5 6
+# a pair's raw visits side by side
+node_modules/.bin/vite-node circuit-classes/harmonic-raw-visits.ts -- 120000001 7 3 69@5 5181@7
+npx vitest run src/pages/harmonicProof
+```
+
+Times on the Raspberry Pi: 000000000 in 11 s, 140000001 in 5.5 minutes,
+110000001 in 11 minutes, most of it arc consistency. Nothing above level 7
+is built. Every longer member is a walk of the level-(f+2) borders.
