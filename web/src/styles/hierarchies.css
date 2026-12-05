@@ -178,7 +178,7 @@
 .hy-glance__strand { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
 .hy-glance__one { stroke-width: calc(var(--w) * 0.9); stroke-opacity: 0.6; }
 .hy-glance__two { stroke-width: calc(var(--w) * 2.2); }
-.hy-glance__strand { stroke: var(--accent); stroke-width: calc(var(--w) * 1.8); }
+.hy-glance__strand { stroke-width: calc(var(--w) * 1.8); }
 
 .hy-bar { gap: 6px 16px; }
 .hy-bar h2 { font-variant-numeric: tabular-nums; }
@@ -363,7 +363,7 @@
   stroke-linejoin: round;
   stroke-opacity: 0.6;
 }
-.hy-passing.is-loose { stroke-opacity: 0.45; }
+.hy-passing.is-loose { stroke-opacity: 0.45; stroke-width: calc(var(--hy-thin) * 0.6); }
 .hy-passing.is-other { stroke-opacity: 0.3; }
 .hy-passing.is-picked { stroke-width: var(--hy-thick); stroke-opacity: 1; }
 .hy-halo {
@@ -397,4 +397,21 @@
   .hy .hy-picture { height: 62vh; }
   .hy-count { white-space: normal; }
   .hy-count b { font-size: 44px; }
+}
+
+/* Levels below the layers forgotten: kept in view, plainly left out. */
+.hy-level.is-forgotten,
+.hy-row.is-forgotten { opacity: 0.45; border-style: dashed; filter: grayscale(1); }
+.hy-nested__region.is-forgotten { fill: var(--muted); fill-opacity: 0.5; }
+.hy-glance__one.is-forgotten { stroke: var(--muted); stroke-dasharray: calc(var(--w) * 3) calc(var(--w) * 3); }
+
+.hy-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: normal;
+  color: var(--muted);
+  margin-left: 8px;
+  cursor: pointer;
 }
