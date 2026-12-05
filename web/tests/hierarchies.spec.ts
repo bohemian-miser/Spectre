@@ -663,12 +663,15 @@ test('the marked path moves with the chooser, and a line or dot clicked chooses 
 test('the circuit cards and the not-known line add up to the placements: the 57 at 5 and 6 levels, the 516', async ({ page }) => {
   const addUp = async (placements: number): Promise<void> => {
     await expect(page.getByTestId('hy-count')).toHaveAttribute('data-placements', String(placements));
-    await expect(page.getByTestId('hy-overlap')).toHaveCount(0);
     for (const layers of ['1', '2']) {
       await page.getByTestId(`hy-layers-${layers}`).click();
       const cards = await strandCards(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-placements'))));
       const unknown = num(await attr(page.getByTestId('hy-unknown'), 'data-placements'));
-      expect(cards.reduce((a, b) => a + b, 0) + unknown).toBe(placements);
+      // a placement that gives two circuits is on both cards, and the page says how many there are
+      const overlap = page.getByTestId('hy-overlap');
+      const extra = await overlap.count() ? num(await attr(overlap, 'data-extra')) : 0;
+      if (extra) await expect(overlap).toContainText('give more than one circuit, counted on each');
+      expect(cards.reduce((a, b) => a + b, 0) + unknown - extra).toBe(placements);
       await expect(page.getByTestId('hy-unknown')).toContainText(`${unknown.toLocaleString('en-US')} not known`);
     }
   };

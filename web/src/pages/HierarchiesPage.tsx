@@ -137,8 +137,9 @@ interface Tally {
   readonly strands: readonly (readonly [key: string, hierarchies: number])[];
   /** Hierarchies where every strand through the ring leaves the top supertile, so none is known to close. */
   readonly open: number;
-  /** Hierarchies with more than one strand card: counted on each. */
+  /** Hierarchies with more than one strand card, counted on each, and the counts on cards beyond the first. */
   readonly multi: number;
+  readonly extra: number;
 }
 
 /** Whether a part's strands all leave the top supertile (and it has some). */
@@ -147,17 +148,17 @@ const allOpen = (things: Row['parts'][number]['things']): boolean => things.leng
 /** What the rows worked out give with `layers` forgotten. */
 function tallyOf(rows: ReadonlyMap<number, Row>, layers: 1 | 2): Tally {
   const rings = new Map<string, number>(), strands = new Map<string, number>();
-  let open = 0, multi = 0;
+  let open = 0, multi = 0, extra = 0;
   for (const row of rows.values()) {
     const p = row.parts[layers - 1];
     rings.set(p.ring, (rings.get(p.ring) ?? 0) + 1);
     if (allOpen(p.things)) open++;
     const keys = [...new Set(p.things.map(([k]) => k))].filter((k) => k !== 'open');
-    if (keys.length > 1) multi++;
+    if (keys.length > 1) { multi++; extra += keys.length - 1; }
     for (const key of keys) strands.set(key, (strands.get(key) ?? 0) + 1);
   }
   const most = (m: Map<string, number>): [string, number][] => [...m].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
-  return { worked: rows.size, rings: most(rings), strands: most(strands), open, multi };
+  return { worked: rows.size, rings: most(rings), strands: most(strands), open, multi, extra };
 }
 
 /** The places of the rows that give `key` with `layers` forgotten, in order. */
@@ -560,7 +561,7 @@ export default function HierarchiesPage(): JSX.Element {
                 {tally.strands.map(([key, n]) => { const thing = job.things.get(key); return thing && <Card key={key} thing={thing} hierarchies={n} starts={starts} worked={tally.worked} on={pick === key} asked={asked} tone={tone(key)} onPick={() => toggle(key)} />; })}
                 {!tally.strands.length && <span className="shapes-note">{tally.worked ? 'none' : '…'}</span>}
               </div>
-              {tally.multi > 0 && <span className="shapes-note" data-testid="hy-overlap" data-hierarchies={tally.multi}>{plural(Math.round(tally.multi / starts), 'placement')} give more than one circuit, counted on each</span>}
+              {tally.multi > 0 && <span className="shapes-note" data-testid="hy-overlap" data-hierarchies={tally.multi} data-extra={Math.round(tally.extra / starts)}>{plural(Math.round(tally.multi / starts), 'placement')} give more than one circuit, counted on each</span>}
             </div>
             {flow && circuit && flow.stacks.length > 0 && (
               <div className="hy-group" data-testid="hy-flow-group">
