@@ -408,33 +408,6 @@
   font-weight: 600;
 }
 
-.wk-flow {
-  display: block;
-  font-family: inherit;
-}
-.wk-flow__line {
-  fill: none;
-  stroke: #1c7ed6;
-  stroke-linecap: round;
-}
-.wk-flow__dot {
-  stroke: var(--text, #1d2430);
-  stroke-width: 0.6;
-}
-.wk-flow__behind .wk-flow__line {
-  stroke: var(--muted, #6b7280);
-  opacity: 0.35;
-}
-.wk-flow__behind .wk-flow__dot {
-  opacity: 0.25;
-  stroke: none;
-}
-.wk-flow__head,
-.wk-flow__level {
-  font-size: 8px;
-  fill: var(--muted, #6b7280);
-}
-
 .wk__explore {
   display: flex;
   flex-wrap: wrap;

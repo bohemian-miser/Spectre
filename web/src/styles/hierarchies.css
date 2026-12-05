@@ -154,7 +154,32 @@
   color: var(--muted);
 }
 
-.hy-one { display: grid; gap: 10px; }
+.hy-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.hy-own {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+}
+.hy-own .hy-thumb { width: 44px; height: 44px; flex: none; --tone: var(--text); }
+.hy-choose {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 16px;
+}
+.hy-choose > :first-child { min-width: 0; max-width: 100%; flex: 0 1 auto; }
+.hy-group .wk-flow { width: 400px; max-width: 100%; height: auto; }
+.hy-glance { width: 200px; height: 200px; flex: none; display: block; }
+.hy-glance__tiles { fill: var(--muted); fill-opacity: 0.1; stroke: var(--muted); stroke-opacity: 0.45; stroke-width: calc(var(--w) * 0.5); }
+.hy-glance__one,
+.hy-glance__two,
+.hy-glance__strand { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
+.hy-glance__one { stroke-width: calc(var(--w) * 0.9); stroke-opacity: 0.6; }
+.hy-glance__two { stroke-width: calc(var(--w) * 2.2); }
+.hy-glance__strand { stroke: var(--accent); stroke-width: calc(var(--w) * 1.8); }
+
 .hy-bar { gap: 6px 16px; }
 .hy-bar h2 { font-variant-numeric: tabular-nums; }
 .hy-spelt { font-family: var(--mono); font-size: 12px; color: var(--muted); }

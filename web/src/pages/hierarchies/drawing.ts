@@ -69,6 +69,32 @@ export function originalOf(walker: Walker, circuit: readonly StrandState[], laye
   return { strand: strandPathD(steps, walker.subset), supertiles, boundary, box: expandBox(boxOfPoints(corners), 1.2), centres };
 }
 
+/** The circuit on the tiles of the level-2 supertiles it runs through, with the level-1 and level-2 supertiles outlined. */
+export interface Glance { readonly tiles: string; readonly strand: string; readonly one: string; readonly two: string; readonly box: Box }
+
+export function glanceOf(walker: Walker, circuit: readonly StrandState[]): Glance {
+  const world = worldOf(circuit[0].address);
+  const up = Math.min(2, world.level);
+  const xforms = new Map<string, Affine>();
+  const tiles: { id: string; xform: Affine; address: Address }[] = [];
+  let d = '';
+  for (const address of supertilesOf(circuit, up).values()) {
+    for (const a of below(address, up)) {
+      const id = idOf(a), xform = placed(world, a);
+      xforms.set(id, xform);
+      tiles.push({ id, xform, address: a });
+      d += outlineD(xform);
+    }
+  }
+  let one = '', two = '';
+  for (const e of supertileEdges(tiles, HEX_OUTLINE, world.level)) {
+    const seg = `M${e.x1} ${e.y1}L${e.x2} ${e.y2}`;
+    if (e.level === 1 && up > 1) one += seg; else two += seg;
+  }
+  const steps = circuit.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: xforms.get(idOf(st.address))! }));
+  return { tiles: d, strand: strandPathD(steps, walker.subset), one, two, box: expandBox(boxOfPoints(tiles.map((t) => tileCentre(t.xform))), 1.2) };
+}
+
 /** The similarity (after a flip of y, with `mirror`) that best takes `from` to `to`, and the mean distance left. */
 export function fit(from: readonly Pt[], to: readonly Pt[], mirror: boolean): { by: Affine; miss: number } {
   const n = from.length, sy = mirror ? -1 : 1;

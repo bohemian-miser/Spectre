@@ -68,6 +68,30 @@ export function lowStacks(walker: Walker, circuit: readonly StrandState[], from 
   return { stacks: [...all.stacks].sort((a, b) => a.length - b.length), cut: all.cut };
 }
 
+/**
+ * The tiles of a circuit that a search fixing its first tile finds it from:
+ * the first tile, and every other tile from which the strand reads the same
+ * tile types entered by the same edges, either way round. Each placement of
+ * the circuit is found once from each of them, so a count of the stacks the
+ * first tile can have (`hierarchiesOf`) is this many times the placements.
+ */
+export function startTiles(walker: Walker, circuit: readonly StrandState[]): number {
+  const n = circuit.length;
+  const at = (i: number): StrandState => circuit[((i % n) + n) % n];
+  const exit = (st: StrandState): number => walker.exits[st.address.leaf][st.entry];
+  let k = 0;
+  for (let s = 0; s < n; s++) {
+    let ahead = true, back = true;
+    for (let i = 0; i < n && (ahead || back); i++) {
+      const a = at(i), f = at(s + i), b = at(s - i);
+      ahead &&= f.address.leaf === a.address.leaf && f.entry === a.entry;
+      back &&= b.address.leaf === a.address.leaf && exit(b) === a.entry;
+    }
+    k += Number(ahead) + Number(back);
+  }
+  return k;
+}
+
 /** A placed circuit set off the boundary of its root (`surrounded`), by as many rounds as leave room for `levels` more under it in `startsOver`. */
 export function rooted(states: readonly StrandState[], levels: number): StrandState[] {
   for (const rounds of [2, 1]) {
