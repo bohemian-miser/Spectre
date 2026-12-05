@@ -20,7 +20,7 @@ import type { Box } from '../lib/viewport';
 import { walkerOf, type Walker } from './breakdowns/lift';
 import { placedIn, supertilesOf } from './breakdowns/starts';
 import { LevelPicker, NestedStack, Stepper, spelt } from './hierarchies/Choosers';
-import { originalOf, passingOf, ringOf, type Original, type Passing, type Ring } from './hierarchies/drawing';
+import { detailOf, originalOf, passingOf, ringOf, type Original, type Passing, type Ring } from './hierarchies/drawing';
 import type { Place, Reply, Request, Row, Thing } from './hierarchies/job';
 import { CAP, remove, ringKey, type Removed, type WalkProgress } from './hierarchies/outcomes';
 import { CHOOSERS, MOST_ABOVE, readState, span, stackOf, writeState, type Chooser, type PageState } from './hierarchies/stacks';
@@ -244,8 +244,31 @@ function OriginalPicture({ original, fitKey }: { original: Original; fitKey: str
   );
 }
 
+/** A long strand is drawn tile centre to tile centre until a tile is this many pixels wide, and curved through each tile in view from there. */
+const FINE_FROM = 5;
+
+/**
+ * The strands of one kind through the ring. The runs too long to draw curved
+ * as a whole are drawn curved where they are in `view` once `fine`, from a
+ * path worked out for a box around the view and kept until the view leaves it.
+ */
+function PassingPath({ p, subset, view, fine, className, stroke }: { p: Passing; subset: readonly number[]; view: Box; fine: boolean; className: string; stroke: string }): JSX.Element {
+  const kept = useRef<{ p: Passing; box: Box; d: string } | null>(null);
+  let long = p.coarse;
+  if (fine && p.long.length) {
+    const k = kept.current;
+    if (!k || k.p !== p || view.min.x < k.box.min.x || view.min.y < k.box.min.y || view.max.x > k.box.max.x || view.max.y > k.box.max.y) {
+      const mx = (view.max.x - view.min.x) / 2, my = (view.max.y - view.min.y) / 2;
+      const box = { min: { x: view.min.x - mx, y: view.min.y - my }, max: { x: view.max.x + mx, y: view.max.y + my } };
+      kept.current = { p, box, d: detailOf(p, subset, box) };
+    }
+    long = kept.current!.d;
+  }
+  return <path d={p.d + long} className={className} style={{ stroke }} data-testid="hy-passing" data-key={p.key} data-fine={fine || !p.long.length} />;
+}
+
 /** The supertiles left as tiles, the circuit's way through them, and the strands of the tiling above that run through them; fitted to the strand picked, or to the ring. */
-function LeftPicture({ ring, passing, picked, fitKey, tone }: { ring: Ring; passing: readonly Passing[]; picked: string | null; fitKey: string; tone(key: string): string }): JSX.Element {
+function LeftPicture({ ring, passing, picked, fitKey, tone, subset }: { ring: Ring; passing: readonly Passing[]; picked: string | null; fitKey: string; tone(key: string): string; subset: readonly number[] }): JSX.Element {
   const focus = passing.find((p) => p.key === picked);
   const box = focus ? union(ring.box, focus.box) : ring.box;
   const cx = (ring.box.min.x + ring.box.max.x) / 2, cy = (ring.box.min.y + ring.box.max.y) / 2;
@@ -254,12 +277,14 @@ function LeftPicture({ ring, passing, picked, fitKey, tone }: { ring: Ring; pass
     <PanZoom className="hy-picture" fitBounds={box} fitKey={`${fitKey}/${focus ? focus.key : ''}`} padding={0.04} maxScale={400} showControls ariaLabel="What is left: wheel or pinch to zoom, drag to pan">
       {(api) => {
         const k = api.camera.scale || 1;
+        const view = { min: { x: -api.camera.x / k, y: -api.camera.y / k }, max: { x: (api.size.width - api.camera.x) / k, y: (api.size.height - api.camera.y) / k } };
+        const fine = k * ring.size * Math.sqrt(3) >= FINE_FROM;
         return (
-          <svg data-testid="hy-left" data-focus={focus?.key ?? ''} style={{ ['--u' as string]: ring.size, ['--hy-thin' as string]: Math.max(ring.size * 0.05, 1.3 / k), ['--hy-thick' as string]: Math.max(ring.size * 0.13, 2.8 / k), ['--hy-edge' as string]: Math.max(ring.size * 0.04, 1 / k) }}>
+          <svg data-testid="hy-left" data-scale={k} data-tile={ring.size * Math.sqrt(3)} data-focus={focus?.key ?? ''} style={{ ['--u' as string]: ring.size, ['--hy-thin' as string]: Math.max(ring.size * 0.05, 1.3 / k), ['--hy-thick' as string]: Math.max(ring.size * 0.13, 2.8 / k), ['--hy-edge' as string]: Math.max(ring.size * 0.04, 1 / k) }}>
             <g transform={`translate(${api.camera.x} ${api.camera.y}) scale(${k})`}>
               {ring.hexes.map((h, i) => <path key={i} d={h.d} className={`hy-super${h.tone === null ? ' is-muted' : ''}`} style={h.tone === null ? undefined : ({ '--tone': circuitHueColor(h.tone) } as CSSProperties)} />)}
               {focus && <path d={focus.tiles} className="hy-under" />}
-              {passing.map((p) => <path key={p.key} d={p.d} className={`hy-passing${p.key === picked ? ' is-picked' : focus ? ' is-other' : ''}${p.end === 'circuit' ? '' : ' is-loose'}`} style={{ stroke: tone(p.key) }} data-testid="hy-passing" data-key={p.key} />)}
+              {passing.map((p) => <PassingPath key={p.key} p={p} subset={subset} view={view} fine={fine} className={`hy-passing${p.key === picked ? ' is-picked' : focus ? ' is-other' : ''}${p.end === 'circuit' ? '' : ' is-loose'}`} stroke={tone(p.key)} />)}
               <path d={ring.strand + ring.off} className="hy-ring__strand" data-testid="hy-ring-walk" />
               {radius * k < 60 && <circle cx={cx} cy={cy} r={Math.max(radius, 22 / k)} className="hy-halo" data-testid="hy-halo" />}
             </g>
@@ -469,7 +494,7 @@ export default function HierarchiesPage(): JSX.Element {
           {tally.open > 0 && (
             <div className={`hy-unknown${pick === 'open' ? ' is-on' : ''}`} data-testid="hy-unknown" data-hierarchies={tally.open}>
               <span><b>{count(tally.open)}</b> not known at {plural(high!, 'level')}: a strand leaves the top supertile</span>
-              <button type="button" aria-pressed={pick === 'open'} onClick={() => toggle('open')} data-testid="hy-unknown-pick">show them</button>
+              <button type="button" aria-pressed={pick === 'open'} onClick={() => toggle('open')} data-testid="hy-unknown-pick">step through them</button>
               {lowest !== null && high! < lowest + MOST_ABOVE && <button type="button" className="hy-up" onClick={() => heightChosen(high! + 1)} data-testid="hy-up">Look {plural(high! + 1, 'level')} high</button>}
             </div>
           )}
@@ -509,7 +534,7 @@ export default function HierarchiesPage(): JSX.Element {
               </div>
               <div className="hy-panel" data-testid="hy-removed">
                 <span className="hy-panel__name">{layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}{part?.ring ? `: ${nameOf('ring', part.removed.visits.length, part.removed.supertiles)}` : ''}</span>
-                {part?.ring ? <LeftPicture ring={part.ring} passing={part.passing} picked={pick} fitKey={fitKey} tone={tone} /> : <span className="hy-none" data-testid="hy-none">{part ? 'inside one supertile' : `this hierarchy has ${plural(text.length / 2, 'level')}`}</span>}
+                {part?.ring ? <LeftPicture ring={part.ring} passing={part.passing} picked={pick} fitKey={fitKey} tone={tone} subset={asked.subset} /> : <span className="hy-none" data-testid="hy-none">{part ? 'inside one supertile' : `this hierarchy has ${plural(text.length / 2, 'level')}`}</span>}
                 <span className="hy-through" data-testid="hy-through">
                   {part?.passing.map((p) => (
                     <button key={p.key} type="button" className="hy-chip" aria-pressed={pick === p.key} style={{ ['--tone' as string]: tone(p.key) }} onClick={() => toggle(p.key)} data-key={p.key}>

@@ -191,6 +191,28 @@ test('only the layer control changes the layers forgotten', async ({ page }) => 
   }
 });
 
+/**
+ * The longest straight piece of any passing strand, in screen pixels. A strand
+ * curves through every tile; it may be drawn tile centre to tile centre only
+ * while a tile is too small on screen for that to show.
+ */
+async function longestStraight(page: Page): Promise<number> {
+  return page.getByTestId('hy-left').evaluate((svg) => {
+    const scale = Number(svg.getAttribute('data-scale'));
+    let longest = 0;
+    for (const path of svg.querySelectorAll('[data-testid="hy-passing"]')) {
+      for (const sub of (path.getAttribute('d') ?? '').split('M')) {
+        if (!sub.includes('L')) continue;
+        const n = (sub.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+        for (let i = 2; i + 1 < n.length; i += 2) longest = Math.max(longest, Math.hypot(n[i] - n[i - 2], n[i + 1] - n[i - 1]) * scale);
+      }
+    }
+    return longest;
+  });
+}
+/** A straight piece longer than this shows as one. */
+const STRAIGHT = 6;
+
 /** Whether box `inner` lies inside box `outer`, give or take `slack` pixels. */
 function inside(inner: { x: number; y: number; width: number; height: number }, outer: { x: number; y: number; width: number; height: number }, slack = 3): boolean {
   return inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
@@ -227,6 +249,7 @@ test('a picked card is visibly picked, shows its strand whole over the ring, and
       for (const hex of await left.locator('.hy-super:not(.is-muted)').all()) expect(inside((await hex.boundingBox())!, frame)).toBe(true);
     }).toPass({ timeout: 10_000 });
     expect(await left.locator('.hy-super:not(.is-muted)').count()).toBeGreaterThan(0);
+    expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
     await expect(left.getByTestId('hy-ring-walk')).toHaveCount(1);
     // a second click unpicks
     await card.locator('button').click();
@@ -473,4 +496,55 @@ test('a phone-wide window has no sideways scroll, and the dark theme draws', asy
   const colours = await page.evaluate(() => { const s = getComputedStyle(document.body); return [s.backgroundColor, s.color]; });
   expect(lum(colours[0])).toBeLessThan(lum(colours[1]));
   await countsAgree(page);
+});
+
+test('a long strand is drawn curved through the tiles wherever a tile is big enough to see', async ({ page }) => {
+  // the 57 seven levels high, in a hierarchy with the 14,679 through two of the ring's three supertiles
+  await page.goto(`${THE_57}&height=7&h=75560037660407`);
+  await settled(page);
+  const left = page.getByTestId('hy-left');
+  const long = left.locator('[data-testid="hy-passing"][data-key^="14679."]');
+  await expect(long).toHaveCount(1);
+  // nothing picked: the ring fills the picture, and the strand crosses its supertiles as a strand
+  const tile = async (): Promise<number> => Number(await left.getAttribute('data-scale')) * Number(await left.getAttribute('data-tile'));
+  expect(await tile()).toBeGreaterThan(40);
+  await expect(long).toHaveAttribute('data-fine', 'true');
+  expect(await long.getAttribute('d')).toContain('C');
+  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
+  // picked: the whole of it, with tiles too small for a curve to show
+  await page.getByTestId('hy-through').locator('[data-key^="14679."]').click();
+  await expect(left).toHaveAttribute('data-focus', /^14679\./);
+  await expect.poll(tile).toBeLessThan(5);
+  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
+  // zoomed in on the picked strand, and panned: curved again, in whatever part is in view
+  const zoom = page.getByTestId('hy-removed').getByRole('button', { name: /zoom in/i });
+  for (let i = 0; i < 12; i++) await zoom.click();
+  await expect.poll(tile).toBeGreaterThan(20);
+  await expect(long).toHaveAttribute('data-fine', 'true');
+  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
+  const frame = (await left.boundingBox())!;
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.move(frame.x + frame.width * 0.8, frame.y + frame.height * 0.8);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width * 0.2, frame.y + frame.height * 0.2, { steps: 5 });
+    await page.mouse.up();
+    expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
+    expect(await long.getAttribute('d')).toContain('C');
+  }
+  // the cards' small pictures: a straight piece there is under a pixel or two
+  const thumbs = await page.locator('.hy-card .hy-thumb').evaluateAll((els) => els.map((svg) => {
+    const path = svg.querySelector('path');
+    const box = (svg as SVGSVGElement).viewBox?.baseVal;
+    if (!path || !box) return 0;
+    const scale = Math.min(svg.clientWidth / box.width, svg.clientHeight / box.height);
+    let longest = 0;
+    for (const sub of (path.getAttribute('d') ?? '').split('M')) {
+      if (!sub.includes('L')) continue;
+      const n = (sub.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+      for (let i = 2; i + 1 < n.length; i += 2) longest = Math.max(longest, Math.hypot(n[i] - n[i - 2], n[i + 1] - n[i - 1]) * scale);
+    }
+    return longest;
+  }));
+  expect(thumbs.length).toBeGreaterThan(3);
+  for (const t of thumbs) expect(t).toBeLessThan(STRAIGHT);
 });

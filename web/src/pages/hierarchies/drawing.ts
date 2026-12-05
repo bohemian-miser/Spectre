@@ -160,7 +160,10 @@ export function circuitThumb(walker: Walker, states: readonly StrandState[], cur
   return { d, box, width: Math.max(box.max.x - box.min.x, box.max.y - box.min.y) };
 }
 
-/** The strands of one kind through a ring, as one path. */
+/** One tile of a strand as `strandPathD` takes it. */
+interface Step { readonly type: HexType; readonly entry: number; readonly exit: number; readonly xform: Affine }
+
+/** The strands of one kind through a ring. */
 export interface Passing {
   readonly key: string;
   readonly end: Through['end'];
@@ -168,32 +171,54 @@ export interface Passing {
   readonly length: number;
   /** The most of the ring's supertiles one of them runs through. */
   readonly on: number;
+  /** The runs of up to `OUTLINED` tiles, curved through each tile. */
   readonly d: string;
-  /** The outlines of their tiles; empty past `OUTLINED` tiles. */
+  /** The longer runs tile centre to tile centre: right while a tile is a few pixels wide, and no closer. */
+  readonly coarse: string;
+  /** The tiles of the longer runs, for `detailOf`. */
+  readonly long: readonly { readonly steps: readonly Step[]; readonly centres: readonly Pt[] }[];
+  /** The outlines of the tiles of the runs in `d`. */
   readonly tiles: string;
   readonly box: Box;
 }
 
-/** Strands longer than this are drawn without their tiles. */
+/** Runs longer than this are drawn whole only centre to centre, and without their tiles. */
 const OUTLINED = 4000;
 
 /** The strands through a ring, one entry per key, laid where `ringOf` laid the ring (`Ring.by`). */
 export function passingOf(walker: Walker, removed: Removed, by: Affine): Passing[] {
-  const out = new Map<string, { key: string; end: Through['end']; length: number; on: number; d: string; tiles: string; box: Box }>();
-  const world = removed.visits.length ? worldOf(removed.visits[0].address) : null;
+  const out = new Map<string, { key: string; end: Through['end']; length: number; on: number; d: string; coarse: string; long: { steps: Step[]; centres: Pt[] }[]; tiles: string; box: Box }>();
   for (const t of removed.through) {
     for (const run of tilesOf(walker, t)) {
-      const thumb = circuitThumb(walker, run.states, OUTLINED, by, run.closed);
-      const tiles = world && run.states.length <= OUTLINED ? run.states.map((st) => outlineD(mul(by, placed(world, st.address)))).join('') : '';
-      const p = out.get(t.key);
-      if (!p) out.set(t.key, { key: t.key, end: t.end, length: t.length, on: t.on, d: thumb.d, tiles, box: thumb.box });
+      const world = worldOf(run.states[0].address);
+      const steps = run.states.map((st): Step => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: mul(by, placed(world, st.address)) }));
+      const centres = steps.map((st) => tileCentre(st.xform));
+      const short = steps.length <= OUTLINED;
+      const box = expandBox(boxOfPoints(centres), 1);
+      let p = out.get(t.key);
+      if (!p) out.set(t.key, p = { key: t.key, end: t.end, length: t.length, on: t.on, d: '', coarse: '', long: [], tiles: '', box });
       else {
-        p.d += thumb.d;
-        p.tiles += tiles;
         p.on = Math.max(p.on, t.on);
-        p.box = { min: { x: Math.min(p.box.min.x, thumb.box.min.x), y: Math.min(p.box.min.y, thumb.box.min.y) }, max: { x: Math.max(p.box.max.x, thumb.box.max.x), y: Math.max(p.box.max.y, thumb.box.max.y) } };
+        p.box = { min: { x: Math.min(p.box.min.x, box.min.x), y: Math.min(p.box.min.y, box.min.y) }, max: { x: Math.max(p.box.max.x, box.max.x), y: Math.max(p.box.max.y, box.max.y) } };
+      }
+      if (short) {
+        p.d += `${strandPathD(steps, walker.subset)} `;
+        p.tiles += steps.map((st) => outlineD(st.xform)).join('');
+      } else {
+        p.coarse += `M${centres.map((c) => `${c.x.toFixed(2)} ${c.y.toFixed(2)}`).join('L')}${run.closed ? 'Z' : ''}`;
+        p.long.push({ steps, centres });
       }
     }
   }
   return [...out.values()];
+}
+
+/** The longer runs of `p` inside `box`, curved through each tile: what `coarse` stands for, at the detail a close view needs. */
+export function detailOf(p: Passing, subset: readonly number[], box: Box): string {
+  let d = '';
+  for (const run of p.long) {
+    const inside = run.steps.filter((_, i) => { const c = run.centres[i]; return c.x >= box.min.x && c.x <= box.max.x && c.y >= box.min.y && c.y <= box.max.y; });
+    if (inside.length) d += `${strandPathD(inside, subset)} `;
+  }
+  return d;
 }

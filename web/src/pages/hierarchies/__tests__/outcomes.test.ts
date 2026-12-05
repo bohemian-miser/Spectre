@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { strandFrom, walkerOf } from '../../breakdowns/lift';
 import { hierarchiesOf, placedIn } from '../../breakdowns/starts';
 import { backwards, mirrored } from '../../repeats/word';
-import { circuitThumb, fit, originalOf, passingOf, ringOf, tonesOf } from '../drawing';
+import { circuitThumb, detailOf, fit, originalOf, passingOf, ringOf, tonesOf } from '../drawing';
 import { circuitOf, serve, type Reply, type Request, type Row, type Thing } from '../job';
 import { circuitKey, findStacks, remove, tilesOf, walkStacks } from '../outcomes';
 import { MOST_ABOVE, atHeight, ordered, stackOf } from '../stacks';
@@ -229,6 +229,8 @@ describe('serve', () => {
 });
 
 describe('passingOf', () => {
+  const straight = (d: string): number => (d.match(/L/g) ?? []).length;
+
   it('draws the strands through the ring once per kind, the tiles of a short one under it', () => {
     const texts = atHeight(ordered(drain(findStacks(walker, c57, 6, MOST_ABOVE)).value.stacks), 6);
     const placed = placedIn(walker, c57[0], stackOf(texts[0])!, 58).states;
@@ -237,9 +239,29 @@ describe('passingOf', () => {
     const passing = passingOf(walker, removed, ring.by);
     expect(passing.map((p) => p.key).sort()).toEqual([...new Set(removed.through.map((t) => t.key))].sort());
     for (const p of passing) {
-      expect(p.d.startsWith('M')).toBe(true);
+      expect((p.d + p.coarse).startsWith('M')).toBe(true);
       expect(p.box.max.x).toBeGreaterThan(p.box.min.x);
+      expect(straight(p.d)).toBe(0);
       if (p.end === 'circuit' && p.length <= 4000) expect(p.tiles.split('Z').length - 1).toBe(p.length);
     }
+  });
+
+  it('keeps a long strand centre to centre as a whole, and curved through each tile of any part asked for', () => {
+    // the 57 seven levels high with the 14,679 through its ring
+    const placed = placedIn(walker, c57[0], stackOf('75560037660407')!, 58).states;
+    const removed = remove(walker, placed, 1);
+    const ring = ringOf(walker, removed.visits)!;
+    const long = passingOf(walker, removed, ring.by).find((p) => p.length === 14679)!;
+    expect(long.d).toBe('');
+    expect(straight(long.coarse)).toBe(14678);
+    expect(long.long[0].steps).toHaveLength(14679);
+    const near = { min: { x: ring.box.min.x - 4, y: ring.box.min.y - 4 }, max: { x: ring.box.max.x + 4, y: ring.box.max.y + 4 } };
+    const detail = detailOf(long, walker.subset, near);
+    expect(straight(detail)).toBe(0);
+    const curves = (detail.match(/C/g) ?? []).length;
+    expect(curves).toBeGreaterThan(2);
+    expect(curves).toBeLessThan(400);
+    expect((detailOf(long, walker.subset, long.box).match(/C/g) ?? []).length).toBe(14679);
+    expect(detailOf(long, walker.subset, { min: { x: 1e6, y: 1e6 }, max: { x: 2e6, y: 2e6 } })).toBe('');
   });
 });
