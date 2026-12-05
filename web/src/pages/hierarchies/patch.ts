@@ -35,7 +35,7 @@ const IDENTITY: Affine = [1, 0, 0, 0, 1, 0];
 export type Anchor = 'circuit' | 'top';
 
 /** The outline of one supertile the circuit's first tile sits in. */
-export interface Xray { readonly level: number; readonly type: HexType; readonly d: string; readonly box: Box }
+export interface Xray { readonly level: number; readonly type: HexType; readonly d: string; readonly box: Box; /** Its highest point, for a label. */ readonly top: { readonly x: number; readonly y: number } }
 
 export interface Patch {
   readonly text: string;
@@ -58,9 +58,9 @@ export const ancestor = (a: Address, level: number): Address => ({ leaf: typeAt(
 const loopD = (pts: readonly { x: number; y: number }[]): string => `M${pts.map((p) => `${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join('L')}Z`;
 
 /** The outline of a node, placed by `x`, as a path and its box. */
-export function outlineD(node: TileNode, x: Affine): { d: string; box: Box } {
+export function outlineD(node: TileNode, x: Affine): { d: string; box: Box; top: { x: number; y: number } } {
   const pts = outlineOf(node, 'hex').full.map((p) => transPt(x, p));
-  return { d: loopD(pts), box: boxOfPoints(pts) };
+  return { d: loopD(pts), box: boxOfPoints(pts), top: pts.reduce((a, p) => (p.y < a.y ? p : a), pts[0]) };
 }
 
 /** The circuit in hierarchy `text`, in the frame `anchor` names; null when the circuit does not close in it. */

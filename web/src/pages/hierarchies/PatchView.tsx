@@ -76,7 +76,9 @@ export function PatchView(props: PatchViewProps): JSX.Element {
   const size = ground?.size ?? 1;
   const strongChords = level === 0 && pick ? ground?.chords.find((c) => c.key === pick) : undefined;
   const picked = level > 0 && above ? above.passing.find((p) => p.key === pick) : undefined;
-  const toneOf = (key: string, end: string): string => (end === 'circuit' ? tone(key) : GREY);
+  // with supertiles, only the results (the strands through the supertiles the circuit passes through) are coloured
+  const results = level > 0 && above ? new Set(above.passing.map((p) => p.key)) : null;
+  const toneOf = (key: string, end: string): string => (end === 'circuit' && (!results || results.has(key)) ? tone(key) : GREY);
   return (
     <PanZoom className="hy-picture hy-view" fitBounds={props.fitBox} fitKey={props.fitKey} padding={0.04} maxScale={400} minScale={0.002} showControls apiRef={props.apiRef} onCameraChange={props.onCameraChange} ariaLabel={props.label ?? 'The hierarchy: wheel or pinch to zoom, drag to pan'}>
       {(api) => {
@@ -87,7 +89,8 @@ export function PatchView(props: PatchViewProps): JSX.Element {
           '--u': size,
           '--hy-chord': Math.max(size * 0.07, 1.1 / k),
           '--hy-edge': Math.max(size * 0.03, 0.6 / k),
-          '--hy-thick': Math.max(size * 0.16, 3 / k),
+          '--hy-thick': Math.max(size * (level ? 0.09 : 0.16), 2.6 / k),
+          '--hy-thin': Math.max(0.08, 1.2 / k),
           '--hy-px': 1 / k,
         } as CSSProperties;
         return (
@@ -96,20 +99,26 @@ export function PatchView(props: PatchViewProps): JSX.Element {
               {ground?.tiles.map((t) => <path key={t.type} d={t.d} className="hy-ground" style={{ fill: tileColor(t.type) }} />)}
               {above && <path d={above.through} className="hy-shade" data-testid="hy-through-shade" />}
               {ground?.chords.map((c) => (
-                <path key={c.key} d={c.d} className={`hy-faint${c.end === 'circuit' ? '' : ' is-grey'}`} style={{ stroke: toneOf(c.key, c.end) }} data-key={c.key} data-tone={toneOf(c.key, c.end)} />
+                <path key={c.key} d={c.d} className={`hy-faint${toneOf(c.key, c.end) === GREY ? ' is-grey' : ''}`} style={{ stroke: toneOf(c.key, c.end) }} data-key={c.key} data-tone={toneOf(c.key, c.end)} />
               ))}
               {patch.xray.filter((x) => x.level > level).map((x) => (
-                <path key={x.level} d={x.d} className={`hy-xray${x.level === lit ? ' is-lit' : ''}${x.level === marked ? ' is-marked' : ''}`} style={{ strokeWidth: (0.8 + 0.55 * x.level + (x.level === lit ? 2 : 0)) / k }} data-testid="hy-xray" data-level={x.level} data-type={x.type} />
+                <path key={x.level} d={x.d} className={`hy-xray${x.level === lit ? ' is-lit' : ''}${x.level === marked ? ' is-marked' : ''}`} style={{ strokeWidth: (1.2 + 0.8 * x.level + (x.level === lit ? 2 : 0)) / k }} data-testid="hy-xray" data-level={x.level} data-type={x.type} />
               ))}
-              {level === 0 && (
+              {level === 0 ? (
                 <>
                   <path d={patch.strand} className="hy-casing" />
                   <path d={patch.strand} className="hy-strong is-circuit" data-key={patch.key} data-testid="hy-circuit-strand" />
                 </>
-              )}
+              ) : <path d={patch.strand} className="hy-under-circuit" data-testid="hy-circuit-strand" />}
               {strongChords && <path d={strongChords.d} className="hy-strong" style={{ stroke: tone(strongChords.key) }} data-key={strongChords.key} />}
               {picked && <PassingPath p={picked} subset={subset} view={view} fine={fine} className={`hy-strong${picked.end === 'circuit' ? '' : ' is-loose'}`} stroke={picked.end === 'circuit' ? tone(picked.key) : GREY} />}
             </g>
+            {patch.xray.filter((x) => x.level > level).map((x) => (
+              <g key={x.level} className={`hy-xray-tag${x.level === lit ? ' is-lit' : ''}${x.level === marked ? ' is-marked' : ''}`} transform={`translate(${api.camera.x + x.top.x * k} ${api.camera.y + x.top.y * k})`} data-level={x.level}>
+                <circle r={9} />
+                <text textAnchor="middle" dominantBaseline="central">{x.level}</text>
+              </g>
+            ))}
           </svg>
         );
       }}

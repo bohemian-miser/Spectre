@@ -128,10 +128,16 @@ function nameOf(kind: Kind, size: number, supertiles = size): string {
   return supertiles < size ? `passes through ${plural(supertiles, 'supertile')}, ${count(size)} steps` : `passes through ${plural(supertiles, 'supertile')}`;
 }
 
-/** A colour per circuit, by its place among the circuits met, shortest first; anything else is grey. */
-function tonesOf(circuits: readonly (readonly [key: string, size: number])[]): (key: string) => string {
-  const keys = [...new Map(circuits).entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(([key]) => key);
+/**
+ * A colour per circuit: the results' circuits by their place among them,
+ * shortest first, then any other circuit drawn after them, so that drawing
+ * another hierarchy never changes a result's colour. Anything else is grey.
+ */
+function tonesOf(results: readonly (readonly [key: string, size: number])[], others: readonly (readonly [key: string, size: number])[]): (key: string) => string {
+  const order = (list: readonly (readonly [string, number])[]): string[] => [...new Map(list).entries()].sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1)).map(([key]) => key);
+  const keys = order(results);
   const at = new Map(keys.map((key, i) => [key, i]));
+  for (const key of order(others)) if (!at.has(key)) at.set(key, at.size);
   return (key) => (at.has(key) ? circuitHueColor(at.get(key)!) : 'var(--muted)');
 }
 
@@ -284,7 +290,7 @@ function LevelPicture({ patch, level }: { patch: Patch; level: number }): JSX.El
   const slot = stackOf(patch.text)![level - 1].slot;
   const x = patch.xray[level - 1];
   return (
-    <svg className="hy-levelpic" viewBox={boxView(expandBox(x.box, 0.04 * (x.box.max.x - x.box.min.x)))} data-testid={`hy-levelpic-${level}`} aria-hidden="true">
+    <svg className="hy-levelpic" viewBox={boxView(expandBox(union(x.box, patch.box), 0.04 * (x.box.max.x - x.box.min.x)))} data-testid={`hy-levelpic-${level}`} aria-hidden="true">
       <path d={x.d} className="hy-levelpic__outer" />
       {parts.map((p) => <path key={p.slot} d={p.d} className={`hy-levelpic__part${p.slot === slot ? ' is-in' : ''}`} />)}
       <path d={patch.strand} className="hy-levelpic__circuit" />
@@ -415,9 +421,9 @@ export default function HierarchiesPage(): JSX.Element {
   const here = !!pick && !!shown?.removed && (shown.ring === pick || shown.through.some((p) => p.key === pick));
 
   const tone = useMemo(
-    () => tonesOf([
-      ...[...job.things.values()].filter((t) => t.kind === 'circuit').map((t) => [t.key, t.size] as const),
+    () => tonesOf([...job.things.values()].filter((t) => t.kind === 'circuit').map((t) => [t.key, t.size] as const), [
       ...[shown, shownB, beforeB].flatMap((d) => (d?.through ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
+      ...[shown, shownB, beforeB].flatMap((d) => (d?.ground?.chords ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
     ]),
     [job.things, job.version, shown, shownB, beforeB], // eslint-disable-line react-hooks/exhaustive-deps
   );
