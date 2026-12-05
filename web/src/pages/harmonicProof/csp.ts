@@ -1,0 +1,88 @@
+/**
+ * Arc consistency and search for a partial simulation phi: values only on
+ * the crossings of a given set of level-f arcs, every one of which must be
+ * walked again at level f + 2 (`stops`).
+ */
+import type { HexType } from '../../core';
+import type { State } from '../period/period';
+import { neighboursByEdge } from './adjacency';
+import { PieceGraph, edgeClasses, edgeOfPos, offsets, stops, stopsIn, stopsOnGraph, type Context } from './simulation';
+
+export interface Arc { readonly T: HexType; readonly p: number; readonly q: number; readonly ctx?: Context; readonly at?: { g: PieceGraph; id: string; depth: number } }
+
+export interface PartialPhi {
+  /** canonical crossing -> value at f + 2 (in the representative's orientation) */
+  readonly values: Map<string, number>;
+  /** (T, j, i) -> value at f + 2 */
+  get(T: HexType, j: number, i: number): number | undefined;
+}
+
+export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: Map<string, Set<number>>, cap = 2):
+  { ok: boolean; solutions: PartialPhi[]; domains: Map<string, Set<number>>; wiped?: string } {
+  const nb = neighboursByEdge();
+  const { find } = edgeClasses(lo, hi, nb);
+  const canon = (T: HexType, j: number, i: number) => {
+    const [r, fl] = find(`${T}.${j}`);
+    const m = lo[T].perEdge[j], M = hi[T].perEdge[j];
+    return { key: `${r}#${fl ? m - 1 - i : i}`, to: (v: number) => (fl ? M - 1 - v : v), from: (v: number) => (fl ? M - 1 - v : v) };
+  };
+  // relation per arc: pairs (vp, vq) in the arc's own orientation
+  const rels: { a: ReturnType<typeof canon>; b: ReturnType<typeof canon>; pairs: Map<number, Set<number>> }[] = [];
+  const domains = new Map<string, Set<number>>();
+  for (const arc of arcs) {
+    const o = offsets(lo[arc.T]);
+    const P = edgeOfPos(o, arc.p), Q = edgeOfPos(o, arc.q);
+    const a = canon(arc.T, P.j, P.i), b = canon(arc.T, Q.j, Q.i);
+    const pairs = new Map<number, Set<number>>();
+    for (let v = 0; v < hi[arc.T].perEdge[P.j]; v++) {
+      const s = arc.at ? stopsOnGraph(hi, arc.at.g, arc.at.id, P.j, v, Q.j, arc.at.depth) : arc.ctx ? stopsIn(hi, arc.ctx, arc.T, P.j, v, Q.j) : stops(hi, nb, arc.T, P.j, v, Q.j);
+      if (s.length) pairs.set(v, new Set(s.map((x) => x.at)));
+    }
+    rels.push({ a, b, pairs });
+    for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, new Set(Array.from({ length: hi[arc.T].perEdge[c === a ? P.j : Q.j] }, (_, v) => c.to(v))));
+  }
+  if (initial) for (const [k, s] of initial) if (domains.has(k)) domains.set(k, new Set([...domains.get(k)!].filter((v) => s.has(v))));
+  const ac = (dom: Map<string, Set<number>>): string | null => {
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const { a, b, pairs } of rels) {
+        const da = dom.get(a.key)!, db = dom.get(b.key)!;
+        const keepA = new Set<number>(), keepB = new Set<number>();
+        for (const va of da) {
+          const s = pairs.get(a.from(va));
+          if (!s) continue;
+          for (const vq of s) {
+            const vb = b.to(vq);
+            if (db.has(vb)) { keepA.add(va); keepB.add(vb); }
+          }
+        }
+        if (keepA.size !== da.size) { dom.set(a.key, keepA); changed = true; }
+        if (keepB.size !== db.size) { dom.set(b.key, keepB); changed = true; }
+        if (!keepA.size) return a.key;
+        if (!keepB.size) return b.key;
+      }
+    }
+    return null;
+  };
+  const wiped = ac(domains);
+  if (wiped) return { ok: false, solutions: [], domains, wiped };
+  const solutions: PartialPhi[] = [];
+  const rec = (dom: Map<string, Set<number>>): void => {
+    if (solutions.length >= cap) return;
+    let pick: string | null = null;
+    for (const [k, s] of dom) if (s.size > 1 && (!pick || s.size < dom.get(pick)!.size)) pick = k;
+    if (!pick) {
+      const values = new Map([...dom].map(([k, s]) => [k, [...s][0]]));
+      solutions.push({ values, get: (T, j, i) => { const c = canon(T, j, i); const v = values.get(c.key); return v === undefined ? undefined : c.from(v); } });
+      return;
+    }
+    for (const v of dom.get(pick)!) {
+      const d = new Map([...dom].map(([k, s]) => [k, new Set(s)]));
+      d.set(pick, new Set([v]));
+      if (!ac(d)) rec(d);
+      if (solutions.length >= cap) return;
+    }
+  };
+  rec(domains);
+  return { ok: solutions.length > 0, solutions, domains };
+}
