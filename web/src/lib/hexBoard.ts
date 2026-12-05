@@ -27,7 +27,7 @@ export interface BoardWorld {
 }
 
 /** The node at slot path `id` inside the world's root, and its placement. */
-function nodeAt(world: BoardWorld, id: string): { node: TileNode; x: Affine } {
+export function nodeAt(world: BoardWorld, id: string): { node: TileNode; x: Affine } {
   let node: TileNode = buildSystem('hex', world.level)[world.root];
   let x: Affine = [1, 0, 0, 0, 1, 0];
   for (const s of id === '' ? [] : id.split('.').map(Number)) {

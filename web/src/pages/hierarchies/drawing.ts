@@ -114,17 +114,19 @@ export interface Ring {
  * The ring left of `circuit` with `layers` removed. `also` are supertiles to
  * draw besides the ring's (the ones whose visits cancelled), and `over` the
  * centres to lay the hexagons on (`Original.centres`); without, the
- * hexagons are drawn as the tiling `layers` levels up places them.
+ * hexagons are drawn as the tiling `layers` levels up places them. `lay`,
+ * given, is the similarity to lay them by instead.
  */
-export function ringOf(walker: Walker, visits: readonly Visit[], also: ReadonlyMap<number, Address> = new Map(), over?: ReadonlyMap<number, Pt>): Ring | null {
+export function ringOf(walker: Walker, visits: readonly Visit[], also: ReadonlyMap<number, Address> = new Map(), over?: ReadonlyMap<number, Pt>, lay?: Affine): Ring | null {
   if (!visits.length) return null;
   const world = worldOf(visits[0].address);
   const tones = tonesOf(visits);
   const at = new Map<number, { address: Address; xform: Affine }>();
   for (const v of visits) { const code = codeAbove(v.address, 0); if (!at.has(code)) at.set(code, { address: v.address, xform: placed(world, v.address) }); }
   for (const [code, address] of also) if (!at.has(code)) at.set(code, { address, xform: placed(world, address) });
-  let by: Affine = [1, 0, 0, 0, 1, 0];
-  if (over) {
+  let by: Affine = lay ?? [1, 0, 0, 0, 1, 0];
+  if (lay) for (const [code, t] of at) at.set(code, { address: t.address, xform: mul(lay, t.xform) });
+  else if (over) {
     const codes = [...at.keys()].filter((c) => over.has(c));
     const from = codes.map((c) => tileCentre(at.get(c)!.xform)), to = codes.map((c) => over.get(c)!);
     const plain = fit(from, to, false), flipped = fit(from, to, true);
