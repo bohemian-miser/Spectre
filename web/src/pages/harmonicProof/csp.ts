@@ -8,7 +8,7 @@ import type { State } from '../period/period';
 import { neighboursByEdge } from './adjacency';
 import { PieceGraph, edgeClasses, edgeOfPos, offsets, stops, stopsIn, stopsOnGraph, type Context } from './simulation';
 
-export interface Arc { readonly T: HexType; readonly p: number; readonly q: number; readonly ctx?: Context; readonly at?: { g: PieceGraph; id: string; depth: number } }
+export interface Arc { readonly T: HexType; readonly p: number; readonly q: number; readonly ctx?: Context; readonly at?: { g: PieceGraph; id: string; depth: number }; readonly key?: string }
 
 export interface PartialPhi {
   /** canonical crossing -> value at f + 2 (in the representative's orientation) */
@@ -17,7 +17,7 @@ export interface PartialPhi {
   get(T: HexType, j: number, i: number): number | undefined;
 }
 
-export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: Map<string, Set<number>>, cap = 2):
+export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: Map<string, Set<number>>, cap = 2, cache?: Map<string, Map<number, Set<number>>>):
   { ok: boolean; solutions: PartialPhi[]; domains: Map<string, Set<number>>; wiped?: string } {
   const nb = neighboursByEdge();
   const { find } = edgeClasses(lo, hi, nb);
@@ -33,10 +33,14 @@ export function solveArcs(lo: State, hi: State, arcs: readonly Arc[], initial?: 
     const o = offsets(lo[arc.T]);
     const P = edgeOfPos(o, arc.p), Q = edgeOfPos(o, arc.q);
     const a = canon(arc.T, P.j, P.i), b = canon(arc.T, Q.j, Q.i);
-    const pairs = new Map<number, Set<number>>();
-    for (let v = 0; v < hi[arc.T].perEdge[P.j]; v++) {
+    let pairs = arc.key ? cache?.get(arc.key) : undefined;
+    if (!pairs) {
+      pairs = new Map<number, Set<number>>();
+      for (let v = 0; v < hi[arc.T].perEdge[P.j]; v++) {
       const s = arc.at ? stopsOnGraph(hi, arc.at.g, arc.at.id, P.j, v, Q.j, arc.at.depth) : arc.ctx ? stopsIn(hi, arc.ctx, arc.T, P.j, v, Q.j) : stops(hi, nb, arc.T, P.j, v, Q.j);
-      if (s.length) pairs.set(v, new Set(s.map((x) => x.at)));
+        if (s.length) pairs.set(v, new Set(s.map((x) => x.at)));
+      }
+      if (arc.key && cache) cache.set(arc.key, pairs);
     }
     rels.push({ a, b, pairs });
     for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, new Set(Array.from({ length: hi[arc.T].perEdge[c === a ? P.j : Q.j] }, (_, v) => c.to(v))));
