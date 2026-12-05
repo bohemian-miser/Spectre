@@ -261,7 +261,7 @@ function drawnOf(walker: Walker, first: StrandState, text: string, tiles: number
     ground = groundUp(walker, patch, layers, removed);
     if (ground) {
       const ring = removed.visits.length ? ringOf(walker, removed.visits, new Map(), undefined, ground.by) : null;
-      above = { through: ring ? ring.hexes.map((h) => h.d).join('') : '', passing: passingOf(walker, removed, ground.by) };
+      above = { through: ring ? ring.hexes.map((h) => h.d).join('') : '', box: ring ? expandBox(ring.box, 1.5 * ring.size) : null, passing: passingOf(walker, removed, ground.by) };
     }
   }
   return { patch, place, removed, ring: removed ? ringKey(removed.visits) : '', through: removed ? throughOf(removed) : [], ground, above };
@@ -404,8 +404,9 @@ export default function HierarchiesPage(): JSX.Element {
   const nTiles = asked?.tiles ?? 0;
   // before and after keep the levels above the change in place when the top is kept, and the circuit otherwise
   const anchorB: Anchor = before && text && before.slice(-2) === text.slice(-2) ? 'top' : 'circuit';
-  const shown = useDrawn(walker, first, text, nTiles, layers, seen, 'circuit');
   const shownB = useDrawn(walker, first, layout === 'b' ? text : null, nTiles, layers, seen, anchorB);
+  const shownA = useDrawn(walker, first, layout === 'b' ? null : text, nTiles, layers, seen, 'circuit');
+  const shown = layout === 'b' ? shownB : shownA;
   const beforeB = useDrawn(walker, first, layout === 'b' ? (before ?? text) : null, nTiles, layers, seen, anchorB);
   const changed = before && text ? (before.match(/../g) ?? []).findIndex((c, i) => c !== text.slice(2 * i, 2 * i + 2)) + 1 : null;
   /** Level by level: what forgetting each level leaves. */
@@ -422,10 +423,10 @@ export default function HierarchiesPage(): JSX.Element {
 
   const tone = useMemo(
     () => tonesOf([...job.things.values()].filter((t) => t.kind === 'circuit').map((t) => [t.key, t.size] as const), [
-      ...[shown, shownB, beforeB].flatMap((d) => (d?.through ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
-      ...[shown, shownB, beforeB].flatMap((d) => (d?.ground?.chords ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
+      ...[shownA, shownB, beforeB].flatMap((d) => (d?.through ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
+      ...[shownA, shownB, beforeB].flatMap((d) => (d?.ground?.chords ?? []).filter((x) => x.end === 'circuit').map((x) => [x.key, x.length] as const)),
     ]),
-    [job.things, job.version, shown, shownB, beforeB], // eslint-disable-line react-hooks/exhaustive-deps
+    [job.things, job.version, shownA, shownB, beforeB], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const go = (t: string): void => { setWas(''); setStepped(null); setSel(t); };
@@ -559,7 +560,20 @@ export default function HierarchiesPage(): JSX.Element {
     </section>
   );
 
-  const fitA = shown ? expandBox(shown.patch.box, 0.6 * (shown.patch.box.max.x - shown.patch.box.min.x)) : null;
+  /**
+   * What the pictures frame: round the circuit, the same for every hierarchy;
+   * with supertiles, round the ones the circuit passes through, and the
+   * result picked whole.
+   */
+  const fitOf = (d: Drawn | null): { box: Box; key: string } | null => {
+    if (!d) return null;
+    const own = expandBox(d.patch.box, 0.6 * (d.patch.box.max.x - d.patch.box.min.x));
+    if (seen === 'tiles' || !d.above) return { box: own, key: `${circuitKeyOf}/tiles` };
+    const focus = d.above.passing.find((p) => p.key === pick);
+    const ring = d.above.box ?? own;
+    return { box: focus ? union(ring, focus.box) : ring, key: `${circuitKeyOf}/up${layers}/${focus ? pick : ''}` };
+  };
+  const fitA = fitOf(shown);
   const ready = !!(asked && texts && text !== null && circuit && shown);
 
   let body: JSX.Element | null = null;
@@ -568,7 +582,7 @@ export default function HierarchiesPage(): JSX.Element {
       <div className="hy-a" data-testid="hy-layout-a">
         <div className="hy-a__view hy-panel" data-testid="hy-removed">
           <div className="hy-bar"><span className="hy-panel__name">{seen === 'tiles' ? plural(asked!.tiles, 'tile') : `${layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}: ${shown!.removed ? nameOf('ring', shown!.removed.visits.length, shown!.removed.supertiles) : ''}`}</span>{seenSwitch}</div>
-          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!, circuitKeyOf)}
+          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!.box, fitA!.key)}
           {throughList(shown, null, '')}
         </div>
         <div className="hy-a__side">
@@ -582,7 +596,7 @@ export default function HierarchiesPage(): JSX.Element {
     let fitB = union(shownB.patch.box, beforeB.patch.box);
     if (k && k >= 2) fitB = union(fitB, union(shownB.patch.xray[k - 2].box, beforeB.patch.xray[k - 2].box));
     fitB = expandBox(fitB, 0.25 * Math.max(fitB.max.x - fitB.min.x, fitB.max.y - fitB.min.y));
-    const fitKeyB = `${circuitKeyOf}/${beforeB.patch.text}/${shownB.patch.text}`;
+    const fitKeyB = `${circuitKeyOf}/${beforeB.patch.text}/${shownB.patch.text}/${seen}${layers}`;
     const side = (d: Drawn, name: 'before' | 'after', api: React.MutableRefObject<PanZoomApi | null>, other: React.MutableRefObject<PanZoomApi | null>, otherD: Drawn): JSX.Element => (
       <div className="hy-panel" data-testid={`hy-${name}`} data-text={d.patch.text}>
         <span className="hy-panel__name">{name === 'before' ? (before ? `before: level ${k} was ${spelt(circuit!.leaf, d.patch.text).split(' in ')[k!]}` : 'change a level to compare') : (before ? `after: level ${k} is ${spelt(circuit!.leaf, d.patch.text).split(' in ')[k!]}` : 'now')}</span>
@@ -622,7 +636,7 @@ export default function HierarchiesPage(): JSX.Element {
       <div className="hy-c" data-testid="hy-layout-c">
         <div className="hy-panel" data-testid="hy-removed">
           <div className="hy-bar"><span className="hy-panel__name">{seen === 'tiles' ? plural(asked!.tiles, 'tile') : `${layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}`}</span>{seenSwitch}</div>
-          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!, circuitKeyOf)}
+          {viewNote(shown) ?? view(shown!, 'hy-view', fitA!.box, fitA!.key)}
         </div>
         <section className="hy-one" data-testid="hy-one" data-at={at + 1} data-text={text}>
           {chooserBlock}

@@ -165,7 +165,7 @@ export const byType = (tiles: readonly PlacedTile[]): { type: HexType; d: string
 const REACH = 6;
 const MOST = 2500;
 /** Tiles walked along strands to colour the chords drawn. */
-const WALK = 250000;
+const WALK = 120000;
 
 /** The tiles of the top supertile near the circuit. */
 export function groundOf(walker: Walker, patch: Patch): Ground {
@@ -201,9 +201,9 @@ export function groundUp(walker: Walker, patch: Patch, k: number, removed: Remov
   const worldK: BoardWorld = { root: patch.world.root, level: top - k, startId: '' };
   const own = [...supertilesOf(patch.states, k).values()];
   const ownIds = own.map(idOf);
-  const placed = placeNear(worldK, ownIds, Math.min(2, top - k));
+  const placed = placeNear(worldK, ownIds, Math.min(3, top - k));
   const ownPlaced = ownIds.map((id) => placed.get(id)!).filter(Boolean);
-  const near = tilesAround(placed.values(), ownPlaced, 2.6, 600, new Set());
+  const near = tilesAround(placed.values(), ownPlaced, 4.5, 1500, new Set());
   if (near.length < 3) return null;
   // each supertile's hexagon onto the middle of its tiles
   const from = near.map((t) => tileCentre(t.xform));

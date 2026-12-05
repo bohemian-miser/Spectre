@@ -43,8 +43,9 @@ export function PassingPath({ p, subset, view, fine, className, stroke }: { p: P
 }
 
 export interface Above {
-  /** The supertiles the circuit passes through, as one path. */
+  /** The supertiles the circuit passes through, as one path, and the box round them. */
   readonly through: string;
+  readonly box: Box | null;
   readonly passing: readonly Passing[];
 }
 
@@ -89,7 +90,7 @@ export function PatchView(props: PatchViewProps): JSX.Element {
           '--u': size,
           '--hy-chord': Math.max(size * 0.07, 1.1 / k),
           '--hy-edge': Math.max(size * 0.03, 0.6 / k),
-          '--hy-thick': Math.max(size * (level ? 0.09 : 0.16), 2.6 / k),
+          '--hy-thick': Math.max(size * (level ? 0.06 : 0.16), 2.6 / k),
           '--hy-thin': Math.max(0.08, 1.2 / k),
           '--hy-px': 1 / k,
         } as CSSProperties;
