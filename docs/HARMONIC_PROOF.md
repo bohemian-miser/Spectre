@@ -312,7 +312,7 @@ agreement on one level that the condition f ≤ n - 2 excludes, not the
 build's 5,181.
 
 The reason shows in the raw visits (computed,
-`hp-diag`-style listing in the session; pieces by slot path):
+[`harmonic-raw-visits.ts`](../web/circuit-classes/harmonic-raw-visits.ts); pieces by slot path):
 
     69 at level 5, read at 3:     00 07 00 07 15 07 15 00 15
     5,181 at level 7, read at 5:  00 15 00 15 ... 00 07 00 15 ... 07 15 07 ...
