@@ -1,0 +1,547 @@
+# No monsters: the family count of every combination, and what a proof needs
+
+**Subject.** Rule `023468` on the nine hexagon types, all 320 combinations.
+A **family** is a foundational circuit together with its harmonics
+([`FOUNDATIONS.md`](FOUNDATIONS.md) §1–2): a chain, or a nugget when it
+has no harmonic. A **monster** is a circuit first born at some level that is
+not a member of any family present at lower levels. The question is whether
+every combination has a level N above which nothing is a monster, so that
+its number of families is finite.
+
+**Answer, in short.**
+
+- **Counted, exactly to the level built.** Every combination has between 2
+  and 12 families to level 9 (§2). The last new family appears at level 3
+  to 7, never above floor + 4. Every closing at level 10 is a known word or
+  a predicted harmonic.
+- **Proved.**
+  - The account of every chord.
+  - The share of chords on infinite strands is the limit of the tails'
+    share, and so at most the tails' share at level 10 (§3.1).
+  - Every circuit has positive frequency, so families' shares summing to
+    exactly 1 would rule out monsters (§3.2).
+  - Circuits that straddle an infinite seam are copies of born circuits
+    (§3.3).
+  - A circuit first born at level n has at least C·μⁿ tiles (§3.4).
+- **Not proved, for any combination.** That families are finite. §4 sets
+  out a finite-state route. The routing of strands on crossing addresses
+  looks like a finite machine: about 120 distinct residuals per level in
+  140000001 through level 10, against pieces that grow 4.24 times a level
+  (§4.3), and §4.4 gives the combinations scanned so far. §4.5 proves that such a
+  machine, once it repeats, makes everything above repeat. What is missing
+  is a proof that the machine is closed under one substitution step (§4.6).
+  That is a finite computation in principle. It is not done here, and §4.6
+  says why it is not routine.
+
+Each statement below is marked **proved** (a proof is written here),
+**computed** (an exact computation to a stated level, with the script that
+runs it), or **observed** (a regularity of the computed levels, not
+proved).
+
+Module: [`machineClasses.ts`](../web/src/pages/foundations/machineClasses.ts)
+(tests: [`machineClasses.test.ts`](../web/src/pages/foundations/__tests__/machineClasses.test.ts)).
+Scripts: [`no-monsters-table.ts`](../web/circuit-classes/no-monsters-table.ts)
+(the family table),
+[`no-monsters-machine.ts`](../web/circuit-classes/no-monsters-machine.ts)
+(the residual scan),
+[`edge-machine.ts`](../web/circuit-classes/edge-machine.ts) (residuals,
+refinement). Data: [`families.json`](../web/public/data/foundations/hex-023468/families.json),
+`web/circuit-classes/data/no-monsters/machine-K9.jsonl`.
+
+---
+
+## 1. Definitions
+
+These are the repository's, from `foundations.ts`. They are restated here
+because the answer depends on them.
+
+- **Circuit.** A cyclic tile word: per tile, its type, entry edge and exit
+  edge, up to rotation and reversal (`wordKey`: the length and two 32-bit
+  hashes).
+- **Place.** One closing of a circuit, with its own child slots, at one
+  level.
+- **Birth.** A circuit is born at the lowest level at which any of its
+  places closes. The same word closes again at every level above, across
+  the seams of bigger supertiles.
+- **Reading at level k.** The level-k supertiles the strand runs through,
+  as type, slot and parent type, with types dropped at the top two levels.
+  A backtrack A B A becomes A, and the result is cyclic and canonical.
+- **Harmonic.** B, born at n + 2, is a harmonic of A, born at n, above
+  floor f when:
+  - they run through the same child slots (the same family of slots);
+  - B read at k + 2 equals A read at k for every k from f to n − 1;
+  - this holds for at least two levels.
+- **Floor.** The lowest f in {1, 2, 3, 4} after which the top two levels
+  built close nothing foundational. So the floor is chosen to make the top
+  of the build clean. A higher floor also makes the test weaker: at floor
+  4 a circuit born at 6 is compared at its top two levels only.
+- **Foundational, chain, nugget.** A circuit is foundational when it is
+  not a harmonic of anything. A foundational circuit with harmonics starts
+  a chain; one without is a nugget. The family count is the number of
+  foundational circuits.
+- **Border (or boundary state) S_K.** For each type T, the crossings of a
+  level-K supertile of type T, in order round its six edges, and for each
+  one the crossing a strand entering there leaves by
+  ([`period.ts`](../web/src/pages/period/period.ts)).
+  - One fixed step F gives S_(K+1) from S_K, using `childType`, `gluedPairs`
+    and `edgeParts` only.
+  - The circuits born at level K + 1 in type T are the closed walks of
+    F's gluing.
+  - In 023468 the crossings grow by 2 + √5 = 4.236 a level. So S_K is not
+    eventually periodic in the sense of
+    [`EVERY_OTHER_LEVEL.md`](EVERY_OTHER_LEVEL.md), and that page's
+    argument does not apply as it stands.
+
+How much the count depends on the floor: lowering the floor by one makes
+families appear at level 9 in some combinations (140000001: 12 families at
+floor 1 against 5 at floor 2; 120000001: 12 at floor 2 against 7 at floor
+3). The floor staying where it is, at every level, is part of the
+conjecture (observed, [`FOUNDATIONS.md`](FOUNDATIONS.md) §8).
+
+---
+
+## 2. The count per combination
+
+**Computed** from the foundations sweep's output at level 9, with level 10
+built (`no-monsters-table.ts`; nothing new was built). Per combination:
+
+- the floor and the number of families (chains and nuggets);
+- the last level a new family appears at;
+- the exact share of chords still on tails at levels 9 and 10, so
+  1 − tails(10) is the exact share on circuits of the known families by
+  level 10, since every closing at 10 is known or predicted;
+- the certified infinite lines;
+- the Foundations page's forecast limit;
+- flags.
+
+The whole table is in
+[`families.json`](../web/public/data/foundations/hex-023468/families.json).
+
+There are 2,468 families in all: 1,309 chains and 1,159 nuggets.
+
+| families | combinations |
+|---|---|
+| 2 | 2 |
+| 3 | 1 |
+| 4 | 8 |
+| 5 | 27 |
+| 6 | 53 |
+| 7 | 62 |
+| 8 | 57 |
+| 9 | 49 |
+| 10 | 33 |
+| 11 | 21 |
+| 12 | 7 |
+
+| last new family at level | combinations |
+|---|---|
+| 3 | 20 |
+| 4 | 117 |
+| 5 | 75 |
+| 6 | 89 |
+| 7 | 19 |
+
+The floor is 1 in 132 combinations, 2 in 86, 3 in 85 and 4 in 17.
+
+The exact share of chords on circuits of the known families by level 10
+has a median of 0.953. It is below 0.9 in 25 combinations and lowest in
+100000001 (0.238), whose two chains grow almost as fast as the supertiles.
+None of that remainder is unaccounted for at level 10: it is still on
+tails, and the share of every circuit closing above 10 is at most what is
+on tails there.
+
+### The weakest cases
+
+A combination is flagged for any of the following:
+
+- a new family at floor + 4, the latest the data allow;
+- a new family at level 7, two below the last classified;
+- over half the chords still open at level 10;
+- tails shrinking by more than 0.85 a level;
+- a forecast limit off 100% by more than half a percent;
+- a chain not forecast;
+- a missed harmonic prediction.
+
+33 combinations are flagged:
+
+| combination | floor | families | last new | open at 10 | tails ratio | forecast limit | flags |
+|---|---|---|---|---|---|---|---|
+| 100000001 | 1 | 2 | 5 | 0.762 | 0.959 | 100.6% | floor + 4; over half open; slow tails; limit |
+| 101000001 | 1 | 3 | 5 | 0.739 | 0.958 | 99.4% | floor + 4; over half open; slow tails; limit |
+| 140000001 | 2 | 5 | 6 | 0.508 | 0.901 | 99.5% | floor + 4; over half open; slow tails; limit |
+| 011001100 | 2 | 4 | 6 | 0.650 | 0.936 | 100.4% | floor + 4; over half open; slow tails |
+| 111000100 | 2 | 4 | 6 | 0.650 | 0.936 | 100.3% | floor + 4; over half open; slow tails |
+| 111001101 | 2 | 4 | 6 | 0.650 | 0.936 | 100.3% | floor + 4; over half open; slow tails |
+| 031001001 | 4 | 9 | 7 | 0.135 | 0.655 | 100.3% | level 7; a chain not forecast; 1 missed |
+| 120000001 | 3 | 7 | 7 | 0.137 | 0.650 | 100.0% | floor + 4; level 7; 1 missed |
+| 121000001 | 3 | 8 | 7 | 0.134 | 0.650 | 100.0% | floor + 4; level 7; 1 missed |
+| 110000001 | 3 | 6 | 5 | 0.456 | 0.947 | 63.3% | slow tails; limit; a chain not forecast |
+| 111000001 | 3 | 7 | 5 | 0.435 | 0.947 | 64.9% | slow tails; limit; a chain not forecast |
+| 020001001 | 2 | 2 | 4 | 0.654 | 0.936 | 100.2% | over half open; slow tails |
+| 110000101 | 2 | 5 | 6 | 0.499 | 0.935 | 100.3% | floor + 4; slow tails |
+| 111000101 | 2 | 5 | 6 | 0.477 | 0.935 | 100.3% | floor + 4; slow tails |
+| 111001100 | 2 | 5 | 6 | 0.477 | 0.935 | 100.3% | floor + 4; slow tails |
+| 141000001 | 2 | 6 | 6 | 0.494 | 0.900 | 99.5% | floor + 4; slow tails |
+| 011001001 | 3 | 9 | 6 | 0.095 | 0.607 | 100.0% | 1 missed |
+
+The other 16 are floor-4 combinations whose last family appears at level 7
+(floor + 3), all with tails under 0.11 at level 10: 000001100, 020001100,
+021001100, 040001001, 041001001, 100000100, 100001100, 100001101,
+120000100, 120000101, 120001100, 120001101, 121000100, 121000101,
+121001100, 121001101.
+
+Where the evidence is weakest:
+
+- **100000001, 101000001, 140000001, 141000001, and the 0.936 group.**
+  Over half the chords are still open at level 10, and the tails shrink by
+  only 0.90 to 0.96 a level. Whatever closes above the build is a large
+  share here. The account says how much, not what.
+- **120000001, 121000001.** The last new family is at level 7, at floor +
+  4, and the 8,454-tile nugget of 120000001 has no chain to explain it
+  ([`FOUNDATIONS.md`](FOUNDATIONS.md) §6). With the floor one lower, 12
+  families appear and the last at level 9.
+- **110000001, 111000001.** The Foundations page's limit is 63% to 65%
+  because the chain of the 60 has a share ratio above 1. The GPU census to
+  level 15 finds only chain members, and an account from its per-type
+  counts leaves about 2 × 10⁻⁶ open
+  ([`ABOVE_THE_BUILD.md`](ABOVE_THE_BUILD.md) on branch `gpu-level-step`).
+  That account still extrapolates fitted recurrences.
+- **The floor-4 group.** A floor of 4 compares a circuit born at 7 with one
+  born at 5 at only levels 4 and 5, so "harmonic" there is a weak
+  statement.
+
+---
+
+## 3. What is proved
+
+### 3.1 The share on infinite strands
+
+Weight each type by its Perron–Frobenius frequency, as the account does.
+Let tails(L) be the share of chords on arcs of the level-L tables (strands
+not yet closed at level L).
+
+**Proposition 1.** The share of chords on infinite strands equals
+lim tails(L) as L → ∞, and is at most tails(L) for every L.
+
+*Proof.* A chord lies on a closed circuit exactly when its strand closes
+inside some finite supertile containing it, that is, when it stops being on
+a tail at some level. The events "on a tail at level L" decrease in L, and
+their intersection is "on an infinite strand". The share is a frequency in
+the uniquely ergodic hull, so it is continuous along decreasing
+intersections. ∎
+
+tails(L) is exact (integer counts) to level 10 for every combination. At
+level 10 it is 0.035 to 0.762 (§2), so Proposition 1 bounds the share on
+infinite strands only by those numbers. That it is 0 is observed (the
+tails' share falls at every level, by a ratio that has settled), not proved.
+
+### 3.2 Every circuit has positive frequency
+
+**Proposition 2.** If a circuit W closes in a level-n supertile of type T,
+then W occurs with frequency at least (density of level-n supertiles of
+type T) > 0, and the share of chords on W is positive.
+
+*Proof.* Every level-n supertile of type T is identical, so each contains a
+copy of W. These supertiles occur with positive density. ∎
+
+**Corollary.** Let the known families' limit shares be computed exactly. If
+they sum to exactly 1, then no other circuit exists, monster or not: a
+circuit outside the known families would take a positive share.
+
+So the measure is a real route to "no monsters", not only a check that
+they are rare. It needs the chain shares in closed form, that is, the
+chain recurrences of [`FOUNDATIONS.md`](FOUNDATIONS.md) §3 proved at every
+level. That is the same missing step as §4. The Foundations page's limit
+(99.5% to 100.5% in 315 combinations) is a forecast by geometric
+continuation. It is not this computation.
+
+### 3.3 Circuits across an infinite seam
+
+A tiling of the plane with this substitution can have an infinite seam: a
+line that lies on the boundary of a supertile at every level, so that a
+circuit crossing it lies in no finite supertile and is never born.
+
+**Proposition 3.** Every finite circuit of any tiling in the hull,
+including one that crosses an infinite seam, has the word of a circuit
+that is born at some finite level.
+
+*Proof.* Every finite patch of a tiling in the hull is a patch of some
+finite supertile (the hull of a primitive substitution is the closure of
+the translates of supertile patches). A strand is decided tile by tile by
+the pairing, so a closed strand through a finite patch is closed in every
+copy of that patch, with the same word. ∎
+
+So circuits across infinite seams add no families. Infinite seams matter
+only for infinite strands. Both are worked on in their own right on branch
+`seams-tails`; this section keeps only what the family count needs.
+
+### 3.4 A late new word is large
+
+**Proposition 4.** There are constants C > 0 and μ = (4 + √15)^(1/2) ≈
+2.806 such that a circuit word first born at level n (its lowest birth over
+every placement) has at least C·μⁿ tiles.
+
+*Proof sketch (standard).* Level-k supertiles contain a ball of radius
+≈ a·μᵏ and have diameter ≤ b·μᵏ. A patch of diameter less than a·μᵏ lies
+in the corona of one level-k supertile, meaning that supertile and the ones
+it touches. That corona is the k-th substitution image of a tile's corona.
+There are finitely many legal tile coronas, and each occurs inside a
+supertile of level ≤ c. So the patch lies in a supertile of level ≤ k + c.
+∎
+
+The constants a, b, c are not computed here, so the proposition gives no
+number. It says only that a monster cannot be a small circuit appearing
+late: anything first born at a high level is large, of the size of its
+supertile.
+
+---
+
+## 4. The finite-state route
+
+### 4.1 Why the borders are not enough
+
+[`EVERY_OTHER_LEVEL.md`](EVERY_OTHER_LEVEL.md) proves its strand statements
+for rule 128 because there S_(n+2) = S_n: the borders stop growing. Here
+they grow 4.24 times a level, so a finite state has to be a quotient of the
+border.
+
+The obstruction to the obvious quotients is the run of a strand along a
+seam. Inside a level-(K + 1) supertile, a strand that runs along the weld
+between two children alternates:
+
+- a poke of one child (an arc of its table with both ends on the welded
+  edge);
+- a poke of the other.
+
+The run is the orbit of a point under two involutions of the weld's
+crossings. A closed run is a circuit. This is a meander of two non-crossing
+matchings, and both matchings are self-similar.
+
+The chain members' long passes along seams are such runs:
+
+- 4,066 of the 4,085 visits of the 14,679 of 140000001 enter and leave by
+  one edge (`2026-11-29` note);
+- the longest route of an arc one level down grows 3.8 times a level.
+
+A quotient that names single arcs therefore cannot be finite
+([`FOUNDATIONS.md`](FOUNDATIONS.md) §3). Any finite quotient has to name
+whole runs.
+
+### 4.2 Addresses and residuals
+
+Every supertile edge is a fixed concatenation of child edges (table B), so
+a crossing on edge j of a level-K supertile has an **address**: the piece
+of B it lies in, the piece of that piece, and so on down to level 1. For
+two pieces u, v at level m that strands join, the **residual** is the
+partial map the strands make from u's crossings to v's. Its transitions are
+the residuals of the sub-piece pairs at level m − 1, labelled by the two
+digits ([`edge-machine.ts`](../web/circuit-classes/edge-machine.ts)).
+
+The routing at every level is a finite transducer on addresses (the
+**edge machine**) exactly when the residuals fall into finitely many
+classes under "same edge types, same labelled transitions into the same
+classes". The seam runs are then not a problem but part of the machine: a
+run's residual is a class like any other.
+
+### 4.3 140000001 to level 10
+
+**Computed** (exact borders, `edge-machine.ts`). Distinct residuals at each
+piece level m, top supertile at level 10:
+
+| m | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| pieces | 19,286,962 | 4,553,046 | 1,074,836 | 253,742 | 59,908 | 14,150 | 3,348 | 798 | 196 | 54 |
+| distinct residuals | 39 | 80 | 118 | 120 | 121 | 121 | 116 | 106 | 126 | 188 |
+
+The builds to 8 and 9 give the same counts at the same m wherever m has at
+least four levels above it. The pieces grow 4.24 times a level; the
+distinct residuals stay near 120.
+
+Refining the residuals by their transitions (`refine`, depth d), and
+counting classes only where the depth-d signature reaches no level below 3:
+
+- 98 classes at level 7 (d = 3 and 4) and at level 8 (d = 3, 4 and 5);
+  one more depth splits nothing there, while at level 6, depth 4 reaches
+  level 2 and splits 98 classes into 113;
+- 96 of the 98 level-7 classes are level-8 classes, read to depth 3.
+
+The top residuals repeat as well. Take the residual of a level-7 supertile
+between each pair of its edges, every type, and the same residual of a
+level-9 supertile, and refine them together ignoring levels below 4
+([`no-monsters-top.ts`](../web/circuit-classes/no-monsters-top.ts)). All
+188 pairs agree at every depth that can be checked (1 to 3). This is the
+top tuple τ of §4.5 coming back after two levels, as far as the build can
+see.
+
+**Observed.** The routing of 140000001 is read off its build as a machine
+of about 98 states from level 4 up. Levels 1 to 3 are transient: the
+classes reaching them split further. This is evidence, not proof. A class
+could split at a depth the build does not reach, and level 10 leaves only
+two or three levels to compare.
+
+### 4.4 Every combination at level 9
+
+**Computed**, and still running when this was written
+(`no-monsters-machine.ts`, top supertile at level 9; summary by
+[`no-monsters-machine-summary.ts`](../web/circuit-classes/no-monsters-machine-summary.ts)
+into [`machine.json`](../web/public/data/foundations/hex-023468/machine.json)).
+In a level-9 build, the piece levels with at least three levels above them
+are 3 to 6. Across those levels:
+
+- the pieces grow 17.94 times every two levels;
+- a finite machine of period 2 gives distinct-residual counts that repeat
+  two levels apart (ratio 1);
+- a routing with no finite machine of this kind gives counts that grow
+  with the pieces.
+
+First 22 combinations, in order from 000000000, plus 140000001 and
+110000001:
+
+| largest ratio of distinct residuals two levels apart (5/3, 6/4) | combinations |
+|---|---|
+| under 1.10 | 17 |
+| 1.10 to 1.25 | 2 |
+| 1.25 to 1.50 | 3 |
+| 1.50 to 2.00 | 1 (110000001: 72, 79, 122, 116 at levels 3 to 6) |
+| 2 or more | 0 |
+
+- Eight repeat exactly two levels apart. For 000000000 the counts at
+  levels 3 to 6 are 81, 102, 81, 102; 000000001 has 96, 84, 105, 85, 105.
+- The largest count at any of levels 3 to 6 is 110 among the first 22 and
+  122 in 110000001.
+- The ratios above 1.1 come from level 3 to level 5 in combinations of
+  floor 3 or 4, where the low levels are still transient (as in §4.3).
+
+So far no combination shows growth anywhere near the pieces'. That is
+evidence for a finite machine everywhere checked, from levels 3 to 6 of a
+level-9 build. It is not proof: §4.3 shows that in 140000001 counts at a
+level settle only once four levels sit above it.
+
+The machine read off a level-9 build has not settled in any of these
+(`settledAt` null). Ignoring levels below 3 leaves at most three depths to
+refine, and levels 3 and 4 are still transient in most combinations. Read
+§4.3's settled classes as the evidence for 140000001, and the counts above
+as the evidence elsewhere.
+
+### 4.5 Theorem: a machine that repeats decides every level
+
+**Hypothesis (M).** There are a finite machine Q (states with edge types,
+transitions labelled by digit pairs, and base maps at level m0) and a K0
+such that, for every K ≥ K0 and every type T, every residual of S_K(T) at a
+piece level m ≥ m0 is the unfolding of a state of Q, with the residuals
+below m0 fixed.
+
+Under (M), S_K is the unfolding U(τ_K, K) of its **top tuple** τ_K: the
+states of its top residuals, one per type and pair of edges. There are
+finitely many top tuples.
+
+**Hypothesis (Φ).** τ_(K+1) depends only on τ_K: τ_(K+1) = Φ(τ_K) for
+K ≥ K0.
+
+**Theorem.** Under (M) and (Φ) there are p and N such that, for every
+K ≥ N, τ_(K+p) = τ_K. For every K ≥ N and every depth d ≤ K − m0, the
+supertiles of levels K and K + p are identical when read to depth d from
+the top.
+
+*Proof.* Φ is a map on a finite set, so its orbit from τ_(K0) is
+eventually periodic. Unfolding from the top to depth d reads only τ and the
+transitions of Q, never K, as long as it stays above level m0. ∎
+
+**What follows, with a proof sketch only.** A circuit born at K + 1 is a
+closed walk of child routes and welds. Read to depth d, it is a cycle of
+the routing among depth-d pieces, which by the theorem is the same at K + 1
+and K + 1 + p. Suppose the closed walks over such a cycle are counted by a
+finite recursion on the return maps of Q's states, as for orbits of an
+automaton transformation on the levels of a tree. Then:
+
+- the circuits born at level n fall into finitely many shapes u·vᵏ·w (paths
+  in a finite graph);
+- a member born at n + p reads as its predecessor born at n down to the
+  levels where the two differ, which stay a fixed number of levels from
+  the bottom;
+- the families are finite, with a computable N;
+- chain lengths satisfy linear recurrences, whose roots are eigenvalues of
+  the machine's weighted transition matrix. That would explain why the
+  growth rate 7.0699… of 140000001 (a root of x³ − 8x² + 7x − 3) lies
+  outside Q(√3, √5): it comes from the machine, not from the tiling's
+  substitution matrix.
+
+The return maps being finite is itself a closure property of Q, the same
+kind of statement as (Φ).
+
+The theorem extends the argument of
+[`EVERY_OTHER_LEVEL.md`](EVERY_OTHER_LEVEL.md). There the whole border
+repeats; here only its finite quotient does.
+
+### 4.6 What is missing
+
+Neither (M) nor (Φ) is proved for any combination of 023468. Both are
+statements about every level, and a finite build only supports them. They
+would follow from one finite check: **Q is closed under F.** That means
+gluing children whose borders are unfoldings of Q's states, along G, gives
+a parent whose top residuals are again states of Q, with transitions
+consistent with Q's, independently of the depth of the unfolding.
+
+The check is finite in principle:
+
+- the parent's residuals are compositions of Q's states with the welds,
+  which are themselves synchronous maps (a weld reverses each digit);
+- deciding whether a composite state equals a state of Q is a
+  bisimulation on finite graphs.
+
+It is not routine, and it is not done here. The composition includes the
+seam runs, which iterate two involutions until the strand leaves the weld,
+an unbounded number of times. Computing the iterate as a machine is an
+induction of the Rauzy type, as for interval exchanges: the run's first
+return to a piece is renormalised level by level. Whether that induction
+closes up is the content of the conjecture. The data say it does, for every
+combination checked, after three or four levels.
+
+A self-similar seam meander of this kind is exactly where algebraic growth
+rates outside the tiling's field come from: the eigenvalues of a periodic
+Rauzy-type path. That fits the cubic of 140000001.
+
+---
+
+## 5. Open
+
+1. **Closure of the machine under F** (§4.6), for any one combination. With
+   it, (M) and (Φ) hold, §4.5 applies, and the family count and the last
+   new level are computed rather than observed. The first candidate is
+   000000000, whose distinct residuals alternate exactly
+   (81, 102, 81, 102 at levels 3 to 6) and whose harmonics are exact
+   address shifts (`2026-12-05` note).
+2. **The return-map recursion** of §4.5, turned from a sketch into a
+   statement about the repository's harmonics. The machine's notion of
+   "the same circuit p levels up" has to be shown to agree with the
+   readings of §1 from the floor up, or the repository's definition
+   replaced by the machine's.
+3. **The floor.** That it does not rise with the level is part of the
+   conjecture. Under §4.5 it would follow (the levels where a member and
+   its predecessor differ stay a fixed distance from the bottom).
+4. **Infinite strands.** Their share is lim tails(L) (Proposition 1). It is
+   observed to be 0, and the certified lines take under 10⁻⁶ at level 10.
+   That there are finitely many kinds of infinite strand would follow from
+   the machine. It is not shown.
+5. **The constants of Proposition 4**, which would turn "a late monster is
+   large" into a number of tiles.
+6. **More levels** for the residual scan. Level 10 for one combination takes
+   about 20 minutes and 2 GB here; level 12 needs about 16 times the memory
+   (a CPU machine with 64 GB, no GPU).
+
+---
+
+## 6. Reproducing
+
+```bash
+cd web
+node_modules/.bin/vite-node circuit-classes/no-monsters-table.ts -- 023468
+NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-machine.ts -- 9 3 all
+node_modules/.bin/vite-node circuit-classes/no-monsters-machine-summary.ts
+NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-top.ts -- 140000001 7 2 4
+npx vitest run src/pages/foundations/__tests__/machineClasses.test.ts
+```
+
+The table takes seconds, from the sweep's committed output. The scan at
+level 9 takes about 45 s a combination (4 hours for all 320) and resumes
+where it stopped.
