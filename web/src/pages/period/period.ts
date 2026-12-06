@@ -85,7 +85,7 @@ export function compose(prev: State, parent: HexType): Composition {
   }
   const typeAt = new Map(kids.map((k) => [k.slot, k.type]));
   const off = new Map(kids.map((k) => [k.slot, offsets(prev[k.type].perEdge)]));
-  const key = (c: Child): number => c.slot * 65536 + c.pos;
+  const key = (c: Child): number => c.slot * 16777216 + c.pos;
   const edgeOf = (slot: number, e: number): Child[] => {
     const o = off.get(slot)!;
     return Array.from({ length: o[e + 1] - o[e] }, (_, i) => ({ slot, pos: o[e] + i }));
@@ -284,7 +284,7 @@ export function walkExpansion(x: Expansion, pieceBorder: (piece: number) => Bord
   routes: { from: number; to: number; enters: { piece: number; pos: number }[] }[];
   circuits: { piece: number; pos: number }[][];
 } {
-  const key = (c: { piece: number; pos: number }): number => c.piece * 65536 + c.pos;
+  const key = (c: { piece: number; pos: number }): number => c.piece * 16777216 + c.pos;
   const across = new Map<number, { piece: number; pos: number }>();
   for (const [a, b] of x.welds) {
     across.set(key(a), b);

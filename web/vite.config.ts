@@ -47,6 +47,7 @@ export default defineConfig({
         families: resolve(__dirname, 'families.html'),
         period: resolve(__dirname, 'period.html'),
         certificate: resolve(__dirname, 'certificate.html'),
+        strong: resolve(__dirname, 'strong.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),
         identify: resolve(__dirname, 'identify.html'),

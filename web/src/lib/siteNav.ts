@@ -227,6 +227,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'How a chain of harmonics gets its recurrence: arcs cut into symbols, each symbol sent two levels up, and the matrix of counts.',
   },
   {
+    id: 'strong',
+    label: 'Strong harmonics',
+    short: 'Strong',
+    entry: 'strong.html',
+    status: 'ready',
+    blurb: 'A circuit whose every tile-line, put two levels up, comes out where it should: the matrix of lines, and which circuits pass.',
+  },
+  {
     id: 'line',
     label: 'The infinite line',
     short: 'Line',
