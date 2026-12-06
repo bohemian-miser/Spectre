@@ -38,6 +38,15 @@ its number of families is finite.
   to level 3 still differ at levels 1 and 2. The machine, if it exists, has
   states hidden at the bottom, which a build to level 9 does not fix. In
   120000001 even the top has not settled by level 9.
+- **Paired with its bottom, the machine nearly closes for 140000001
+  (§4.8).** Each map is paired with the map at the same place two levels up,
+  which is a function from height 5 up. On the routing to level 9 that
+  machine passes every check that can be made: 6,320 exit-map equations
+  with no mismatch, and recurring states that all have a base. Five
+  recurring states have been seen only at the base height. Routing to
+  level 10 would show whether they behave one period up, and would decide
+  140000001. 100000001, 110000001 and 120000001 still change at heights 6
+  and 7, so they need a higher base and more levels.
 
 Each statement below is marked **proved** (a proof is written here),
 **computed** (an exact computation to a stated level, with the script that
@@ -643,15 +652,92 @@ fails. Its routing is still settling at the top of the build.
   such a product machine. Building the product, a skeleton class split by
   its bottom behaviour, is the next step. It is not done.
 
+### 4.8 The paired machine
+
+**The routing two levels up, map by map.**
+[`no-monsters-shift.ts`](../web/circuit-classes/no-monsters-shift.ts)
+walks every type's routing at level K beside the same routing at K + 2,
+sub-map by sub-map along the same path of pieces. Computed for 140000001:
+
+| | K = 6 against 8 | K = 7 against 9 |
+|---|---|---|
+| places where the two trees' moves part, by height of the lower map | 10 at 2, 49 at 3, 4 at 4 | 10 at 2, 49 at 3, 4 at 4 |
+| maps at height ≥ 5 with more than one partner two levels up | 0 | 0 |
+
+So from height 5 up, the map at a place fixes the map at the same place two
+levels up. Where the two routings differ, they differ at the same heights
+and in the same places of the lower tree for both K. This is the
+harmonic's floor seen on the whole routing: B is A with every tile grown
+into a level-2 supertile, except in the bottom levels.
+
+**The machine.**
+[`no-monsters-paired.ts`](../web/circuit-classes/no-monsters-paired.ts)
+builds it:
+
+- **States.** A state is a set of maps paired two levels apart, at
+  heights ≥ 5 (union-find). It pairs a residual class with its bottom: the
+  state's map at height 5 or 6 is its exact base. This pairing plays the
+  part of φ, but on whole maps between pieces, so a meander along a seam or
+  round a corner is one unit.
+- **Pairs.** Pairs come from every type's routing (levels K and K + 2, for
+  K = P − 2 to P) and from the exit maps (levels P − 1 and P against P + 1
+  and P + 2).
+- **The check.** `machineOf` and `checkClosure` run unchanged, with two
+  refinements: a base at each parity, and a chain of two maps counted as a
+  move only when its composition is not empty.
+
+Computed, P = 7 (routing to level 9), base heights 5 and 6:
+
+| | 140000001 | 100000001 | 110000001 | 120000001 |
+|---|---|---|---|---|
+| states | 974 | 1,126 | 979 | 512 |
+| places where paired trees part, at heights ≥ 5 | 0 | 64 at 6 | 110 at 6, 60 at 7 | 35 at 6 |
+| nondeterministic states | 0 | 88 | 208 | 46 |
+| states with two exact bases | 0 | 0 | 10 | 11 |
+| exit-map equations | 6,320 | 7,079 | 6,583 | 5,832 |
+| move mismatches | 0 | 98 | 85 | 13 |
+| exact-map mismatches | 0 | 63 | 134 | 37 |
+| states reachable from the top tuple, repeating from depth | 3 (period 1) | 3 (period 2) | 4 (period 1) | 3 (period 1) |
+| recurring states seen only at the base heights (5 or 6) | 24 (5 of them with no row) | 45 | 13 | 6 |
+
+**140000001: the check passes on everything a level-9 routing shows.** The
+machine is deterministic and every state has one base. All 6,320
+equations hold through it, with no move mismatch and no exact-map
+mismatch. The states reachable from the top repeat, and each recurring
+state has a base.
+
+What is not covered:
+
+- **Five recurring states have only been seen at height 5.** They are the
+  base and have no row of moves. For K ≥ 10 they sit above the base, where
+  their moves are not known.
+- **598 pairs of the coinduction meet a state without a row** for the same
+  reason.
+- **So this is not yet a proof.** It is a certificate with one gap, and the
+  gap is closed by seeing those states one period higher, at height 7. That
+  needs the routing to level 10 (exit maps of the level-10 supertiles).
+  This is the one build that would decide 140000001.
+- **The base cannot be moved down instead.** At base height 4 the transient
+  bottom breaks it: 1 nondeterministic state and 50 exact-map mismatches.
+
+**The other three.** Their routings two levels apart still part at heights
+6 or 7, so their transient bottom reaches higher than 140000001's. That
+fits floors of 3 (110000001, 120000001), or a last family at floor + 4
+(100000001). With the base at 5 the machine is not deterministic. The
+base would have to be at 7 or 8, and the routing to level 9 leaves too few
+levels above that to pair anything. They need routing to level 11 or 12.
+
 ---
 
 ## 5. Open
 
-1. **A machine that passes the closure check of §4.7**, for any one
-   combination. The classes read from above are its skeleton. The states
-   have to be split further by what they do at the bottom two levels:
-   their exact maps there, or a φ-like state. Then `checkClosure` decides
-   closure as it stands. With closure, (M) and (Φ) hold, §4.5 applies, and
+1. **The paired machine of §4.8 for 140000001, one level higher.** On
+   the routing to level 9 it passes every check that can be made. Five
+   recurring states have been seen only at the base, and the routing to
+   level 10 would show whether they have consistent moves one period up. If
+   they do, closure is proved for 140000001. For 100000001, 110000001 and
+   120000001 the same check needs the base at 7 or 8, so routing to 11 or
+   12. With closure, (M) and (Φ) hold, §4.5 applies, and
    the family count and the last new level are computed rather than
    observed. The first candidates:
    - 140000001, whose top already repeats;
