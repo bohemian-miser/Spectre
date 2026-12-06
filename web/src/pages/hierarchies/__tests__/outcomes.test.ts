@@ -4,7 +4,7 @@ import { hierarchiesOf, placedIn } from '../../breakdowns/starts';
 import { backwards, mirrored } from '../../repeats/word';
 import { circuitThumb, detailOf, fit, originalOf, passingOf, ringOf, tonesOf } from '../drawing';
 import { circuitOf, serve, type Reply, type Request, type Row, type Thing } from '../job';
-import { circuitKey, findStacks, remove, tilesOf, walkStacks } from '../outcomes';
+import { baseOf, circuitKey, findStacks, remove, resultsOf, tilesOf, walkStacks } from '../outcomes';
 import { MOST_ABOVE, atHeight, ordered, stackOf } from '../stacks';
 
 const RULE = [0, 2, 3, 4, 6, 8];
@@ -201,7 +201,7 @@ describe('serve', () => {
     expect(rowsOf(out).map((r) => r.at).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const keys = thingsOf(out).map((t) => t.key);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const row of rowsOf(out)) for (const p of row.parts) { expect(keys).toContain(p.ring); for (const [key] of p.things) expect(keys).toContain(key); }
+    for (const row of rowsOf(out)) for (const p of row.parts) for (const key of p.results) expect(keys).toContain(key);
     expect(out[out.length - 1]).toEqual({ type: 'idle', stopped: false });
   });
 
@@ -263,5 +263,30 @@ describe('passingOf', () => {
     expect(curves).toBeLessThan(400);
     expect((detailOf(long, walker.subset, long.box).match(/C/g) ?? []).length).toBe(14679);
     expect(detailOf(long, walker.subset, { min: { x: 1e6, y: 1e6 }, max: { x: 2e6, y: 2e6 } })).toBe('');
+  });
+});
+
+describe('resultsOf', () => {
+  const leaf = c57[0].address.leaf;
+  const of = (h: string, layers: number) => resultsOf(walker, baseOf(leaf, h, layers)!, layers);
+
+  it('drops the bottom cells, so the level-1 type is the tile, and follows every strand through it', () => {
+    expect(baseOf(leaf, '755600670417', 1)).toEqual({ leaf: 'Phi', path: stackOf('5600670417') });
+    expect(baseOf(leaf, '755600670417', 2)).toEqual({ leaf: 'Pi', path: stackOf('00670417') });
+    // both chords of the Phi lie on the 303; it is given once, decided at L5
+    const r = of('755600670417', 1);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ end: 'circuit', length: 303, reach: 5 });
+    expect(r[0].key).toBe(circuitKey(strandFrom(walker, r[0].start, 30000)!.word));
+    expect(of('755600071711', 1)).toMatchObject([{ end: 'circuit', length: 2079, reach: 6 }]);
+  });
+
+  it('with two layers forgotten the L2 type is the tile', () => {
+    expect(of('755600670417', 2)).toMatchObject([{ end: 'circuit', length: 60 }]);
+    expect(of('755600071711', 2)).toMatchObject([{ end: 'circuit', length: 303 }]);
+  });
+
+  it('says not known where every strand through the tile leaves the top', () => {
+    expect(of('755600170107', 1).map((r) => r.end)).toEqual(['open', 'open']);
   });
 });

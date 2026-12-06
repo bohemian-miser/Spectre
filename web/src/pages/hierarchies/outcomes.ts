@@ -12,10 +12,15 @@
  * of them until it closes, leaves the top supertile or passes the cap. A
  * strand that leaves the top supertile is not known at that height: what it
  * does depends on what the top supertile sits in.
+ *
+ * What a hierarchy gives (`resultsOf`) is read off its stack alone: drop the
+ * bottom cells, so the type above them is the tile, and follow the strands
+ * through that tile.
  */
-import type { StrandState } from '../../core';
+import { type Address, type HexType, type StrandState } from '../../core';
 import { strandFrom, type Walker } from '../breakdowns/lift';
 import { broken, codeAbove, forget, turnsOf, type Hierarchy, type Visit } from '../breakdowns/starts';
+import { stackOf } from './stacks';
 import { leastRotation, ringForm } from '../repeats/word';
 import { initialWorlds, makeWalker, stepAll, type World } from '../walker/possible';
 import { patternOf } from '../walker/walk';
@@ -159,4 +164,51 @@ export function tilesOf(walker: Walker, t: Through): { closed: boolean; states: 
   if (s.end === 'circuit') return [{ closed: true, states: s.states }];
   const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
   return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
+}
+
+/** One strand a hierarchy gives with `layers` forgotten. */
+export interface Result {
+  readonly end: Through['end'];
+  readonly length: number;
+  readonly key: string;
+  /** The base tile, and the edge the strand is followed from. */
+  readonly start: StrandState;
+  /** The highest level of the full stack the strand's tiles spread over: the level whose choice decides it. The top, for a strand that leaves it. */
+  readonly reach: number;
+}
+
+/** The tile the stack `text` (on a tile of type `leaf`) becomes with its bottom `layers` cells dropped: the level-`layers` type, under the cells left. */
+export function baseOf(leaf: HexType, text: string, layers: number): Address | null {
+  const stack = stackOf(text);
+  if (!stack || layers > stack.length) return null;
+  return { leaf: layers ? stack[layers - 1].parent : leaf, path: stack.slice(layers) };
+}
+
+/**
+ * What a hierarchy gives with `layers` forgotten: the stack shifted down, the
+ * level-`layers` type as the tile, and every strand through that tile, one
+ * per chord the combination draws in it, each followed until it closes,
+ * leaves the top supertile or passes the cap. Two chords on one circuit give
+ * it once.
+ */
+export function resultsOf(walker: Walker, base: Address, layers: number): Result[] {
+  const top = base.path.length;
+  const out: Result[] = [];
+  const exits = walker.exits[base.leaf];
+  for (let e = 0; e < 6; e++) {
+    if (exits[e] < e) continue; // each chord once, from its lower edge (and none where the edge carries no strand)
+    const start = { address: base, entry: e };
+    const s = strandFrom(walker, start, CAP)!;
+    const key = s.end === 'circuit' ? circuitKey(s.word) : s.end;
+    if (out.some((r) => r.key === key && key !== 'open' && key !== 'cap')) continue;
+    let reach = top;
+    if (s.end === 'circuit') {
+      reach = 0;
+      for (let k = top; k >= 1; k--) {
+        if (new Set(s.states.map((x) => x.address.path.slice(k - 1).map((l) => l.slot).join('.'))).size > 1) { reach = k; break; }
+      }
+    }
+    out.push({ end: s.end, length: s.states.length, key, start, reach: reach + layers });
+  }
+  return out;
 }
