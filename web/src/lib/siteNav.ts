@@ -219,6 +219,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Borders compared level by level: where they repeat every second level, and the infinite line that follows.',
   },
   {
+    id: 'certificate',
+    label: 'Certificate',
+    short: 'Certificate',
+    entry: 'certificate.html',
+    status: 'ready',
+    blurb: 'How a chain of harmonics gets its recurrence: arcs cut into symbols, each symbol sent two levels up, and the matrix of counts.',
+  },
+  {
     id: 'line',
     label: 'The infinite line',
     short: 'Line',
