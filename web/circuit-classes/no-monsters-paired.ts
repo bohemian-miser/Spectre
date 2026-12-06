@@ -41,11 +41,11 @@ const levels = routingLevels('hex', [0, 2, 3, 4, 6, 8], combo, P + 2, tb);
 const store = new RouteStore({ B: tb.B, rules: tb.rules, classes: hex.classes as Record<string, number[]>, counts: levels.map((l) => l.counts) }, hb + 1);
 const { tops, exits } = exitMaps(tb, levels, store);
 
-// routing of levels P - 2 .. P + 2, exit maps of P - 1 .. P + 2
+// routing of levels P - 3 .. P + 2, exit maps of P - 2 .. P + 2
 const top = new Map<number, Map<string, number>>();
-for (let k = P - 2; k <= P + 2; k++) top.set(k, tops(k));
+for (let k = P - 3; k <= P + 2; k++) top.set(k, tops(k));
 const ex = new Map<number, Map<string, number>>();
-for (let q = P - 1; q <= P + 2; q++) ex.set(q, exits(q).ids);
+for (let q = P - 2; q <= P + 2; q++) ex.set(q, exits(q).ids);
 console.log(`${combo}: routing to ${P + 2}, ${store.nodes.length} maps, ${(Date.now() - t0) / 1000}s`);
 
 // union-find over maps paired two levels apart
@@ -68,8 +68,8 @@ const walk = (a: number, b: number): void => {
   for (const [k, c] of ma) walk(c, mb.get(k)!);
 };
 const pairUp = (x: Map<string, number>, y: Map<string, number>) => { for (const [k, a] of x) { const b = y.get(k); if (b !== undefined) walk(a, b); } };
-for (let k = P - 2; k <= P; k++) pairUp(top.get(k)!, top.get(k + 2)!);
-for (let q = P - 1; q <= P; q++) pairUp(ex.get(q)!, ex.get(q + 2)!);
+for (let k = P - 3; k <= P; k++) pairUp(top.get(k)!, top.get(k + 2)!);
+for (let q = P - 2; q <= P; q++) pairUp(ex.get(q)!, ex.get(q + 2)!);
 const cls = Int32Array.from(store.nodes, (_, i) => find(i));
 
 function equations(Pl: number): Equation[] {
