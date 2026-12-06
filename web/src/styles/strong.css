@@ -14,7 +14,7 @@
 .sh-chips button.is-active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
 
 /* the edge view: three small pictures in a row */
-.sh-edge-row { display: grid; grid-template-columns: repeat(3, minmax(0, 200px)); gap: 10px; align-items: start; }
+.sh-edge-row { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); gap: 10px; align-items: start; }
 .sh-edge-row figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
 .sh-edge-row figcaption { font-size: 0.8rem; color: var(--muted); text-align: center; }
 

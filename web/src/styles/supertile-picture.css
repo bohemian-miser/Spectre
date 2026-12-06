@@ -17,3 +17,25 @@
 .stp-edge:hover .stp-edge__line, .stp-edge:focus .stp-edge__line, .stp-edge.is-on .stp-edge__line { stroke: var(--accent); stroke-width: 0.12; }
 .stp-edge__num { font-size: 0.24px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; font-family: var(--mono); pointer-events: none; }
 .stp-edge.is-on .stp-edge__num, .stp-edge:hover .stp-edge__num { fill: var(--accent); font-weight: 700; }
+.stp__strand.is-faded { stroke-opacity: 0.25; }
+.stp-medge { cursor: pointer; outline: none; }
+.stp-medge__hit { fill: none; stroke: transparent; stroke-linecap: round; }
+.stp-medge__line { fill: none; stroke: var(--muted); stroke-linecap: round; stroke-opacity: 0.6; }
+.stp-medge:hover .stp-medge__line, .stp-medge:focus .stp-medge__line, .stp-medge.is-on .stp-medge__line { stroke: var(--accent); stroke-opacity: 1; }
+.stp-medge__num { fill: var(--muted); text-anchor: middle; dominant-baseline: central; font-family: var(--mono); pointer-events: none; }
+.stp-medge.is-on .stp-medge__num, .stp-medge:hover .stp-medge__num { fill: var(--accent); font-weight: 700; }
+
+/* HexSummary: a supertile drawn as a plain hexagon, one line per strand between the sides it crosses */
+.hexsum { width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.hexsum__hex { fill: none; stroke: var(--muted); stroke-width: 0.012; stroke-linejoin: round; }
+.hexsum__line { fill: none; stroke-width: 0.022; stroke-linecap: round; }
+.hexsum__line.is-thin { stroke-width: 0.014; }
+.hexsum__line.is-faded { stroke-opacity: 0.18; }
+.hexsum__line.is-bold { stroke-width: 0.05; }
+.hexsum__end { stroke: none; }
+.hexsum-side { cursor: pointer; outline: none; }
+.hexsum-side__hit { stroke: transparent; stroke-width: 0.14; }
+.hexsum-side__line { stroke: var(--text); stroke-width: 0.02; stroke-linecap: round; }
+.hexsum-side:hover .hexsum-side__line, .hexsum-side:focus .hexsum-side__line, .hexsum-side.is-on .hexsum-side__line { stroke: var(--accent); stroke-width: 0.05; }
+.hexsum-side__num { font-size: 0.13px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; font-family: var(--mono); pointer-events: none; }
+.hexsum-side.is-on .hexsum-side__num, .hexsum-side:hover .hexsum-side__num { fill: var(--accent); font-weight: 700; }
