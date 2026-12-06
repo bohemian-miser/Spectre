@@ -190,7 +190,7 @@ test('each card links into Foundations, Harmonics, Repeats and Hierarchies on it
   await expect(card).toBeVisible({ timeout: LONG });
 
   await card.getByRole('link', { name: 'Hierarchies' }).click();
-  await expect(page.getByTestId('hy-count')).toHaveText('480 hierarchies 5 levels high', { timeout: LONG });
+  await expect(page.getByTestId('hy-count')).toHaveText('160 placements found from 3 start tiles · 5 levels high', { timeout: LONG });
   await page.goBack();
   await card.getByRole('link', { name: 'Repeats' }).click();
   await expect(page.getByTestId('rp-word')).toBeVisible({ timeout: LONG });
