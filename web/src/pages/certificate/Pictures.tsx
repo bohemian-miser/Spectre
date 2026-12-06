@@ -2,30 +2,37 @@
  * The Certificate page's pictures: tiles and strands in SVG, a matrix grid,
  * strips of coloured blocks, and bars of counts.
  */
-import { PALETTE_BRIGHT, rgbToCss } from '../../core';
+import { PALETTE_BRIGHT, rgbToCss, type Affine, type HexType } from '../../core';
+import { strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
 
-export interface Tile { readonly t: string; readonly p: readonly number[]; readonly piece: string }
+export interface Tile { readonly t: string; readonly x: readonly number[]; readonly piece?: string }
+/** A tile pass of a strand: the tile and the edges it enters and leaves by. */
+export interface Pass extends Tile { readonly a: number; readonly b: number }
 
 /** One colour per index, spread round the wheel, readable on light and dark. */
 export const hue = (i: number, n: number): string => `hsl(${Math.round((360 * i) / Math.max(1, n) + 20) % 360} 70% 52%)`;
 export const tileColor = (t: string): string => rgbToCss(PALETTE_BRIGHT[t] ?? [128, 128, 128]);
 
-function boxOf(points: Iterable<readonly [number, number]>, pad = 0.04): [number, number, number, number] {
+const RULE = [0, 2, 3, 4, 6, 8];
+const asAffine = (x: readonly number[]): Affine => [x[0], x[1], x[2], x[3], x[4], x[5]];
+
+function boxOf(points: Iterable<{ x: number; y: number }>, pad: number): [number, number, number, number] {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const [x, y] of points) {
+  for (const { x, y } of points) {
     x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
   }
-  const w = x1 - x0, h = y1 - y0, m = Math.max(w, h) * pad;
+  const w = x1 - x0, h = y1 - y0, m = Math.max(w, h) * pad + 1;
   return [x0 - m, y0 - m, w + 2 * m, h + 2 * m];
 }
 
 /**
- * Tiles filled by the piece they lie in (or by type), and strands drawn
- * through tile centres, each run of one colour as its own polyline.
+ * Tiles filled by the piece they lie in (or by type), and strands drawn as
+ * the rest of the site draws them (`strandPathD`: curved chords between edge
+ * midpoints), each run of one colour as its own path.
  */
 export function TilePicture(props: {
   tiles: readonly Tile[];
-  strands: readonly { readonly points: readonly (readonly [number, number])[]; readonly colors: readonly string[]; readonly width?: number }[];
+  strands: readonly { readonly passes: readonly Pass[]; readonly colors: readonly string[]; readonly width?: number }[];
   fill: (t: Tile) => string;
   label: string;
   testid?: string;
@@ -33,32 +40,32 @@ export function TilePicture(props: {
   /** Fit the view to the strands (with a margin) rather than to everything. */
   fitStrands?: boolean;
 }): JSX.Element {
-  const pts: [number, number][] = [];
-  if (!props.fitStrands) for (const t of props.tiles) for (let i = 0; i < t.p.length; i += 2) pts.push([t.p[i], t.p[i + 1]]);
-  for (const s of props.strands) for (const p of s.points) pts.push([p[0], p[1]]);
-  const [x, y, w, h] = boxOf(pts, props.fitStrands ? 0.15 : 0.04);
-  const sw = Math.max(w, h) / 300;
+  const pts: { x: number; y: number }[] = [];
+  if (!props.fitStrands) for (const t of props.tiles) pts.push(tileCentre(asAffine(t.x)));
+  for (const s of props.strands) for (const p of s.passes) pts.push(tileCentre(asAffine(p.x)));
+  const [x, y, w, h] = boxOf(pts, props.fitStrands ? 0.12 : 0.03);
+  const sw = Math.max(w, h) / 320;
+  const runs = props.strands.flatMap((s) => {
+    const out: { c: string; d: string; width: number }[] = [];
+    let i = 0;
+    while (i < s.passes.length) {
+      let j = i;
+      while (j < s.passes.length && s.colors[j] === s.colors[i]) j++;
+      const d = strandPathD(s.passes.slice(i, j).map((p) => ({ type: p.t as HexType, entry: p.a, exit: p.b, xform: asAffine(p.x) })), RULE);
+      out.push({ c: s.colors[i], d, width: s.width ?? 2.2 });
+      i = j;
+    }
+    return out;
+  });
   return (
-    <svg className="ce-pic" viewBox={`${x} ${y} ${w} ${h}`} role="img" aria-label={props.label} data-testid={props.testid} style={{ height: props.height ?? 320 }} data-tiles={props.tiles.length}>
+    <svg className="ce-pic" viewBox={`${x} ${y} ${w} ${h}`} role="img" aria-label={props.label} data-testid={props.testid} style={{ height: props.height ?? 320 }} data-tiles={props.tiles.length} data-passes={props.strands.reduce((a, s) => a + s.passes.length, 0)}>
       <g transform={`translate(0 ${2 * y + h}) scale(1 -1)`}>
         {props.tiles.map((t, i) => (
-          <polygon key={i} points={Array.from({ length: t.p.length / 2 }, (_, k) => `${t.p[2 * k]},${t.p[2 * k + 1]}`).join(' ')} fill={props.fill(t)} stroke="var(--bg)" strokeWidth={sw * 0.4} />
+          <polygon key={i} points={tilePoints(asAffine(t.x))} fill={props.fill(t)} stroke="var(--bg)" strokeWidth={sw * 0.4} />
         ))}
-        {props.strands.map((s, si) => {
-          // split into runs of one colour, each run overlapping the next by a point
-          const runs: { c: string; pts: (readonly [number, number])[] }[] = [];
-          s.points.forEach((p, i) => {
-            const c = s.colors[i];
-            const last = runs[runs.length - 1];
-            if (last && last.c === c) last.pts.push(p);
-            else { if (last) last.pts.push(p); runs.push({ c, pts: [p] }); }
-          });
-          return (
-            <g key={si} fill="none" strokeLinejoin="round" strokeLinecap="round">
-              {runs.map((r, i) => <polyline key={i} points={r.pts.map((p) => `${p[0]},${p[1]}`).join(' ')} stroke={r.c} strokeWidth={sw * (s.width ?? 2.2)} />)}
-            </g>
-          );
-        })}
+        <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+          {runs.map((r, i) => <path key={i} d={r.d} stroke={r.c} strokeWidth={sw * r.width} />)}
+        </g>
       </g>
     </svg>
   );

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { HEX_TYPES } from '../core';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { characteristicPolynomial, divide, factorSmall, polyString, substitutionMatrix, tileCounts } from './certificate/math';
-import { CountBars, MatrixGrid, Strip, TilePicture, hue, tileColor, type Tile } from './certificate/Pictures';
+import { CountBars, MatrixGrid, Strip, TilePicture, hue, tileColor, type Pass, type Tile } from './certificate/Pictures';
 import { minimalPolynomial } from './harmonicProof/krylov';
 import '../styles/shapes.css';
 import '../styles/buildup.css';
@@ -28,15 +28,15 @@ interface Certificate {
   readonly pieces: readonly string[];
   readonly arcs: readonly { piece: string; type: string; from: string; to: string; chords: number; symbol: number }[];
   readonly tiles: readonly Tile[];
-  readonly strand: readonly { c: [number, number]; piece: string }[];
+  readonly strand: readonly (Pass & { piece: string })[];
   readonly image: {
     readonly arc: number; readonly symbol: number; readonly label: string; readonly chords: number; readonly excursion: number;
     readonly hiVisits: readonly { piece: string; chords: number }[];
     readonly kids: readonly Kid[];
     readonly pieceTiles: readonly Tile[];
-    readonly strand: readonly { c: [number, number]; kid: number }[];
+    readonly strand: readonly (Pass & { kid: number })[];
     readonly sourceTiles: readonly Tile[];
-    readonly sourceStrand: readonly [number, number][];
+    readonly sourceStrand: readonly Pass[];
   };
   readonly rows: readonly { symbol: number; label: string; chords: number; image: readonly { symbol: number; label: string; count: number; chords: number }[] }[];
   readonly members: readonly Member[];
@@ -51,8 +51,8 @@ interface Meander {
   readonly pieces: readonly string[];
   readonly aVisits: readonly string[]; readonly bVisits: readonly string[];
   readonly aTiles: readonly Tile[];
-  readonly aStrand: readonly { c: [number, number]; piece: string }[];
-  readonly bStrand: readonly { c: [number, number]; piece: string }[];
+  readonly aStrand: readonly (Pass & { piece: string })[];
+  readonly bStrand: readonly (Pass & { piece: string })[];
 }
 
 function useJson<T>(url: string | null): { data: T | null; error: string | null } {
@@ -128,7 +128,7 @@ function Steps({ cert }: { cert: Certificate }): JSX.Element {
         <h2 id="ce-2"><span className="ce-n">2</span> A circuit, cut into level-{f} arcs</h2>
         <div className="ce-row">
           <figure>
-            <TilePicture tiles={cert.tiles} fill={(t) => `color-mix(in srgb, ${pc(t.piece)} 28%, var(--bg))`} strands={[{ points: cert.strand.map((s) => s.c), colors: cert.strand.map((s) => pc(s.piece)) }]} label={`The ${L} in its level-${f} pieces`} testid="ce-circuit" />
+            <TilePicture tiles={cert.tiles} fill={(t) => `color-mix(in srgb, ${pc(t.piece ?? '')} 28%, var(--bg))`} strands={[{ passes: cert.strand, colors: cert.strand.map((s) => pc(s.piece)) }]} label={`The ${L} in its level-${f} pieces`} testid="ce-circuit" />
             <figcaption>The {nf(L)} of {cert.combo}, born at level {cert.root.level}, in its {cert.pieces.length} level-{f} pieces.</figcaption>
           </figure>
           <table className="ce-table" data-testid="ce-arcs">
@@ -147,12 +147,12 @@ function Steps({ cert }: { cert: Certificate }): JSX.Element {
         <h2 id="ce-3"><span className="ce-n">3</span> One symbol and its image under φ</h2>
         <div className="ce-row ce-arrow-row">
           <figure>
-            <TilePicture tiles={img.sourceTiles} fill={(t) => `color-mix(in srgb, ${tileColor(t.t)} 55%, var(--bg))`} strands={[{ points: img.sourceStrand, colors: img.sourceStrand.map(() => 'var(--text)'), width: 3 }]} label="The arc in its piece" testid="ce-symbol" height={260} />
+            <TilePicture tiles={img.sourceTiles} fill={(t) => `color-mix(in srgb, ${tileColor(t.t)} 55%, var(--bg))`} strands={[{ passes: img.sourceStrand, colors: img.sourceStrand.map(() => 'var(--text)'), width: 3 }]} label="The arc in its piece" testid="ce-symbol" height={260} />
             <figcaption>Symbol #{img.symbol}: {img.label}, {img.chords} tiles, with its neighbourhood (radius {cert.R}).</figcaption>
           </figure>
           <div className="ce-arrow" aria-hidden>→ φ →</div>
           <figure>
-            <TilePicture tiles={img.pieceTiles} fill={(t) => `color-mix(in srgb, ${hue(imgPieces.indexOf(t.piece), imgPieces.length)} 22%, var(--bg))`} strands={[{ points: img.strand.map((s) => s.c), colors: img.strand.map((s) => kidCol(s.kid)) }]} label="Its image two levels up" testid="ce-image" height={260} fitStrands />
+            <TilePicture tiles={img.pieceTiles} fill={(t) => `color-mix(in srgb, ${hue(imgPieces.indexOf(t.piece ?? ''), imgPieces.length)} 22%, var(--bg))`} strands={[{ passes: img.strand, colors: img.strand.map((s) => kidCol(s.kid)) }]} label="Its image two levels up" testid="ce-image" height={260} fitStrands />
             <figcaption>Two levels up: {img.hiVisits.length} level-{f + 2} visits over {imgPieces.length} pieces (side trips {img.excursion} deep), cut back into {img.kids.length} level-{f} arcs.</figcaption>
           </figure>
         </div>
@@ -224,11 +224,11 @@ function Failure({ m }: { m: Meander }): JSX.Element {
       <h2 id="ce-6"><span className="ce-n">6</span> Where it fails: {m.combo}</h2>
       <div className="ce-row">
         <figure>
-          <TilePicture tiles={m.aTiles} fill={(t) => `color-mix(in srgb, ${pc(t.piece)} 28%, var(--bg))`} strands={[{ points: m.aStrand.map((s) => s.c), colors: m.aStrand.map((s) => pc(s.piece)) }]} label={`The ${m.a.length}`} testid="ce-fail-a" height={260} />
+          <TilePicture tiles={m.aTiles} fill={(t) => `color-mix(in srgb, ${pc(t.piece ?? '')} 28%, var(--bg))`} strands={[{ passes: m.aStrand, colors: m.aStrand.map((s) => pc(s.piece)) }]} label={`The ${m.a.length}`} testid="ce-fail-a" height={260} />
           <figcaption>The {m.a.length} (level {m.a.level}) round one corner of three level-{m.f} pieces.</figcaption>
         </figure>
         <figure>
-          <TilePicture tiles={[]} fill={() => 'none'} strands={[{ points: m.bStrand.map((s) => s.c), colors: m.bStrand.map((s) => pc(s.piece)), width: 1.2 }]} label={`The ${m.b.length}`} testid="ce-fail-b" height={260} />
+          <TilePicture tiles={[]} fill={() => 'none'} strands={[{ passes: m.bStrand, colors: m.bStrand.map((s) => pc(s.piece)), width: 1.2 }]} label={`The ${m.b.length}`} testid="ce-fail-b" height={260} />
           <figcaption>Its harmonic, the {nf(m.b.length)} (level {m.b.level}), coloured by the same three pieces.</figcaption>
         </figure>
       </div>
@@ -259,8 +259,8 @@ export default function CertificatePage(): JSX.Element {
         <h1>How a certificate&rsquo;s recurrence is built</h1>
         <p className="bu-muted">Rule 023468. <a href={`${REPO}/docs/HARMONIC_PROOF.md`}>HARMONIC_PROOF.md</a></p>
       </header>
-      <Substitution />
       <ComboPicker key={combo} busy={false} onAdd={pick} levels="none" verb="Show" initialCombo={combo} count={false} />
+      <Substitution />
       {!EXAMPLES.includes(combo) && <p className="bu-muted" data-testid="ce-missing">No certificate drawn for {combo}. Drawn: {EXAMPLES.join(', ')}.</p>}
       {cert.error && <p className="bu-error">{cert.error}</p>}
       {EXAMPLES.includes(combo) && !cert.data && !cert.error && <p className="bu-muted">Loading…</p>}

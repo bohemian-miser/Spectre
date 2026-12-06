@@ -11,7 +11,7 @@
  * Writes public/data/certificate/<combo>.json (or <combo>-meander.json).
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { buildSystem, leafPts, mul, transPt, IDENT, centroid, type Affine, type HexType, type TileNode } from '../src/core';
+import { buildSystem, mul, IDENT, type Affine, type HexType, type TileNode } from '../src/core';
 import { run, type State } from '../src/pages/period/period';
 import { Unfolder, type RawVisit } from '../src/pages/harmonicProof/unfold';
 import { PieceGraph, edgeOfPos, offsets } from '../src/pages/harmonicProof/simulation';
@@ -37,16 +37,16 @@ function xformOf(level: number, path: readonly number[]): { xf: Affine; type: He
   }
   return { xf, type: node.type as HexType };
 }
-const r1 = (x: number) => Math.round(x * 10) / 10;
-/** A tile drawn: its type and its six corners, flattened. */
-function tileShape(level: number, path: readonly number[]): { t: string; p: number[] } {
+const r3 = (x: number) => Math.round(x * 1000) / 1000;
+/** A tile drawn: its type and its placement (an affine map, rounded). */
+function tileShape(level: number, path: readonly number[]): { t: string; x: number[] } {
   const { xf, type } = xformOf(level, path);
-  return { t: type, p: leafPts('hex', type).flatMap((q) => { const z = transPt(xf, q); return [r1(z.x), r1(z.y)]; }) };
+  return { t: type, x: xf.map(r3) };
 }
-function tileCentre(level: number, path: readonly number[]): [number, number] {
-  const { xf, type } = xformOf(level, path);
-  const c = centroid(leafPts('hex', type).map((q) => transPt(xf, q)));
-  return [r1(c.x), r1(c.y)];
+/** A tile pass of a strand: the tile, and the edges it enters and leaves by, for `strandPathD`. */
+function step(states: readonly State[], level: number, v: RawVisit): { t: string; x: number[]; a: number; b: number } {
+  const o = offsets(states[0][v.type]);
+  return { ...tileShape(level, v.path), a: edgeOfPos(o, v.enter).j, b: edgeOfPos(o, v.exit).j };
 }
 /** Every tile under a piece (slot path) of a level-`level` T. */
 function tilesUnder(level: number, piece: readonly number[]): number[][] {
@@ -96,8 +96,8 @@ if (args[0] === 'meander') {
     combo, f, a: { length: al, level: an }, b: { length: bl, level: bn }, pieces,
     aVisits: aRaw.map((v) => pk(v.path)), bVisits: bRaw.map((v) => pk(v.path)),
     aTiles: pieces.flatMap((p) => tilesUnder(an, p.split('.').map(Number)).map((t) => ({ ...tileShape(an, t), piece: p }))),
-    aStrand: aTiles.map((v) => ({ c: tileCentre(an, v.path), piece: pieceOf(v, an - f) })),
-    bStrand: bTiles.map((v) => ({ c: tileCentre(bn, v.path), piece: pieceOf(v, an - f) })),
+    aStrand: aTiles.map((v) => ({ ...step(states, an, v), piece: pieceOf(v, an - f) })),
+    bStrand: bTiles.map((v) => ({ ...step(states, bn, v), piece: pieceOf(v, an - f) })),
   };
   writeFileSync(`${outDir}${combo}-meander.json`, JSON.stringify(out));
   console.log(`wrote ${combo}-meander.json: ${out.aVisits.length} and ${out.bVisits.length} visits, ${out.aTiles.length} tiles, strands ${out.aStrand.length} and ${out.bStrand.length}`);
@@ -137,10 +137,10 @@ if (args[0] === 'meander') {
     kids: kids.map((k, i) => ({ symbol: symId(k), label: label(symId(k)), chords: states[f][k.type].chords[k.enter], tiles: kidTiles[i].length })),
     // drawn two levels up: the pieces the walk passes through, and its tiles coloured by child arc
     pieceTiles: segPieces.flatMap((p) => tilesUnder(n + 2, p.split('.').map(Number)).map((t) => ({ ...tileShape(n + 2, t), piece: p }))),
-    strand: kidTiles.flatMap((ts, i) => ts.map((t) => ({ c: tileCentre(n + 2, t.path), kid: i }))),
+    strand: kidTiles.flatMap((ts, i) => ts.map((t) => ({ ...step(states, n + 2, t), kid: i }))),
     // the arc itself, drawn in its own piece
     sourceTiles: tilesUnder(n, v.path).map((t) => ({ ...tileShape(n, t), piece: pk(v.path) })),
-    sourceStrand: toTiles(u, f, [v]).map((t) => tileCentre(n, t.path)),
+    sourceStrand: toTiles(u, f, [v]).map((t) => step(states, n, t)),
   };
 
   // members: count vectors and lengths
@@ -180,7 +180,7 @@ if (args[0] === 'meander') {
     symbols: sys.keys.length, maxDepth: sys.maxDepth,
     pieces, arcs,
     tiles: pieces.flatMap((p) => tilesUnder(n, p.split('.').map(Number)).map((t) => ({ ...tileShape(n, t), piece: p }))),
-    strand: tiles.map((t) => ({ c: tileCentre(n, t.path), piece: pk(t.path.slice(0, n - f)) })),
+    strand: tiles.map((t) => ({ ...step(states, n, t), piece: pk(t.path.slice(0, n - f)) })),
     image, rows, members, lengths: ls.map(String), built,
     minpoly: { coefficients: mp.coefficients, degree: mp.degree, verified: mp.verified }, checks,
   };
