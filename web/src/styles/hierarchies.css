@@ -405,6 +405,5 @@
 /* In the right picture: the supertiles of the top levels, the base tile, and the supertiles left. */
 .hy-level-line { fill: none; stroke: var(--text); stroke-opacity: 0.22; stroke-width: calc(var(--hy-edge) * 1.6); stroke-linejoin: round; }
 .hy-base-tile { fill: var(--text); fill-opacity: 0.12; stroke: var(--text); stroke-width: var(--hy-edge); }
-.hy-base-tile[data-kept='false'] { stroke-dasharray: calc(var(--hy-edge) * 3) calc(var(--hy-edge) * 3); }
 /* What is not known sits among the cards, as large as one. */
 .hy-cards .hy-unknown { display: grid; gap: 4px; padding: 8px; align-content: start; border-style: dashed; }

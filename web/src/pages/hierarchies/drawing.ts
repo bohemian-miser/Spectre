@@ -71,52 +71,47 @@ export function originalOf(walker: Walker, circuit: readonly StrandState[], laye
 
 /**
  * What a hierarchy gives with `k` layers forgotten, drawn at tile scale in
- * the tiling `k` levels up: the circuit (`resultOf`), the supertile holding
- * the first tile of the original circuit (`base`), now a tile, the supertiles
- * the original circuit runs through after its in-and-out visits are
- * cancelled (`ring`), and the outlines of the supertiles of the top `DECIDING`
- * levels of the full stack that the circuit spreads over, whose choice
- * decides it.
+ * the tiling `k` levels up: the circuits through the shifted base tile
+ * (`resultsOf`), the base tile itself (`base`), the supertiles the original
+ * circuit runs through, which are tiles here (`ring`), and the outlines of
+ * the supertiles of the top `DECIDING` levels of the full stack the circuits
+ * spread over, whose choice decides them.
  */
 export interface Shifted {
-  readonly key: string;
-  readonly tiles: number;
+  readonly strands: readonly { readonly key: string; readonly tiles: number; readonly d: string }[];
   readonly base: string;
-  /** Whether the base tile is among the supertiles left, or the circuit goes into it and straight back out. */
-  readonly baseKept: boolean;
   readonly ring: string;
   readonly levels: readonly { readonly level: number; readonly d: string }[];
-  readonly strand: string;
   readonly box: Box;
 }
 
 const DECIDING = 3;
 
-export function shiftedOf(walker: Walker, visits: readonly Visit[], k: number, result: Result, top: number): Shifted | null {
-  if (result.end !== 'circuit') return null;
-  const states = strandFrom(walker, result.start, result.length + 1)!.states;
-  const world = worldOf(states[0].address);
-  const centres = states.map((st) => tileCentre(placed(world, st.address)));
-  const steps = states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: placed(world, st.address) }));
+export function shiftedOf(walker: Walker, visits: readonly Visit[], k: number, results: readonly Result[], top: number): Shifted | null {
+  const circuits = results.filter((r) => r.end === 'circuit');
+  if (!circuits.length) return null;
+  const world = worldOf(circuits[0].start.address);
+  const strands = circuits.map((r) => {
+    const states = strandFrom(walker, r.start, r.length + 1)!.states;
+    const steps = states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: placed(world, st.address) }));
+    return { key: r.key, tiles: states.length, d: strandPathD(steps, walker.subset), states, centres: steps.map((st) => tileCentre(st.xform)) };
+  });
   const ring = new Map<number, string>();
   for (const v of visits) { const code = codeAbove(v.address, 0); if (!ring.has(code)) ring.set(code, outlineD(placed(world, v.address))); }
   const levels: { level: number; d: string }[] = [];
   for (let level = Math.max(k + 1, top - DECIDING + 1); level <= top; level++) {
     const up = level - k;
-    const ids = new Set(states.map((st) => idOf({ leaf: typeAt(st.address, up), path: st.address.path.slice(up) })));
+    const ids = new Set(strands.flatMap((s) => s.states.map((st) => idOf({ leaf: typeAt(st.address, up), path: st.address.path.slice(up) }))));
     let d = '';
     for (const id of ids) { const { node, x } = nodeAt(world, id); d += loopsD(outlineSegs(node, x)); }
     levels.push({ level, d });
   }
   return {
-    key: result.key,
-    tiles: states.length,
-    base: outlineD(placed(world, result.start.address)),
-    baseKept: ring.has(codeAbove(result.start.address, 0)),
+    strands: strands.map(({ key, tiles, d }) => ({ key, tiles, d })),
+    base: outlineD(placed(world, circuits[0].start.address)),
     ring: [...ring.values()].join(''),
     levels,
-    strand: strandPathD(steps, walker.subset),
-    box: expandBox(boxOfPoints(centres), 1.2),
+    box: expandBox(boxOfPoints(strands.flatMap((s) => s.centres)), 1.2),
   };
 }
 

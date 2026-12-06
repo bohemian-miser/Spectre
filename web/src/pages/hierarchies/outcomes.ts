@@ -13,13 +13,14 @@
  * strand that leaves the top supertile is not known at that height: what it
  * does depends on what the top supertile sits in.
  *
- * What a hierarchy gives is one of those strands (`resultOf`): the one into
- * the supertile that holds the circuit's first tile, by the edge the circuit
- * comes into that supertile, as the shifted address reads it.
+ * What a hierarchy gives (`resultsOf`) is read off its stack alone: drop the
+ * bottom cells, so the type above them is the tile, and follow the strands
+ * through that tile.
  */
-import { typeAt, type StrandState } from '../../core';
+import { type Address, type HexType, type StrandState } from '../../core';
 import { strandFrom, type Walker } from '../breakdowns/lift';
-import { broken, codeAbove, edgeAbove, forget, turnsOf, type Hierarchy, type Visit } from '../breakdowns/starts';
+import { broken, codeAbove, forget, turnsOf, type Hierarchy, type Visit } from '../breakdowns/starts';
+import { stackOf } from './stacks';
 import { leastRotation, ringForm } from '../repeats/word';
 import { initialWorlds, makeWalker, stepAll, type World } from '../walker/possible';
 import { patternOf } from '../walker/walk';
@@ -165,45 +166,49 @@ export function tilesOf(walker: Walker, t: Through): { closed: boolean; states: 
   return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
 }
 
-/** What a hierarchy gives with `layers` forgotten. */
+/** One strand a hierarchy gives with `layers` forgotten. */
 export interface Result {
-  /** `none` when the tiling has no strand through that edge of the supertile. */
-  readonly end: Through['end'] | 'none';
+  readonly end: Through['end'];
   readonly length: number;
   readonly key: string;
-  /** The supertile that holds the circuit's first tile, as a tile `layers` levels up, and the edge the circuit comes into it by. */
+  /** The base tile, and the edge the strand is followed from. */
   readonly start: StrandState;
   /** The highest level of the full stack the strand's tiles spread over: the level whose choice decides it. The top, for a strand that leaves it. */
   readonly reach: number;
 }
 
+/** The tile the stack `text` (on a tile of type `leaf`) becomes with its bottom `layers` cells dropped: the level-`layers` type, under the cells left. */
+export function baseOf(leaf: HexType, text: string, layers: number): Address | null {
+  const stack = stackOf(text);
+  if (!stack || layers > stack.length) return null;
+  return { leaf: layers ? stack[layers - 1].parent : leaf, path: stack.slice(layers) };
+}
+
 /**
- * The strand the stack shifted down by `layers` gives: in the tiling `layers`
- * levels up, the strand into the supertile holding the circuit's first tile,
- * by the edge the circuit last came into that supertile by. Null when the
- * circuit never leaves that supertile; `none` when no strand of that tiling
- * crosses that edge.
+ * What a hierarchy gives with `layers` forgotten: the stack shifted down, the
+ * level-`layers` type as the tile, and every strand through that tile, one
+ * per chord the combination draws in it, each followed until it closes,
+ * leaves the top supertile or passes the cap. Two chords on one circuit give
+ * it once.
  */
-export function resultOf(walker: Walker, circuit: readonly StrandState[], layers: number): Result | null {
-  const n = circuit.length;
-  const top = circuit[0].address.path.length;
-  if (layers > top) return null;
-  for (let q = 0; q < n; q++) {
-    const st = circuit[(n - q) % n];
-    const entry = edgeAbove(st.address, st.entry, layers);
-    if (entry < 0) continue;
-    const a = st.address;
-    const start = { address: { leaf: typeAt(a, layers), path: a.path.slice(layers) }, entry };
-    const s = strandFrom(walker, start, CAP);
-    if (!s) return { end: 'none', length: 0, key: 'none', start, reach: layers };
+export function resultsOf(walker: Walker, base: Address, layers: number): Result[] {
+  const top = base.path.length;
+  const out: Result[] = [];
+  const exits = walker.exits[base.leaf];
+  for (let e = 0; e < 6; e++) {
+    if (exits[e] < e) continue; // each chord once, from its lower edge (and none where the edge carries no strand)
+    const start = { address: base, entry: e };
+    const s = strandFrom(walker, start, CAP)!;
+    const key = s.end === 'circuit' ? circuitKey(s.word) : s.end;
+    if (out.some((r) => r.key === key && key !== 'open' && key !== 'cap')) continue;
     let reach = top;
     if (s.end === 'circuit') {
-      reach = layers;
-      for (let k = top - layers; k >= 1; k--) {
-        if (new Set(s.states.map((x) => x.address.path.slice(k - 1).map((l) => l.slot).join('.'))).size > 1) { reach = k + layers; break; }
+      reach = 0;
+      for (let k = top; k >= 1; k--) {
+        if (new Set(s.states.map((x) => x.address.path.slice(k - 1).map((l) => l.slot).join('.'))).size > 1) { reach = k; break; }
       }
     }
-    return { end: s.end, length: s.states.length, key: s.end === 'circuit' ? circuitKey(s.word) : s.end, start, reach };
+    out.push({ end: s.end, length: s.states.length, key, start, reach: reach + layers });
   }
-  return null;
+  return out;
 }

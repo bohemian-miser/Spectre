@@ -4,30 +4,28 @@
  * One worker serves one circuit at one height. It finds the circuit, walks
  * it on every tiling for the stacks it occurs in (`findStacks`), lists the
  * stacks of that height (`atHeight`), and then works out what each gives
- * with one and two layers removed (`resultOf`), in an order spread over the
+ * with one and two layers removed (`resultsOf`), in an order spread over the
  * list (`spread`), so the rows sent so far are a sample of it. It stops
  * after `sample` rows until asked for more.
  */
 import { addressFromId, idOf, type HexType, type StrandState } from '../../core';
 import { strandFrom, walkerOf, type Walker } from '../breakdowns/lift';
-import { placedIn } from '../breakdowns/starts';
 import { findCircuits } from '../repeats/circuit';
 import { circuitThumb, type Thumb } from './drawing';
-import { CAP, findStacks, resultOf, type Result, type WalkProgress } from './outcomes';
-import { MOST_ABOVE, atHeight, ordered, spread, stackOf } from './stacks';
+import { CAP, baseOf, findStacks, resultsOf, type Result, type WalkProgress } from './outcomes';
+import { MOST_ABOVE, atHeight, ordered, spread } from './stacks';
 
 /** A tile and the edge a strand comes into it by, as the address machine takes it. */
 export interface Place { readonly root: HexType; readonly id: string; readonly entry: number; readonly level: number }
 
 /**
- * What a hierarchy gives when layers are removed (`resultOf`): a circuit,
- * a strand that leaves the top supertile (`open`) or passes the cap, no
- * strand through the edge the circuit comes in by (`none`), or nothing,
- * the circuit lying inside one supertile (`inside`).
+ * What a strand through the shifted base tile does (`resultsOf`): closes
+ * into a circuit, leaves the top supertile (`open`, not known) or passes
+ * the cap.
  */
 export interface Thing {
   readonly key: string;
-  readonly kind: 'circuit' | 'open' | 'cap' | 'none' | 'inside';
+  readonly kind: 'circuit' | 'open' | 'cap';
   /** A circuit's tiles. */
   readonly size: number;
   readonly thumb: Thumb | null;
@@ -35,9 +33,9 @@ export interface Thing {
   readonly place: Place | null;
 }
 
-/** One hierarchy with `layers` removed: the key of what it gives, and the highest level of the full stack that decides it. */
+/** One hierarchy with `layers` removed: what the strands through the shifted base tile give, each once, and the highest level of the full stack that decides a circuit among them. */
 export interface RowPart {
-  readonly result: string;
+  readonly results: readonly string[];
   readonly reach: number;
 }
 
@@ -67,24 +65,24 @@ export class Rows {
   private readonly known = new Set<string>();
   private fresh: Thing[] = [];
 
-  constructor(subset: readonly number[], combo: string, private readonly first: StrandState, private readonly tiles: number) {
+  constructor(subset: readonly number[], combo: string, private readonly first: StrandState) {
     this.walker = walkerOf(subset, combo);
   }
 
-  private part(r: Result | null): RowPart {
-    const key = r ? r.key : 'inside';
-    if (!this.known.has(key)) {
-      this.known.add(key);
-      const states = r?.end === 'circuit' ? strandFrom(this.walker, r.start, CAP)!.states : null;
-      this.fresh.push({ key, kind: r ? r.end : 'inside', size: states ? states.length : 0, thumb: states && circuitThumb(this.walker, states), place: states && placeOf(r!.start) });
+  private part(results: readonly Result[]): RowPart {
+    for (const r of results) {
+      if (this.known.has(r.key)) continue;
+      this.known.add(r.key);
+      const states = r.end === 'circuit' ? strandFrom(this.walker, r.start, CAP)!.states : null;
+      this.fresh.push({ key: r.key, kind: r.end, size: states ? states.length : 0, thumb: states && circuitThumb(this.walker, states), place: states && placeOf(r.start) });
     }
-    return { result: key, reach: r ? r.reach : 0 };
+    return { results: [...new Set(results.map((r) => r.key))], reach: Math.max(0, ...results.filter((r) => r.end === 'circuit').map((r) => r.reach)) };
   }
 
   /** The row of the hierarchy with text `text`, at place `at` in the list. */
   row(at: number, text: string): Row {
-    const placed = placedIn(this.walker, this.first, stackOf(text)!, this.tiles + 1).states;
-    return { at, parts: [this.part(resultOf(this.walker, placed, 1)), this.part(resultOf(this.walker, placed, 2))] };
+    const part = (layers: number): RowPart => { const base = baseOf(this.first.address.leaf, text, layers); return this.part(base ? resultsOf(this.walker, base, layers) : []); };
+    return { at, parts: [part(1), part(2)] };
   }
 
   /** The things met since this was last called. */
@@ -140,7 +138,7 @@ export async function serve(
   const texts = atHeight(ordered(found.stacks), found.height);
   post({ type: 'stacks', texts, lowest: found.lowest, height: found.height });
 
-  const rows = new Rows(open.subset, open.combo, circuit[0], open.tiles);
+  const rows = new Rows(open.subset, open.combo, circuit[0]);
   const order = spread(texts.length);
   let next = 0, batch: Row[] = [];
   const flush = (): void => {

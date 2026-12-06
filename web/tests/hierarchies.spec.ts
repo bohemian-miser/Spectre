@@ -61,11 +61,12 @@ async function countsAgree(page: Page): Promise<void> {
   await placementsAgree(page);
 }
 
-/** The hierarchies on the circuit cards and the blocks beside them, added up. */
+/** The hierarchies on the circuit cards and the not-known block, added up, less the ones counted on two (a hierarchy whose base tile has two strands giving two things). */
 async function outcomesSum(page: Page): Promise<number> {
   const cards = await strandCards(page).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-hierarchies'))));
   let sum = cards.reduce((a, b) => a + b, 0);
-  for (const id of ['hy-unknown', 'hy-no-strand', 'hy-inside']) if (await page.getByTestId(id).count()) sum += num(await attr(page.getByTestId(id), 'data-hierarchies'));
+  if (await page.getByTestId('hy-unknown').count()) sum += num(await attr(page.getByTestId('hy-unknown'), 'data-hierarchies'));
+  if (await page.getByTestId('hy-overlap').count()) sum -= num(await attr(page.getByTestId('hy-overlap'), 'data-extra'));
   return sum;
 }
 
@@ -80,7 +81,7 @@ async function placementsAgree(page: Page): Promise<number> {
   await expect(count).toContainText(`${(total / k).toLocaleString('en-US')} placement`);
   await expect(count).toContainText(`found from ${k} start tile`);
   const all = num(await attr(page.getByTestId('hy-worked'), 'data-worked')) === total;
-  // every hierarchy worked out gives one thing: a circuit card, or not known, no strand, or inside one supertile
+  // every hierarchy worked out is on the cards or not known, once for each thing it gives
   expect(await outcomesSum(page)).toBe(num(await attr(page.getByTestId('hy-worked'), 'data-worked')));
   if (all) expect(await outcomesSum(page)).toBe(total);
   return k;
@@ -692,29 +693,27 @@ test('every view of the hierarchy reaches its top level, at each height and with
   }
 });
 
-test('the result is the strand into the base tile by the edge the circuit comes in by, not one that only grazes', async ({ page }) => {
-  // here the strand through most of the supertiles left is the 2,079, but the one into the L1 Phi by its edge 0 leaves the top
-  await page.goto(`${THE_57}&height=6&h=755600170107`);
-  await settled(page);
-  await expect(page.getByTestId('hy-shifted')).toHaveCount(0);
-  await expect(page.getByTestId('hy-none')).toHaveText('leaves the top supertile');
-  await expect(page.getByTestId('hy-base-note')).toContainText('the strand into the L1 Phi by its edge 0');
-  // and where it closes: the 303 and the 2,079, the Phi entered and left straight away
-  for (const [h, tiles, reach] of [['755600670417', 303, 5], ['755600071711', 2079, 6]] as const) {
+test('forgetting shifts the stack down and follows every strand through the new base tile', async ({ page }) => {
+  // forget 1: the L1 Phi is the tile; forget 2: the L2 type is
+  for (const [h, one, two, reach] of [['755600670417', '303 tiles', '60 tiles', 5], ['755600071711', '2,079 tiles', '303 tiles', 6]] as const) {
     await page.goto(`${THE_57}&height=6&h=${h}`);
     await settled(page);
-    await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-tiles', String(tiles));
-    await expect(page.getByTestId('hy-shifted-base')).toHaveAttribute('data-kept', 'false');
-    await expect(page.getByTestId('hy-base-note')).toContainText('goes in and straight back out');
+    await expect(page.getByTestId('hy-removed-name')).toHaveText(`from L1, L1 as the tile: ${one}`);
+    await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-tiles', String(num(one.split(' ')[0])));
+    await expect(page.getByTestId('hy-base-note')).toContainText(`through the L1 Phi: ${one}`);
     // the level the circuit spreads up to is marked, its supertiles drawn, and the rows all hierarchies share are marked
     await expect(page.getByTestId(`hy-row-${reach}`)).toHaveAttribute('data-reach', 'true');
     await expect(page.getByTestId('hy-shifted-level')).toHaveCount(3);
     await expect(page.getByTestId('hy-row-0')).toHaveAttribute('data-fixed', 'true');
+    await page.getByTestId('hy-layers-2').click();
+    await expect(page.getByTestId('hy-removed-name')).toHaveText(`from L2, L2 as the tile: ${two}`);
   }
-  // two levels up, no strand crosses the edge the 57 comes into the L2 Pi by
-  await page.getByTestId('hy-layers-2').click();
-  await expect(page.getByTestId('hy-none')).toHaveText('no strand crosses that edge');
-  await expect(page.getByTestId('hy-no-strand')).toBeVisible();
+  // here both strands through the Phi leave the top: not known, though the 2,079 runs through two of the supertiles left
+  await page.goto(`${THE_57}&height=6&h=755600170107`);
+  await settled(page);
+  await expect(page.getByTestId('hy-shifted')).toHaveCount(0);
+  await expect(page.getByTestId('hy-none')).toHaveText('leaves the top supertile');
+  await expect(page.getByTestId('hy-base-note')).toHaveAttribute('data-results', 'open open');
 });
 
 test('what is not known is a block among the cards, as large as one', async ({ page }) => {
