@@ -1,0 +1,15 @@
+/* MetatileGrid (pages/strongHarmonics/MetatileGrid.tsx): a row per tile type, its tile and metatiles, and the large view of a hovered one */
+.mtg__grid { display: grid; gap: 6px 8px; align-items: center; justify-content: start; }
+.mtg__row { display: contents; }
+.mtg__head { font-size: 0.82rem; color: var(--muted); text-align: center; font-family: var(--mono); }
+.mtg__type { display: flex; align-items: center; gap: 6px; font-size: 0.88rem; padding-right: 4px; }
+.mtg__type .hexicon { margin: 0; }
+.mtg__cell { min-width: 0; }
+.mtg__meta { cursor: zoom-in; border-radius: var(--radius); }
+.mtg__meta.is-on .metatile { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.mtg-key { margin: 0; color: var(--muted); font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.mtg-key svg { vertical-align: middle; }
+.mtg-big { position: fixed; z-index: 40; display: grid; gap: 4px; padding: 6px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--radius); box-shadow: 0 8px 28px rgb(0 0 0 / 0.28); }
+.mtg-big__head { font-size: 0.85rem; display: flex; align-items: center; gap: 6px; padding-right: 100px; min-height: 28px; }
+.mtg-big .stp { border: none; }
+.mtg-big__head .hexicon { margin: 0; }

@@ -1,17 +1,17 @@
 /**
- * The strands of a level-k supertile, for the edge view of the Strong
+ * The strands of a level-k supertile, for the metatiles of the Strong
  * harmonics page: each strand that crosses the supertile's border, from the
  * edge it enters by to the edge it leaves by (the same edge for a U-turn),
  * with the tiles it runs through; the chords left over, which close inside
- * the supertile; and where to draw each strand's ends on a plain hexagon
- * whose six sides stand for the supertile's six edges.
+ * the supertile; and where to draw each strand's ends on the metatile, a
+ * plain hexagon whose six sides stand for the supertile's six edges.
  *
  * Crossing i of edge j is border position offsets[j] + i, the i-th crossing
  * of `crossingsOn(T, j, k, rule)`. The border runs round the supertile edge
  * after edge, so along hexagon side j (vertex j to vertex j + 1) the
  * crossings sit in border order.
  */
-import { buildSystem, flatten, transPt, type HexType, type Pt } from '../../core';
+import { buildSystem, edgeLabels, flatten, parseEdgeLabel, transPt, type HexType, type Pt } from '../../core';
 import { HEX_CENTRE, HEX_OUTLINE } from '../../lib/hexBoard';
 import type { State } from '../period/period';
 import { edgeOfPos, offsets } from '../harmonicProof/simulation';
@@ -48,7 +48,19 @@ export interface SupertileStrands {
   readonly crossings: number;
 }
 
+const strandCache = new WeakMap<Unfolder, Map<string, SupertileStrands>>();
+
+/** The strands of a level-k T with the tiles each runs through, worked out once per combination. */
 export function supertileStrands(u: Unfolder, k: number, T: HexType): SupertileStrands {
+  let byKey = strandCache.get(u);
+  if (!byKey) strandCache.set(u, (byKey = new Map()));
+  const key = `${k}.${T}`;
+  let hit = byKey.get(key);
+  if (!hit) byKey.set(key, (hit = strandsOf(u, k, T)));
+  return hit;
+}
+
+function strandsOf(u: Unfolder, k: number, T: HexType): SupertileStrands {
   const pairs = edgePairs(u.states, k, T).map((e) => ({ ...e, steps: strandTiles(u, k, T, e.p) }));
   const key = (path: readonly number[], a: number, b: number) => `${path.join('.')}|${Math.min(a, b)}|${Math.max(a, b)}`;
   const seen = new Set(pairs.flatMap((s) => s.steps.map((x) => key(x.path, x.entry, x.exit))));
@@ -65,6 +77,15 @@ export function supertileStrands(u: Unfolder, k: number, T: HexType): SupertileS
     }
   }
   return { pairs, inside, crossings: u.states[k][T].mate.length };
+}
+
+/**
+ * The edge number of edge j of a T (the number in the coloured circle by
+ * that edge on the combination picker's tiles). A level-k T's edge j has
+ * the same number.
+ */
+export function edgeNumber(T: HexType, j: number): number {
+  return parseEdgeLabel(edgeLabels('hex', T)[j]).major;
 }
 
 /** A strand's colour, by its index among the supertile's strands. */

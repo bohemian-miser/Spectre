@@ -11,17 +11,16 @@
  * State in the address: `?rule=023468&combo=110000001&level=5&tiles=57&n=0`.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { HEX_TYPES, transPt, type Affine, type HexType } from '../core';
+import { transPt, type Affine } from '../core';
 import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, tileCentre, tilePoints } from '../lib/hexBoard';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { tileColor } from './certificate/Pictures';
 import { analyse, setup, tilesOf, type Pick, type Result, type Setup, type TilePass } from './strongHarmonics/compute';
-import { LineCounter, findMatch, linesAt, type Line, type Lifts, type Match } from './strongHarmonics/lines';
-import { crossingsOn, metaEdge } from './strongHarmonics/metaEdge';
+import { LineCounter, type Line, type Lifts } from './strongHarmonics/lines';
 import { edgeOfPos, offsets } from './harmonicProof/simulation';
 import type { State } from './period/period';
-import { HexSummary, SupertilePicture, TypeIcon, type DrawnStrand, type HexLine } from './strongHarmonics/SupertilePicture';
-import { strandColor, supertileStrands, type EdgePair } from './strongHarmonics/edgeSummary';
+import { EdgeNumbers } from './strongHarmonics/SupertilePicture';
+import { META_LEVELS, MetatileGrid } from './strongHarmonics/MetatileGrid';
 import '../styles/shapes.css';
 import '../styles/buildup.css';
 import '../styles/strong.css';
@@ -210,8 +209,6 @@ export default function StrongHarmonicsPage(): JSX.Element {
   const [choice, setChoice] = useState<ComboChoice>({ subset: [...first.rule].map(Number), combo: first.combo, level: first.level });
   const [tiles, setTiles] = useState<number | null>(first.tiles);
   const [n, setN] = useState(first.n);
-  const [type, setType] = useState<HexType>('Delta');
-  const [edge, setEdge] = useState<number | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [sweep, setSweep] = useState<Sweep | null>(null);
   useEffect(() => {
@@ -232,35 +229,12 @@ export default function StrongHarmonicsPage(): JSX.Element {
     const counter = new LineCounter(s.u, 0);
     return new Map(s.circuits.map((c) => [c.length, c.length <= 20000 ? tilesOf(s, c, 0, counter) : []]));
   }, [s]);
-  // the crossings matched to the tile's edges: the circuit's own at level 0, else the match passing the most tile-lines
-  const tileMatch = useMemo((): Match | null => (s ? findMatch(s.states, 0, [], linesAt(s.states, 0))?.match ?? null : null), [s]);
-  const edgeMatch = n === 0 && res ? res.verdict.lifts.match : tileMatch;
-  const matched = edge === null || !edgeMatch ? null : edgeMatch.get(type, edge, 0) ?? null;
-  // the strands of the tile and its level-1 and level-2 supertiles, in this combination
-  const strandsUp = useMemo(() => (s ? [0, 1, 2].map((k) => supertileStrands(s.u, k, type)) : null), [s, type]);
   // the strands the circuit runs along, at each level, as `${type}|${lower border position}`
   const used = useMemo((): Set<string>[] | null => {
     if (!s || !pick || pick.length > 300000) return null;
     // a circuit that closes at level L lies inside one level-L supertile, so runs along no strand of a level-L or higher supertile
-    return [0, 1, 2].map((k) => new Set(k < pick.level ? s.u.rawAt(pick.level, 'Delta', pick.passes, k).map((v) => `${v.type}|${Math.min(v.enter, v.exit)}`) : []));
+    return [0, ...META_LEVELS].map((k) => new Set(k < pick.level ? s.u.rawAt(pick.level, 'Delta', pick.passes, k).map((v) => `${v.type}|${Math.min(v.enter, v.exit)}`) : []));
   }, [s, pick]);
-  const edgeView = useMemo(() => {
-    if (!strandsUp) return null;
-    const touches = (x: EdgePair) => edge === null || x.from.j === edge || x.to.j === edge;
-    const view = strandsUp.map((st, k) => {
-      const look = st.pairs.map((x, i) => {
-        const bold = !!used?.[k].has(`${type}|${x.p}`);
-        return { x, color: strandColor(i), bold, thin: !!used && !bold, faded: !touches(x) };
-      });
-      return {
-        strands: [...look.map(({ x, color, bold, thin, faded }): DrawnStrand => ({ steps: x.steps, color, bold, thin, faded })), ...st.inside.map((x): DrawnStrand => ({ steps: [x], color: 'var(--muted)', thin: true, faded: edge !== null }))],
-        lines: look.map(({ x, color, bold, thin, faded }): HexLine => ({ from: x.from, to: x.to, color, bold, thin, faded })),
-        uTurns: st.pairs.filter((x) => x.from.j === x.to.j).length,
-        used: look.filter((l) => l.bold).length,
-      };
-    });
-    return Object.assign(view, { usedKnown: used !== null });
-  }, [strandsUp, used, edge, type]);
 
   useEffect(() => {
     const q = new URLSearchParams({ rule: ruleText, combo: choice.combo, level: String(choice.level) });
@@ -285,7 +259,6 @@ export default function StrongHarmonicsPage(): JSX.Element {
 
       <section className="sh-step" aria-labelledby="sh-pick-h">
         <h2 id="sh-pick-h">A circuit</h2>
-        <p className="sh-line">Grow each tile of the circuit two levels: a tile passes if the strand comes out on the matching edge, and the red tiles don&rsquo;t.</p>
         <ComboPicker key={`${ruleText}-${choice.combo}-${choice.level}`} busy={false} onAdd={(c) => { setChoice(c); setTiles(null); }} levels={LEVELS} verb="Find circuits of" count={false} initialRule={ruleText} initialCombo={choice.combo} initialLevel={choice.level} />
         {made.error && <p className="error" data-testid="sh-error">{made.error}</p>}
         {s && (
@@ -299,7 +272,25 @@ export default function StrongHarmonicsPage(): JSX.Element {
             {!s.circuits.length && <span className="bu-muted">No circuits up to level {choice.level}.</span>}
           </div>
         )}
-        {res && pick && vd && (
+        {s && !pick && s.circuits.length > 0 && <p className="bu-muted">No circuit here closes high enough for {PIECES[n]}.</p>}
+      </section>
+
+      {s && (
+        <section className="sh-step" aria-labelledby="sh-meta-h">
+          <h2 id="sh-meta-h">Metatiles</h2>
+          <p className="mtg-key" data-testid="sh-meta-key">
+            <span><svg width="44" height="22" viewBox="-0.3 -0.32 1.3 0.64" aria-hidden="true"><EdgeNumbers T="Delta" j={0} at={{ x: 0, y: 0 }} out={{ x: 1, y: 0 }} size={0.36} rule={[3]} /></svg> edge index 0–5, then the edge number from the picker (filled: in the rule)</span>
+            <span>Thick: strands the {pick ? `${nf(pick.length)}-tile ` : ''}circuit runs along</span>
+            <span>Hover a metatile for its supertile</span>
+          </p>
+          <MetatileGrid u={s.u} rule={rule} used={used} combo={`${ruleText}.${choice.combo}`} />
+        </section>
+      )}
+
+      {res && pick && vd && (
+        <section className="sh-step" aria-labelledby="sh-tiles-h">
+          <h2 id="sh-tiles-h">The circuit&rsquo;s tiles</h2>
+          <p className="sh-line">Grow each tile of the circuit two levels: a tile passes if the strand comes out on the matching edge, and the red tiles don&rsquo;t.</p>
           <div className="sh-circuit-row">
             <CircuitPicture tiles={res.tiles} rule={rule} failing={failing} hover={hover} onHover={setHover} testid="sh-circuit" />
             <div className="sh-verdict" data-testid="sh-verdict" data-strong={vd.strong ? 'yes' : 'no'} data-tiles={pick.length}>
@@ -316,39 +307,8 @@ export default function StrongHarmonicsPage(): JSX.Element {
               </p>
             </div>
           </div>
-        )}
-        {s && !pick && s.circuits.length > 0 && <p className="bu-muted">No circuit here closes high enough for {PIECES[n]}.</p>}
-      </section>
-
-      <section className="sh-step" aria-labelledby="sh-edge-h">
-        <h2 id="sh-edge-h">The tile and its supertiles</h2>
-        <p className="sh-line">Each colour is one strand of {ruleText} · {choice.combo}. Hover an edge to light it in every picture.</p>
-        <div className="sh-chips" role="group" aria-label="Tile type">
-          {HEX_TYPES.map((t) => <button key={t} type="button" aria-pressed={t === type} className={t === type ? 'is-active' : ''} onClick={() => setType(t)} data-testid={`sh-type-${t}`}><TypeIcon type={t} />{t}</button>)}
-        </div>
-        {edgeView && (
-          <div className="sh-edge-row" onMouseLeave={() => setEdge(null)} data-testid="sh-edge-view" data-combo={choice.combo}>
-            <div className="sh-edge-row__blank" />
-            {[1, 2].map((k) => (
-              <figure key={k}>
-                <HexSummary T={type} k={k} perEdge={s!.states[k][type].perEdge} lines={edgeView[k].lines} edge={edge} onEdge={setEdge} testid={`sh-hex${k}`} />
-                <figcaption data-testid={`sh-hex${k}-cap`}>Level {k} supertile, edges only: {edgeView[k].lines.length} {edgeView[k].lines.length === 1 ? 'strand' : 'strands'}{edgeView[k].uTurns ? `, ${edgeView[k].uTurns} back out the edge ${edgeView[k].uTurns === 1 ? 'it came' : 'they came'} in by` : ''}</figcaption>
-              </figure>
-            ))}
-            <figure><SupertilePicture T={type} k={0} rule={rule} edge={edge} crossings={edge === null ? null : { edge, matched: 0 }} strands={edgeView[0].strands} onEdge={setEdge} testid="sh-tile0" edgeId="sh-edge" /><figcaption data-testid="sh-tile0-cap">{type} tile{edge !== null ? (crossingsOn(type, edge, 0, rule).length ? `: the strand crosses edge ${edge}` : `: no strand crosses edge ${edge}`) : ''}</figcaption></figure>
-            <figure><SupertilePicture T={type} k={1} rule={rule} edge={edge} edges={edge === null ? [] : [edge]} crossings={edge === null ? null : { edge, matched: null }} strands={edgeView[1].strands} onEdge={setEdge} testid="sh-tile1" edgeId="sh-medge1" /><figcaption>Level 1 supertile{edge !== null ? `: edge ${edge} is ${metaEdge(type, edge, 1).length} tile edges` : ''}</figcaption></figure>
-            <figure><SupertilePicture T={type} k={2} rule={rule} edge={edge} edges={edge === null ? [] : [edge]} crossings={edge === null ? null : { edge, matched }} strands={edgeView[2].strands} onEdge={setEdge} testid="sh-tile2" edgeId="sh-medge2" matchedId="sh-matched" /><figcaption>Level 2 supertile{edge !== null ? `: edge ${edge} is ${metaEdge(type, edge, 2).length} tile edges, ${crossingsOn(type, edge, 2, rule).length} crossings` : ''}</figcaption></figure>
-          </div>
-        )}
-        {edgeView && pick && (
-          <p className="sh-note" data-testid="sh-edge-used">
-            {edgeView.usedKnown
-              ? `Thick: strands the ${nf(pick.length)}-tile circuit runs along, ${edgeView[0].used} of ${edgeView[0].lines.length} in the tile, ${edgeView[1].used} of ${edgeView[1].lines.length} at level 1, ${edgeView[2].used} of ${edgeView[2].lines.length} at level 2.`
-              : `The ${nf(pick.length)}-tile circuit is too long to mark here.`}
-            {edge !== null ? ` Faint: strands that miss edge ${edge}.` : ''}
-          </p>
-        )}
-      </section>
+        </section>
+      )}
 
       {res && vd && (
         <section className="sh-step" aria-labelledby="sh-matrix-h">
