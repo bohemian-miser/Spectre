@@ -24,6 +24,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(__dirname, 'index.html'),
+        pages: resolve(__dirname, 'pages.html'),
         tails: resolve(__dirname, 'tails.html'),
         classifications: resolve(__dirname, 'classifications.html'),
         rules: resolve(__dirname, 'rules.html'),
