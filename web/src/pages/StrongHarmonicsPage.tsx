@@ -150,6 +150,11 @@ export default function StrongHarmonicsPage(): JSX.Element {
   const res = useMemo(() => (pick && pick.level >= n + 2 ? analyse(s, pick, n) : null), [s, pick, n]);
   // the stand-in crossings for the edge view: the match that lifts the most tile-lines
   const tileMatch = useMemo(() => findMatch(s.states, 0, [], linesAt(s.states, 0)), [s]);
+  // the most lines one choice of stand-ins lifts, searched over all lines at once (greedy, in order)
+  const bestAll = useMemo(() => {
+    const all = linesAt(s.states, n);
+    return { kept: findMatch(s.states, n, [], all)?.kept.size ?? 0, of: all.length };
+  }, [s, n]);
   const lines = res?.verdict.lifts.lines ?? [];
   const used = new Set(res ? res.verdict.v.flatMap((x, i) => (x ? [i] : [])) : []);
   const failing = new Set(res?.verdict.failing ?? []);
@@ -220,6 +225,13 @@ export default function StrongHarmonicsPage(): JSX.Element {
             <Matrix lines={lines} rows={vd!.lifts.rows} lifts={vd!.lifts.lifts} used={used} testid="sh-matrix" />
             <figcaption>{nf(lines.length)} lines at level {n}; {nf(vd!.lifts.lifts.filter(Boolean).length)} lift with the stand-ins chosen for the circuit below. Faded rows are lines the circuit does not use.</figcaption>
           </figure>
+        )}
+        {res && (
+          <p data-testid="sh-best">
+            {bestAll.kept < bestAll.of
+              ? <>The search for one choice of stand-ins that lifts every line here finds one lifting {nf(bestAll.kept)} of the {nf(bestAll.of)}. That is why the test is made circuit by circuit. A circuit needs only its own lines to lift, and a choice that does that can exist when no choice works for every line.</>
+              : <>Here one choice of stand-ins lifts every one of the {nf(bestAll.of)} lines, so every circuit is a strong harmonic at this level.</>}
+          </p>
         )}
       </section>
 
