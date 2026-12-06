@@ -366,18 +366,19 @@ test('a reload, a pasted address and a broken address', async ({ page }) => {
   await countsAgree(page);
 });
 
-test('where harmonics are exact, the path left runs through the circuit two levels up', async ({ page }) => {
+test('the 513 with two levels dropped: both strands through the L2 tile, the 27 and a 9', async ({ page }) => {
   await page.goto('hierarchies.html?rule=023468&combo=000000000&level=4&tiles=513&layers=2');
   await settled(page);
   await countsAgree(page);
-  // dropping the bottom two levels of the 513's stack makes the 27
+  // dropping the bottom two levels of the 513's stack: the L2 tile has two strands, the 27 and a 9, and both are shown
   await expect(strandCards(page).filter({ hasText: /^27 tiles/ })).toHaveCount(1);
-  await expect(page.getByTestId('hy-removed-name')).toHaveText('from L2, L2 as the tile: 27 tiles');
-  await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-tiles', '27');
-  // the 27 itself fits in one level-2 supertile
+  await expect(page.getByTestId('hy-removed-name')).toHaveText('from L2, L2 as the tile: 27 tiles and 9 tiles');
+  await expect(page.getByTestId('hy-shifted').locator('.hy-shifted__strand')).toHaveCount(2);
+  await expect(page.getByTestId('hy-overlap')).toBeVisible();
+  // the 27 itself sits two levels high: its L2 tile is the top, so its strands leave it
   await page.getByTestId('hy-found').locator('[data-tiles="27"]').click();
   await settled(page);
-  await expect(page.getByTestId('hy-none')).toHaveText('inside one supertile');
+  await expect(page.getByTestId('hy-none')).toHaveText('leaves the top supertile');
   await countsAgree(page);
 });
 
