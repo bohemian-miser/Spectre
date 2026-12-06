@@ -46,8 +46,8 @@ export interface Machine {
   readonly baseConflicts: number;
 }
 
-/** Rows from every node at height >= hb + 1, bases from the nodes at height hb. */
-export function machineOf(nodes: readonly ResidualNode[], cls: Int32Array, hb: number, maps: ReadonlyMap<number, Int32Array>): Machine {
+/** Rows from every node at height >= hb + 1, bases from the nodes at height hb (and hb + 1 too when `twoBases`, for a machine whose states keep their parity). */
+export function machineOf(nodes: readonly ResidualNode[], cls: Int32Array, hb: number, maps: ReadonlyMap<number, Int32Array>, twoBases = false): Machine {
   const rows = new Map<number, (readonly [number, number, number])[]>();
   const rowKey = new Map<number, string>();
   const base = new Map<number, Int32Array>();
@@ -63,7 +63,8 @@ export function machineOf(nodes: readonly ResidualNode[], cls: Int32Array, hb: n
       const have = rowKey.get(c);
       if (have === undefined) { rowKey.set(c, key); rows.set(c, moves); }
       else if (have !== key) splits++;
-    } else if (n.m === hb) {
+    }
+    if (n.m === hb || (twoBases && n.m === hb + 1)) {
       const map = maps.get(i);
       if (!map) return;
       const key = n.hash;
@@ -98,6 +99,36 @@ export function checkClosure(m: Machine, equations: readonly Equation[], partCou
   let noRow = 0, noBase = 0, basesCompared = 0;
   const stack: [Term[], Term[], string][] = equations.map((e) => [[...e.lhs], [...e.rhs], e.label]);
 
+  // whether a chain's composition is non-empty: least fixed point, from the exact maps up through the rows
+  const nonEmpty = new Map<string, boolean>();
+  {
+    const chains = new Set<string>();
+    const pending: [number, number][] = [];
+    const add = (q: number, r: number) => { const k = `${q}|${r}`; if (!chains.has(k)) { chains.add(k); pending.push([q, r]); } };
+    for (const e of equations) for (const t of [...e.lhs, ...e.rhs]) if (t.kind === 'chain') add(t.q, t.r);
+    const subs = new Map<string, string[]>();
+    while (pending.length) {
+      const [q, r] = pending.pop()!;
+      const rq = m.rows.get(q), rr = m.rows.get(r);
+      const list: string[] = [];
+      if (rq && rr) {
+        const L = partCount(m.edges.get(q)!.to);
+        for (const [, j, q2] of rq) for (const [j2, , r2] of rr) if (j2 === L - 1 - j) { add(q2, r2); list.push(`${q2}|${r2}`); }
+      }
+      subs.set(`${q}|${r}`, list);
+    }
+    for (const k of chains) {
+      const [q, r] = k.split('|').map(Number);
+      const mq = m.base.get(q), mr = m.base.get(r);
+      let ok = false;
+      if (mq && mr) for (let p = 0; p < mq.length && !ok; p++) if (mq[p] >= 0 && mr[mr.length - 1 - mq[p]] >= 0) ok = true;
+      nonEmpty.set(k, ok);
+    }
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [k, list] of subs) if (!nonEmpty.get(k) && list.some((x) => nonEmpty.get(x))) { nonEmpty.set(k, true); changed = true; }
+    }
+  }
   const movesOf = (ts: readonly Term[]): Map<string, Term[]> | null => {
     const out = new Map<string, Term[]>();
     const put = (i: number, k: number, t: Term) => {
@@ -111,7 +142,7 @@ export function checkClosure(m: Machine, equations: readonly Equation[], partCou
       const rr = m.rows.get(t.r);
       if (!rr) return null;
       const L = partCount(m.edges.get(t.q)!.to);
-      for (const [i, j, q2] of rq) for (const [j2, k, r2] of rr) if (j2 === L - 1 - j) put(i, k, { kind: 'chain', q: q2, r: r2 });
+      for (const [i, j, q2] of rq) for (const [j2, k, r2] of rr) if (j2 === L - 1 - j && nonEmpty.get(`${q2}|${r2}`) !== false) put(i, k, { kind: 'chain', q: q2, r: r2 });
     }
     return out;
   };
