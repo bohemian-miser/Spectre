@@ -4,20 +4,23 @@
     "state": "computed",
     "level": 10,
     "source": "docs/FOUNDATIONS.md",
-    "note": "every place the Foundations sweep reads closing to level 10 is a known word or a predicted harmonic; two words closing in one place are read as one"
+    "note": "every place the Foundations sweep reads closing to level 10 is a known word or a predicted harmonic; two words closing in one place are told apart up to 1,000 tiles (longer ones are read as one)",
+    "missedWords": 0
   },
   "combos": {
     "110000001": {
       "state": "computed",
       "level": 15,
       "source": "docs/ABOVE_THE_BUILD.md",
-      "note": "every circuit born to level 15 is a chain member, by tile count (GPU level step)"
+      "note": "every circuit born to level 15 is a chain member, by tile count (GPU level step)",
+      "missedWords": 0
     },
     "111000001": {
       "state": "computed",
       "level": 15,
       "source": "docs/ABOVE_THE_BUILD.md",
-      "note": "every circuit born to level 15 is a chain member, by tile count (GPU level step)"
+      "note": "every circuit born to level 15 is a chain member, by tile count (GPU level step)",
+      "missedWords": 0
     }
   },
   "families": {}

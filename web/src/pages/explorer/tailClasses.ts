@@ -225,7 +225,8 @@ export class Catalog {
   /** The circuit the analysis counts a closing's place as: the one whose word its group's walk has. */
   private byPlace(b: Walked): Entry | null {
     const key = `${b.level}/${b.length}/${familyOfSteps(b.steps)}/${canonicalCycle(b.steps.map((s) => s % 8)).join('')}`;
-    const g = this.groups.find((x) => x.key === key);
+    // a place's groups are keyed by place, or by place and word (`placeKey`)
+    const g = this.groups.find((x) => x.key === key || x.key.startsWith(`${key}|`));
     if (!g) return null;
     const of = this.byLength.get(g.length) ?? [];
     return of.length === 1 && of[0].named.how === 'word' ? of[0] : (of.find((e) => this.wordOf(e) === this.groupWord(g)) ?? null);

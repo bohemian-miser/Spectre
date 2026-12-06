@@ -284,7 +284,7 @@ test('a result dropped into the status file shows without touching the page: a p
   await overviewRows(page).filter({ hasText: '000000001' }).click();
   await expect(page.getByTestId('fm-summary')).toContainText('Words missed1');
   await page.goto('families.html?combo=140000001');
-  await expect(page.getByTestId('fm-summary')).toContainText('Words missednot yet counted');
+  await expect(page.getByTestId('fm-summary')).toContainText('Words missed0');
   await expect(page.locator('[data-testid="fm-card"][data-id="2"] .fm-state')).toHaveText('proved');
   await expect(page.locator('[data-testid="fm-card"][data-id="0"] .fm-state')).toHaveText('computed to level 10');
 });

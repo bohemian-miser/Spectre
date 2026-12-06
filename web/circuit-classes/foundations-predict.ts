@@ -17,7 +17,7 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { familyOf, type BornCircuit } from '../src/pages/shapes/circuitShapes';
-import { agreement, buildShapes, closingKey, foundations, predictHarmonic, readCircuit, seamCrossings, tileAccount } from '../src/pages/foundations/foundations';
+import { agreement, buildShapes, placeKey, foundations, predictHarmonic, readCircuit, seamCrossings, tileAccount } from '../src/pages/foundations/foundations';
 
 const args = process.argv.slice(2).filter((a) => a !== '--');
 const [rule, combo, lvArg] = args;
@@ -63,7 +63,7 @@ for (let n = 2; n + 2 <= L; n++) {
   const reps = new Map<string, BornCircuit>();
   for (const c of cs.born) {
     if (c.level !== n || seen.has(c.length)) continue;
-    const k = closingKey(c);
+    const k = placeKey(cs, c);
     if (!reps.has(k) || c.type === 'Delta') reps.set(k, c);
   }
   for (const c of cs.born) if (c.level === n) seen.add(c.length);
@@ -85,7 +85,7 @@ for (let n = 2; n + 2 <= L; n++) {
       predicted: b ? { length: b.length, steps: b.steps.length, seams: seamCrossings(b) } : null,
       floor, visits, built: 'not built', status: null, seconds: (Date.now() - t0) / 1000, copies: cs.copiesOf(a),
     };
-    pending.push({ row, key: b ? closingKey(b) : null });
+    pending.push({ row, key: b ? placeKey(cs, b) : null });
     rows.push(row);
   }
   console.log(`level ${n + 2}: ${pending.length} predicted from level ${n}; building`);

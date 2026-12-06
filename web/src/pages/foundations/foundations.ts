@@ -332,9 +332,48 @@ export const closingKey = (c: BornCircuit): string => `${c.level}/${c.length}/${
 /** One kept walk per supertile type and place, with its copies counted. */
 export const bornKey = (c: BornCircuit): string => `${c.type}|${closingKey(c)}`;
 
-/** The renormalisation of a hexagon combination to `level`, keeping every place once per type with its copies counted. */
-export const buildShapes = (subset: readonly number[], combo: string, level: number): CircuitShapes =>
-  new CircuitShapes('hex', subset, [...combo].map((ch) => parseInt(ch, 36)), level, 1, false, bornKey);
+/**
+ * Walks up to this many tiles are told apart by their word as well as their
+ * place: two different words can close in one place (in 000000001 a 15-tile
+ * word born at level 4 closes in places of the 15-tile circuit born at 3),
+ * and keyed by place alone the second is never read. Longer walks are keyed
+ * by place only: reading every closing's word to 200,000 tiles doubles the
+ * time of a level-9 analysis, and every such word found to level 8 had 114
+ * tiles or fewer (`docs/SEAMS_AND_TAILS.md` §3.4, branch `seams-tails`).
+ */
+export const PLACE_WORD_CAP = 1000;
+
+/** Each renormalisation's key of a closing, memoised per walk. */
+const placeKeys = new WeakMap<CircuitShapes, (c: BornCircuit) => string>();
+
+/**
+ * What makes copies of a closing one circuit in a renormalisation: its place
+ * (`closingKey`), and its word (`wordKey`) up to `PLACE_WORD_CAP` tiles when
+ * the renormalisation was built by word (`buildShapes`); its place alone
+ * otherwise.
+ */
+export const placeKey = (cs: CircuitShapes, c: BornCircuit): string => (placeKeys.get(cs) ?? closingKey)(c);
+
+/**
+ * The renormalisation of a hexagon combination to `level`, keeping every
+ * circuit once per type and place (and word, up to `PLACE_WORD_CAP` tiles)
+ * with its copies counted. A `wordCap` of 0 keys by place alone.
+ */
+export function buildShapes(subset: readonly number[], combo: string, level: number, wordCap = Number(globalThis.process?.env?.PLACE_WORD_CAP ?? PLACE_WORD_CAP)): CircuitShapes {
+  const digits = [...combo].map((ch) => parseInt(ch, 36));
+  if (!(wordCap > 0)) return new CircuitShapes('hex', subset, digits, level, 1, false, bornKey);
+  const memo = new WeakMap<BornCircuit, string>();
+  let cs: CircuitShapes | null = null;
+  const key = (c: BornCircuit): string => {
+    let k = memo.get(c);
+    if (k === undefined) memo.set(c, (k = c.length <= wordCap ? `${closingKey(c)}|${wordKey(cs!, c)}` : closingKey(c)));
+    return k;
+  };
+  cs = new CircuitShapes('hex', subset, digits, 0, 1, false, (c) => `${c.type}|${key(c)}`);
+  placeKeys.set(cs, key);
+  cs.extend(level);
+  return cs;
+}
 
 /** Every copy of one place: its walk read (a Delta's when there is one) and its copies per type. */
 export interface Group {
@@ -358,7 +397,7 @@ export function closingGroups(cs: CircuitShapes, upTo = cs.maxLevel): Group[] {
   const groups = new Map<string, Group>();
   for (const c of cs.born) {
     if (c.level > upTo) continue;
-    const key = closingKey(c);
+    const key = placeKey(cs, c);
     let g = groups.get(key);
     if (!g) groups.set(key, (g = { key, level: c.level, length: c.length, family: familyOf(c), steps: c.steps.length, copies: {}, rep: c }));
     g.copies[c.type] = (g.copies[c.type] ?? 0) + cs.copiesOf(c);
@@ -624,13 +663,13 @@ export function account(cs: CircuitShapes, bucketOf: (c: BornCircuit) => string)
 /** The account by class: nugget, or the foundational circuit or a harmonic of a chain. */
 export function tileAccount(cs: CircuitShapes, f: Foundations): AccountRow[] {
   const classOfKey = new Map(f.closings.flatMap((c) => c.keys.map((k) => [k, classOf(c)] as const)));
-  return account(cs, (c) => classOfKey.get(closingKey(c)) ?? 'unclassified');
+  return account(cs, (c) => classOfKey.get(placeKey(cs, c)) ?? 'unclassified');
 }
 
 /** The account by chain and class: each circuit under `root|class`, its chain's foundational circuit (its id) and what it is, so each chord counts once. */
 export function chainAccount(cs: CircuitShapes, f: Foundations): AccountRow[] {
   const rootOf = new Map(f.closings.flatMap((c) => c.keys.map((k) => [k, `${c.root}|${classOf(c)}`] as const)));
-  return account(cs, (c) => rootOf.get(closingKey(c)) ?? 'unclassified');
+  return account(cs, (c) => rootOf.get(placeKey(cs, c)) ?? 'unclassified');
 }
 
 /** Chords per leaf type under a rule: half its crossings. */

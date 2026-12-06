@@ -4,7 +4,7 @@
  * on the page can run the same code) at `level`, the build going one level
  * further for what the tails close into.
  *
- *   node --max-old-space-size=4000 node_modules/.bin/vite-node circuit-classes/foundations-sweep.ts -- <rule> <level> [shard shards] [combo,...]
+ *   node --max-old-space-size=4000 node_modules/.bin/vite-node circuit-classes/foundations-sweep.ts -- <rule> <level> [shard shards] [combo,...] [--no-lines]
  *
  * Writes `circuit-classes/data/foundations/hex-<rule>/<combo>.json`, one file
  * per combination, which `foundations-index.ts` gathers into `index.json` and
@@ -20,7 +20,10 @@ import { LINES_FROM } from '../src/pages/foundations/data';
 import { comboCount, combosOf } from '../src/pages/foundations/liveAnalysis';
 import { indexLine, indexRow, pageCombo } from '../src/pages/foundations/pageData';
 
-const args = process.argv.slice(2).filter((a) => a !== '--');
+const all = process.argv.slice(2).filter((a) => a !== '--');
+/** `--no-lines`: skip certifying the infinite lines (`ClassifyOptions.lines`). */
+const withLines = !all.includes('--no-lines');
+const args = all.filter((a) => a !== '--no-lines');
 const [rule, lvArg] = args;
 const shard = Number(args[2] ?? 0), shards = Number(args[3] ?? 1);
 const only = args[4]?.split(',');
@@ -36,7 +39,7 @@ if (asLines) writeFileSync(linesFile, '');
 
 combos.forEach((combo, ci) => {
   if (ci % shards !== shard || (only && !only.includes(combo))) return;
-  const out = analyseCombo(subset, combo, L);
+  const out = analyseCombo(subset, combo, L, undefined, { lines: withLines });
   if (asLines) {
     const line = indexLine(indexRow(pageCombo(out)));
     appendFileSync(linesFile, `${line}\n`);

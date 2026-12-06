@@ -110,7 +110,9 @@ describe('status', () => {
   it('carries a count of the words the sweep missed, where one has been made', () => {
     const s = readStatus({ ...status, combos: { ...status.combos, '000000001': { ...status.default, missedWords: 1 } } });
     expect(comboStatus(s, '000000001').missedWords).toBe(1);
-    expect(comboStatus(s, '000000000').missedWords).toBeUndefined();
+    // the sweep tells words apart up to 1,000 tiles, so every combination's count is made
+    expect(comboStatus(s, '000000000').missedWords).toBe(0);
+    expect(comboStatus(readStatus({ ...status, default: { state: 'computed', level: 10 } }), '000000000').missedWords).toBeUndefined();
   });
 
   it('takes a family’s own entry over its combination’s, and refuses a state it does not know', () => {
