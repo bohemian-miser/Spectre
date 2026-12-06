@@ -152,7 +152,7 @@ export function stepIn(list: readonly number[], at: number, by: number): number 
 }
 
 export type Chooser = 'levels' | 'nested';
-export const CHOOSERS: readonly Chooser[] = ['levels', 'nested'];
+export const CHOOSERS: readonly Chooser[] = ['nested', 'levels'];
 
 /** What the page's address holds. */
 export interface PageState {
@@ -170,12 +170,15 @@ export interface PageState {
   readonly chooser: Chooser;
   /** The key of the outcome picked; null for none. */
   readonly pick: string | null;
+  /** Whether circuits and tile types are drawn in their colours, and whether the ancestor stacks show every hierarchy. */
+  readonly colour: boolean;
+  readonly all: boolean;
 }
 
 /** The most levels above the lowest that the page lists. */
 export const MOST_ABOVE = 2;
 
-export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'levels', pick: null };
+export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'nested', pick: null, colour: false, all: false };
 
 /** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=2&by=nested&only=57.1a2b`). */
 export function readState(search: string): PageState {
@@ -197,6 +200,8 @@ export function readState(search: string): PageState {
     layers: num('layers', 1, 1, 2) as 1 | 2,
     chooser: by && CHOOSERS.includes(by) ? by : DEFAULT_STATE.chooser,
     pick: /^[a-z0-9.]{1,40}$/.test(only) ? only : null,
+    colour: q.get('colour') === '1',
+    all: q.get('all') === '1',
   };
 }
 
@@ -207,5 +212,7 @@ export function writeState(s: PageState): string {
   q.set('layers', String(s.layers));
   if (s.chooser !== DEFAULT_STATE.chooser) q.set('by', s.chooser);
   if (s.pick) q.set('only', s.pick);
+  if (s.colour) q.set('colour', '1');
+  if (s.all) q.set('all', '1');
   return q.toString();
 }

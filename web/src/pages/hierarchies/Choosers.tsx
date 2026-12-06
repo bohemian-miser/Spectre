@@ -11,7 +11,7 @@
  * Changing a level keeps the levels below it, and the levels above it where
  * a hierarchy still has them (`withCell`).
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { buildSystem, flatten, idOf, leafPts, levelMirror, transPt, type Address, type HexType, type Pt } from '../../core';
 import { tilePoints, xformInRoot } from '../../lib/hexBoard';
 import { tileColor } from '../../lib/palette';
@@ -57,10 +57,12 @@ const levelsOf = (text: string): number[] => Array.from({ length: text.length / 
 interface ChooserProps {
   readonly texts: readonly string[];
   readonly text: string;
+  /** The layers forgotten: levels up to this one are drawn greyed. */
+  readonly forgotten: number;
   onChoose(text: string): void;
 }
 
-export function LevelPicker({ texts, text, onChoose }: ChooserProps): JSX.Element {
+export function LevelPicker({ texts, text, forgotten, onChoose }: ChooserProps): JSX.Element {
   const levels = levelsOf(text);
   const options = useMemo(() => levels.map((level) => optionsAt(texts, text, level)), [texts, text, levels.length]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
@@ -71,7 +73,7 @@ export function LevelPicker({ texts, text, onChoose }: ChooserProps): JSX.Elemen
         const here = options[i][at];
         const step = (by: number): void => onChoose(withCell(texts, text, level, options[i][(at + by + options[i].length) % options[i].length].cell));
         return (
-          <div key={level} className="hy-level" data-testid={`hy-level-${level}`}>
+          <div key={level} className={`hy-level${level <= forgotten ? ' is-forgotten' : ''}`} data-testid={`hy-level-${level}`} data-forgotten={level <= forgotten}>
             <span className="hy-level__name">level {level}</span>
             <SlotGlyph parent={here.parent} slot={here.slot} />
             <select value={cell} disabled={options[i].length < 2} onChange={(e) => onChoose(withCell(texts, text, level, e.target.value))} aria-label={`Level ${level}`}>
@@ -89,22 +91,28 @@ export function LevelPicker({ texts, text, onChoose }: ChooserProps): JSX.Elemen
   );
 }
 
-/** Ancestors are drawn on the tiling up to this level; a level-5 supertile has 16,807 tiles. */
+/** The levels drawn below the top: a level-4 supertile has 2,401 tiles, and anything smaller than its level-4 descendants is too small to see. */
 const DRAWN = 4;
 
-/** The tile and its ancestors up to `DRAWN`, each as the outline of every tile in it, the largest first. */
-function nestedOf(leaf: HexType, text: string): { regions: { level: number; type: HexType; d: string }[]; viewBox: string } {
+/**
+ * The tile and its ancestors, each as the outline of every tile in it, the
+ * largest first. Above `DRAWN` levels the picture is drawn in the tiling
+ * `base` levels up, a level-`base` supertile standing for a tile, so the top
+ * is always the whole hierarchy.
+ */
+function nestedOf(leaf: HexType, text: string): { regions: { level: number; type: HexType; d: string }[]; viewBox: string; base: number; top: number } {
   const stack = stackOf(text)!;
-  const top = Math.min(DRAWN, stack.length);
-  const world = { root: top ? stack[top - 1].parent : leaf, level: top, startId: '' };
-  const tile: Address = { leaf, path: stack.slice(0, top) };
+  const top = stack.length;
+  const base = Math.max(0, top - DRAWN);
+  const world = { root: top ? stack[top - 1].parent : leaf, level: top - base, startId: '' };
+  const tile: Address = { leaf: base ? stack[base - 1].parent : leaf, path: stack.slice(base, top) };
   const below = (a: Address, n: number): Address[] => (n === 0 ? [a] : [0, 1, 2, 3, 4, 5, 6, 7].flatMap((s) => { const c = childOf(a, s); return c ? below(c, n - 1) : []; }));
   const regions: { level: number; type: HexType; d: string }[] = [];
   let box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (let level = top; level >= 0; level--) {
+  for (let level = top; level >= base; level--) {
     const type = level ? stack[level - 1].parent : leaf;
     let d = '';
-    for (const a of below({ leaf: type, path: tile.path.slice(level) }, level)) {
+    for (const a of below({ leaf: type, path: tile.path.slice(level - base) }, level - base)) {
       const points = tilePoints(xformInRoot(world, idOf(a)));
       d += `M${points.replace(/ /g, 'L')}Z`;
       if (level === top) for (const p of points.split(' ')) { const [x, y] = p.split(',').map(Number); box = { x0: Math.min(box.x0, x), y0: Math.min(box.y0, y), x1: Math.max(box.x1, x), y1: Math.max(box.y1, y) }; }
@@ -112,11 +120,13 @@ function nestedOf(leaf: HexType, text: string): { regions: { level: number; type
     regions.push({ level, type, d });
   }
   const pad = 0.03 * Math.max(box.x1 - box.x0, box.y1 - box.y0) + 0.2;
-  return { regions, viewBox: `${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + 2 * pad} ${box.y1 - box.y0 + 2 * pad}` };
+  return { regions, base, top, viewBox: `${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + 2 * pad} ${box.y1 - box.y0 + 2 * pad}` };
 }
 
-export function NestedStack({ texts, text, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
-  const [open, setOpen] = useState(1);
+export function NestedStack({ texts, text, forgotten, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
+  // open the lowest level that is not forgotten
+  const [open, setOpen] = useState(forgotten + 1);
+  useEffect(() => { setOpen((o) => (o <= forgotten ? forgotten + 1 : o)); }, [forgotten]);
   const levels = levelsOf(text);
   const nested = useMemo(() => nestedOf(leaf, text), [leaf, text]);
   const level = Math.min(open, levels.length);
@@ -125,12 +135,12 @@ export function NestedStack({ texts, text, onChoose, leaf }: ChooserProps & { le
   return (
     <div className="hy-stack" data-testid="hy-stack">
       <figure className="hy-nested">
-      <svg viewBox={nested.viewBox} role="img" aria-label={`The tile inside its ancestors up to level ${Math.min(DRAWN, levels.length)}`}>
+      <svg viewBox={nested.viewBox} role="img" aria-label={`Levels ${nested.base + 1} to ${nested.top} of the hierarchy`} data-testid="hy-nested" data-top={nested.top}>
         {nested.regions.map((r) => (
           <path
             key={r.level}
             d={r.d}
-            className={`hy-nested__region${r.level === 0 ? ' is-tile' : ''}${r.level === level ? ' is-open' : ''}`}
+            className={`hy-nested__region${r.level === nested.base ? ' is-tile' : ''}${r.level === level ? ' is-open' : ''}${r.level < forgotten ? ' is-forgotten' : ''}`}
             onClick={() => r.level > 0 && setOpen(r.level)}
             data-level={r.level}
           >
@@ -138,14 +148,14 @@ export function NestedStack({ texts, text, onChoose, leaf }: ChooserProps & { le
           </path>
         ))}
       </svg>
-      <figcaption className="shapes-note">the tile in levels 1 to {Math.min(DRAWN, levels.length)}</figcaption>
+      <figcaption className="shapes-note">{nested.base ? `a level-${nested.base} supertile in levels ${nested.base + 1} to ${nested.top}` : `the tile in levels 1 to ${nested.top}`}</figcaption>
       </figure>
       <ol className="hy-rows" reversed>
         {[...levels].reverse().map((l) => {
           const link = stack[l - 1];
           return (
             <li key={l}>
-              <button type="button" className="hy-row" aria-pressed={l === level} onClick={() => setOpen(l)} data-testid={`hy-row-${l}`}>
+              <button type="button" className={`hy-row${l <= forgotten ? ' is-forgotten' : ''}`} aria-pressed={l === level} onClick={() => setOpen(l)} data-testid={`hy-row-${l}`} data-forgotten={l <= forgotten}>
                 <SlotGlyph parent={link.parent} slot={link.slot} size={34} />
                 <span>level {l}</span>
                 <b>{nameOf(link)}</b>
@@ -153,7 +163,7 @@ export function NestedStack({ texts, text, onChoose, leaf }: ChooserProps & { le
             </li>
           );
         })}
-        <li><span className="hy-row is-tile"><span className="hy-row__dot" style={{ background: tileColor(leaf) }} /><span>tile</span><b>{leaf}</b></span></li>
+        <li><span className="hy-row is-tile is-forgotten" data-testid="hy-row-0" data-forgotten="true"><span className="hy-row__dot" style={{ background: tileColor(leaf) }} /><span>tile</span><b>{leaf}</b></span></li>
       </ol>
       <div className="hy-options" data-testid="hy-options" data-level={level}>
         <span className="shapes-note">level {level}: {count(options.length)} {options.length === 1 ? 'choice' : 'choices'}</span>

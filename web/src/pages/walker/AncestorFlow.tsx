@@ -8,8 +8,8 @@
  *
  * `StackFlow` draws the same for any stacks, each stack in a group: a line
  * is split side by side into its groups, each in the group's colour, faint
- * or strong. `path` marks one stack, and `onLine`/`onDot` make the lines
- * and dots clickable.
+ * or strong. `path` marks one stack, its bottom `forgotten` levels greyed,
+ * and `onLine`/`onDot` make the lines and dots clickable.
  */
 import { useMemo, type ReactNode } from 'react';
 
@@ -66,7 +66,7 @@ const levelName = (k: number): string => (k === 0 ? 'the tile' : k === 1 ? 'pare
 
 interface Layer { readonly b: Bundles; readonly groups: readonly FlowGroup[]; readonly cls: string }
 
-function Bundled({ layer, total, onLine, onDot }: { layer: Layer; total: number; onLine?(k: number, from: HexType, to: HexType): void; onDot?(k: number, t: HexType): void }): JSX.Element {
+function Bundled({ layer, total, onLine, onDot, fill = tileColor }: { layer: Layer; total: number; onLine?(k: number, from: HexType, to: HexType): void; onDot?(k: number, t: HexType): void; fill?(t: HexType): string }): JSX.Element {
   const { b, groups } = layer;
   const lineW = (n: number): number => Math.max(0.5, 9 * Math.sqrt(n / total));
   const dotR = (n: number): number => Math.max(2, 9 * Math.sqrt(n / total));
@@ -104,7 +104,7 @@ function Bundled({ layer, total, onLine, onDot }: { layer: Layer; total: number;
         );
       })}
       {b.nodes.map((m, k) => [...m].map(([t, n]) => (
-        <circle key={`${k}${t}`} cx={x(t)} cy={y(k)} r={dotR(n)} fill={tileColor(t)} className={`wk-flow__dot${onDot ? ' is-live' : ''}`} onClick={onDot && (() => onDot(k, t))} data-dot={`${k} ${t}`}>
+        <circle key={`${k}${t}`} cx={x(t)} cy={y(k)} r={dotR(n)} fill={fill(t)} className={`wk-flow__dot${onDot ? ' is-live' : ''}`} onClick={onDot && (() => onDot(k, t))} data-dot={`${k} ${t}`}>
           <title>{`${levelName(k)}: ${t} in ${count(n)} stacks`}</title>
         </circle>
       )))}
@@ -151,18 +151,24 @@ export function StackFlow(props: {
   path?: readonly Link[] | null;
   onLine?(k: number, from: HexType, to: HexType): void;
   onDot?(k: number, t: HexType): void;
+  /** Levels of the path below this one are drawn greyed. */
+  forgotten?: number;
+  /** The dots' fill, by type; the type's colour without. */
+  dotFill?(t: HexType): string;
+  /** The stacks the widths are measured against, when `stacks` are some of them. */
+  of?: number;
   testId: string;
 }): JSX.Element {
-  const { start, stacks, groupOf, path } = props;
+  const { start, stacks, groupOf, path, forgotten = 0, dotFill = tileColor } = props;
   const b = useMemo(() => bundle(start, stacks, groupOf), [start, stacks, groupOf]);
   const types = path ? [start, ...path.map((l) => l.parent)] : null;
   return (
     <Frame depth={Math.max(b.depth, types?.length ?? 0)} testId={props.testId} stacks={b.total} className={props.groups.some((g) => g.strong) ? ' has-strong' : ''}>
-      <Bundled layer={{ b, groups: props.groups, cls: 'wk-flow__shown' }} total={Math.max(1, b.total)} onLine={props.onLine} onDot={props.onDot} />
+      <Bundled layer={{ b, groups: props.groups, cls: 'wk-flow__shown' }} total={Math.max(1, b.total, props.of ?? 0)} onLine={props.onLine} onDot={props.onDot} fill={dotFill} />
       {types && (
-        <g className="wk-flow__path" data-testid={`${props.testId}-path`} data-types={types.join(' ')}>
-          <path d={types.slice(1).map((t, k) => curve(k, types[k], t)).join('')} />
-          {types.map((t, k) => <circle key={k} cx={x(t)} cy={y(k)} r={4} />)}
+        <g className="wk-flow__path" data-testid={`${props.testId}-path`} data-types={types.join(' ')} data-forgotten={forgotten}>
+          {types.slice(1).map((t, k) => <path key={k} d={curve(k, types[k], t)} className={k < forgotten ? 'is-forgotten' : ''} />)}
+          {types.map((t, k) => <circle key={k} cx={x(t)} cy={y(k)} r={4} fill={dotFill(t)} className={k < forgotten ? 'is-forgotten' : ''} data-level={k} />)}
         </g>
       )}
     </Frame>

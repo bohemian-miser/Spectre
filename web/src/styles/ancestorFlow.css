@@ -37,6 +37,7 @@
   stroke-width: 1.5;
   pointer-events: none;
 }
+.wk-flow__path .is-forgotten { stroke: var(--muted, #6b7280); stroke-dasharray: 2 2; opacity: 0.6; }
 .wk-flow__head,
 .wk-flow__level {
   font-size: 8px;
