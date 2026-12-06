@@ -235,6 +235,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'A circuit whose every tile-line, put two levels up, comes out where it should: the matrix of lines, and which circuits pass.',
   },
   {
+    id: 'routing',
+    label: 'Routing matrices',
+    short: 'Routing',
+    entry: 'routing.html',
+    status: 'ready',
+    blurb: 'Where a strand goes through a supertile, edge to edge: tiles against edge pairs, the square edge-to-edge matrix and its square.',
+  },
+  {
     id: 'line',
     label: 'The infinite line',
     short: 'Line',
