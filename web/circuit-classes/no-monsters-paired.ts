@@ -123,12 +123,19 @@ for (let n = 0; n < 200; n++) {
 const recurring = period ? layers.slice(period[0]).reduce((s, l) => { for (const c of l) s.add(c); return s; }, new Set<number>()) : new Set<number>();
 for (const c of recurring) if (!m.base.has(c)) noBase++;
 const recurringNoRow = [...recurring].filter((c) => !m.rows.has(c));
-const heightsOf = (c: number) => [...new Set(store.nodes.map((n, i) => (cls[i] === c ? n.m : -1)).filter((h) => h >= 0))].sort();
+const heightsOf = (c: number) => [...new Set(store.nodes.map((n, i) => (cls[i] === c ? n.m : -1)).filter((h) => h >= 0))].sort((a, b) => a - b);
 console.log(`recurring states without a row: ${recurringNoRow.length}${recurringNoRow.length ? `, seen at heights ${recurringNoRow.slice(0, 8).map((c) => heightsOf(c).join('/')).join(' ')}` : ''}`);
 const recHeights = new Map<string, number>();
 for (const c of recurring) { const k = heightsOf(c).join('/'); recHeights.set(k, (recHeights.get(k) ?? 0) + 1); }
 console.log(`recurring states by the heights their maps were seen at: ${[...recHeights].map(([k, v]) => `${k}: ${v}`).join(', ')}`);
-const states = new Set([...cls].filter((c, i) => store.nodes[i].m >= hb)).size;
+const hist = (set: ReadonlySet<number>) => {
+  const h = new Map<string, number>();
+  for (const c of set) { const k = heightsOf(c).join('/'); h.set(k, (h.get(k) ?? 0) + 1); }
+  return [...h].map(([k, v]) => `${k}: ${v}`).join(', ');
+};
+console.log(`states met in the check without a row (${result.rowless.size}), by heights seen: ${hist(result.rowless)}`);
+console.log(`states met in the check without a base (${result.baseless.size}), by heights seen: ${hist(result.baseless)}`);
+const states = new Set([...cls].filter((_c, i) => store.nodes[i].m >= hb)).size;
 console.log(`hb ${hb}: ${states} states at heights >= hb; moves part at ${JSON.stringify(parted)}; nondeterministic ${m.splits}; states with two exact maps at hb ${m.baseConflicts}`);
 console.log(`equations ${eqs.length}; pairs explored ${result.pairs}; move mismatches ${result.moveMismatches.length}; exact-map mismatches ${result.baseMismatches.length}; pairs without a row ${result.noRow}, without a base ${result.noBase}`);
 console.log(`states reachable from the top tuple, layer by layer: ${layers.map((l) => l.size).join(' ')}; ${period ? `layers repeat from depth ${period[0]} with period ${period[1]}` : 'no repeat within 200 layers'}; recurring states ${recurring.size}, without a base ${noBase}; layers cut short by a state without a row ${noRow}`);

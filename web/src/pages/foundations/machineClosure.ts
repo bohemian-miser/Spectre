@@ -89,6 +89,9 @@ export interface ClosureResult {
   readonly noRow: number;
   readonly noBase: number;
   readonly basesCompared: number;
+  /** The states met in the coinduction that have no row, and those with no exact map at hb. */
+  readonly rowless: ReadonlySet<number>;
+  readonly baseless: ReadonlySet<number>;
 }
 
 /** The coinductive check of every equation (point 2 above). */
@@ -97,6 +100,13 @@ export function checkClosure(m: Machine, equations: readonly Equation[], partCou
   const moveMismatches: string[] = [];
   const baseMismatches: string[] = [];
   let noRow = 0, noBase = 0, basesCompared = 0;
+  const rowless = new Set<number>(), baseless = new Set<number>();
+  const note = (ts: readonly Term[]) => {
+    for (const t of ts) for (const q of t.kind === 'one' ? [t.q] : [t.q, t.r]) {
+      if (!m.rows.has(q)) rowless.add(q);
+      if (!m.base.has(q)) baseless.add(q);
+    }
+  };
   const stack: [Term[], Term[], string][] = equations.map((e) => [[...e.lhs], [...e.rhs], e.label]);
 
   // whether a chain's composition is non-empty: least fixed point, from the exact maps up through the rows
@@ -178,6 +188,8 @@ export function checkClosure(m: Machine, equations: readonly Equation[], partCou
     seen.add(key);
     if (seen.size > cap) throw new Error('closure check passed its cap of pairs');
     const ex = exact(X), ey = exact(Y);
+    note(X);
+    note(Y);
     if (!ex || !ey) noBase++;
     else {
       basesCompared++;
@@ -191,5 +203,5 @@ export function checkClosure(m: Machine, equations: readonly Equation[], partCou
     if (kx !== ky) { if (moveMismatches.length < 20) moveMismatches.push(`${label}: ${key} moves ${kx} | ${ky}`); else moveMismatches.push(''); continue; }
     for (const [ik, xs] of mx) stack.push([xs, my.get(ik)!, `${label}/${ik}`]);
   }
-  return { pairs: seen.size, moveMismatches, baseMismatches, noRow, noBase, basesCompared };
+  return { pairs: seen.size, moveMismatches, baseMismatches, noRow, noBase, basesCompared, rowless, baseless };
 }
