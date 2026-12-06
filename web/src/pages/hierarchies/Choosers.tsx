@@ -11,10 +11,9 @@
  * a hierarchy still has them (`withCell`).
  */
 import { useEffect, useMemo, useState } from 'react';
-import { buildSystem, flatten, idOf, leafPts, levelMirror, transPt, type Address, type HexType, type Pt } from '../../core';
-import { tilePoints, xformInRoot } from '../../lib/hexBoard';
+import { buildSystem, flatten, leafPts, levelMirror, mul, transPt, type Affine, type HexType, type MetaNode, type Pt, type TileNode } from '../../core';
+import { HEX_OUTLINE } from '../../lib/hexBoard';
 import { tileColor } from '../../lib/palette';
-import { childOf } from '../breakdowns/lift';
 import { optionsAt, stackOf, stepIn, withCell } from './stacks';
 
 const count = (n: number): string => n.toLocaleString('en-US');
@@ -61,36 +60,115 @@ interface ChooserProps {
   onChoose(text: string): void;
 }
 
-/** The levels drawn below the top: a level-4 supertile has 2,401 tiles, and anything smaller than its level-4 descendants is too small to see. */
-const DRAWN = 4;
+type Seg = readonly [Pt, Pt];
+const keyOf = (p: Pt): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}`;
+const segKey = (s: Seg): string => { const a = keyOf(s[0]), b = keyOf(s[1]); return a < b ? `${a} ${b}` : `${b} ${a}`; };
+const outlines = new WeakMap<TileNode, Seg[]>();
+
+/** The outline of a tile or supertile in its own frame, as the edges of its tiles that no two of them share. */
+function outlineOf(node: TileNode): Seg[] {
+  const hit = outlines.get(node);
+  if (hit) return hit;
+  let out: Seg[];
+  if (node.kind === 'leaf') out = HEX_OUTLINE.map((p, i): Seg => [p, HEX_OUTLINE[(i + 1) % 6]]);
+  else {
+    const kept = new Map<string, Seg>();
+    for (const child of node.children) {
+      for (const [a, b] of outlineOf(child.node)) {
+        const seg: Seg = [transPt(child.xform, a), transPt(child.xform, b)];
+        const k = segKey(seg);
+        if (kept.has(k)) kept.delete(k); else kept.set(k, seg);
+      }
+    }
+    out = [...kept.values()];
+  }
+  outlines.set(node, out);
+  return out;
+}
+
+/** Edges joined end to end into closed loops, as path data. */
+function loopsD(segs: readonly Seg[]): string {
+  const at = new Map<string, number[]>();
+  segs.forEach((s, i) => { for (const p of s) { const k = keyOf(p); (at.get(k) ?? at.set(k, []).get(k)!).push(i); } });
+  const used = new Uint8Array(segs.length);
+  let d = '';
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const start = segs[i][0];
+    let p = segs[i][1];
+    d += `M${start.x.toFixed(3)} ${start.y.toFixed(3)}L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
+    for (;;) {
+      const next = (at.get(keyOf(p)) ?? []).find((j) => !used[j]);
+      if (next === undefined) break;
+      used[next] = 1;
+      const s = segs[next];
+      p = keyOf(s[0]) === keyOf(p) ? s[1] : s[0];
+      d += `L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
+    }
+    d += 'Z';
+  }
+  return d;
+}
 
 /**
- * The tile and its ancestors, each as the outline of every tile in it, the
- * largest first. Above `DRAWN` levels the picture is drawn in the tiling
- * `base` levels up, a level-`base` supertile standing for a tile, so the top
- * is always the whole hierarchy.
+ * The tile and each of its ancestors as an outline, the largest first, all
+ * the way to the top: an outline is worked out once per kind of supertile,
+ * as the edges its children do not share, so no level's tiles are drawn.
  */
-function nestedOf(leaf: HexType, text: string): { regions: { level: number; type: HexType; d: string }[]; viewBox: string; base: number; top: number } {
+function nestedOf(leaf: HexType, text: string): { regions: { level: number; type: HexType; d: string }[]; viewBox: string; top: number } {
   const stack = stackOf(text)!;
   const top = stack.length;
-  const base = Math.max(0, top - DRAWN);
-  const world = { root: top ? stack[top - 1].parent : leaf, level: top - base, startId: '' };
-  const tile: Address = { leaf: base ? stack[base - 1].parent : leaf, path: stack.slice(base, top) };
-  const below = (a: Address, n: number): Address[] => (n === 0 ? [a] : [0, 1, 2, 3, 4, 5, 6, 7].flatMap((s) => { const c = childOf(a, s); return c ? below(c, n - 1) : []; }));
+  const typeAt = (k: number): HexType => (k ? stack[k - 1].parent : leaf);
+  // the ancestors from the top down, each with its placement in the top one
+  let node: TileNode = buildSystem('hex', top)[typeAt(top)];
+  let x: Affine = [1, 0, 0, 0, 1, 0];
   const regions: { level: number; type: HexType; d: string }[] = [];
   let box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (let level = top; level >= base; level--) {
-    const type = level ? stack[level - 1].parent : leaf;
-    let d = '';
-    for (const a of below({ leaf: type, path: tile.path.slice(level - base) }, level - base)) {
-      const points = tilePoints(xformInRoot(world, idOf(a)));
-      d += `M${points.replace(/ /g, 'L')}Z`;
-      if (level === top) for (const p of points.split(' ')) { const [x, y] = p.split(',').map(Number); box = { x0: Math.min(box.x0, x), y0: Math.min(box.y0, y), x1: Math.max(box.x1, x), y1: Math.max(box.y1, y) }; }
+  for (let level = top; level >= 0; level--) {
+    if (level < top) {
+      const ch = (node as MetaNode).children.find((c) => c.pos === stack[level].slot)!;
+      x = mul(x, ch.xform);
+      node = ch.node;
     }
-    regions.push({ level, type, d });
+    const segs = outlineOf(node).map(([a, b]): Seg => [transPt(x, a), transPt(x, b)]);
+    if (level === top) for (const [p] of segs) box = { x0: Math.min(box.x0, p.x), y0: Math.min(box.y0, p.y), x1: Math.max(box.x1, p.x), y1: Math.max(box.y1, p.y) };
+    regions.push({ level, type: typeAt(level), d: loopsD(segs) });
   }
   const pad = 0.03 * Math.max(box.x1 - box.x0, box.y1 - box.y0) + 0.2;
-  return { regions, base, top, viewBox: `${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + 2 * pad} ${box.y1 - box.y0 + 2 * pad}` };
+  return { regions, top, viewBox: `${box.x0 - pad} ${box.y0 - pad} ${box.x1 - box.x0 + 2 * pad} ${box.y1 - box.y0 + 2 * pad}` };
+}
+
+/**
+ * The tile inside its ancestors, as `nestedOf` draws it, for the stack
+ * `text` read from level `from` up: the full stack from 0, or the stack with
+ * its bottom levels dropped, the level-`from` supertile as the tile. Levels
+ * are named as in the full stack, so both maps light the same row.
+ */
+function NestedMap({ leaf, text, from, open, forgotten, onOpen, testId }: { leaf: HexType; text: string; from: number; open: number; forgotten: number; onOpen(level: number): void; testId: string }): JSX.Element {
+  const nested = useMemo(() => nestedOf(leaf, text), [leaf, text]);
+  const top = from + nested.top;
+  return (
+    <figure className="hy-nested">
+      <svg viewBox={nested.viewBox} role="img" aria-label={`Levels ${from} to ${top}, nested, L${from} as the tile`} data-testid={testId} data-top={top} data-from={from}>
+        {nested.regions.map((r) => {
+          const level = from + r.level;
+          return (
+            <path
+              key={r.level}
+              d={r.d}
+              className={`hy-nested__region${r.level === 0 ? ' is-tile' : ''}${level === open ? ' is-open' : ''}${level < forgotten ? ' is-forgotten' : ''}`}
+              onClick={() => level < top && onOpen(level)}
+              data-level={level}
+            >
+              <title>{`L${level}: ${r.type}`}</title>
+            </path>
+          );
+        })}
+      </svg>
+      <figcaption className="shapes-note">from L{from}</figcaption>
+    </figure>
+  );
 }
 
 /**
@@ -107,7 +185,6 @@ export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf }: 
   // the row whose place is open: the lowest kept, at first
   const [open, setOpen] = useState(Math.min(forgotten, top - 1));
   useEffect(() => { setOpen((o) => (o < forgotten ? Math.min(forgotten, top - 1) : Math.min(o, top - 1))); }, [forgotten, top]);
-  const nested = useMemo(() => nestedOf(leaf, text), [leaf, text]);
   const cell = open + 1;
   const options = useMemo(() => optionsAt(texts, text, cell), [texts, text, cell]);
   const typeAt = (k: number): HexType => (k ? stack[k - 1].parent : leaf);
@@ -149,21 +226,10 @@ export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf }: 
           </button>
         ))}
       </div>
-      <figure className="hy-nested">
-        <svg viewBox={nested.viewBox} role="img" aria-label={`Levels ${nested.base} to ${nested.top} of the hierarchy, nested`} data-testid="hy-nested" data-top={nested.top}>
-          {nested.regions.map((r) => (
-            <path
-              key={r.level}
-              d={r.d}
-              className={`hy-nested__region${r.level === nested.base ? ' is-tile' : ''}${r.level === open ? ' is-open' : ''}${r.level < forgotten ? ' is-forgotten' : ''}`}
-              onClick={() => r.level < top && setOpen(r.level)}
-              data-level={r.level}
-            >
-              <title>{`L${r.level}: ${r.type}`}</title>
-            </path>
-          ))}
-        </svg>
-      </figure>
+      <div className="hy-maps">
+        <NestedMap leaf={leaf} text={text} from={0} open={open} forgotten={forgotten} onOpen={setOpen} testId="hy-nested" />
+        <NestedMap leaf={typeAt(forgotten)} text={text.slice(2 * forgotten)} from={forgotten} open={open} forgotten={forgotten} onOpen={setOpen} testId="hy-nested-shifted" />
+      </div>
     </div>
   );
 }

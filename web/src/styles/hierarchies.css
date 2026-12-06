@@ -388,3 +388,10 @@
 .hy-row:disabled { opacity: 1; cursor: default; color: inherit; }
 .hy-shifted__tiles { fill: var(--muted); fill-opacity: 0.08; stroke: var(--muted); stroke-opacity: 0.4; stroke-width: 0.03; }
 .hy-tiles.is-muted.is-kept { fill: var(--text); fill-opacity: 0.18; }
+.hy-faint { fill: none; stroke: var(--muted); stroke-opacity: 0.35; stroke-width: var(--hy-edge); stroke-linejoin: round; }
+.hy-maps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.hy-maps .hy-nested svg { max-height: 150px; }
+.hy-maps figcaption { text-align: center; }
+.hy-maps .hy-nested__region { fill-opacity: 0.06; stroke: var(--text); stroke-opacity: 0.35; stroke-width: 0.6; vector-effect: non-scaling-stroke; }
+.hy-maps .hy-nested__region.is-open { fill: var(--accent); fill-opacity: 0.55; stroke: var(--accent); stroke-opacity: 1; }
+.hy-maps .hy-nested__region.is-tile { fill: var(--text); fill-opacity: 1; }
