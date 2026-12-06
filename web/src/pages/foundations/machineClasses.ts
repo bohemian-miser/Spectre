@@ -101,3 +101,70 @@ export function learnMachine(res: readonly ResidualNode[], m0: number, maxDepth:
   }
   return { m0, rows, settledAt, states: settledAt === null ? null : rows.find((r) => r.d === settledAt)!.classes };
 }
+
+/** One state of a machine read off residuals: its edge types and its moves, input digit, output digit, next state. */
+export interface MachineState {
+  readonly id: number;
+  readonly from: string;
+  readonly to: string;
+  readonly moves: readonly (readonly [number, number, number])[];
+  /** The levels at which residuals of this class were seen. */
+  readonly levels: readonly number[];
+  readonly residuals: number;
+}
+
+export interface ClosedMachine {
+  readonly m0: number;
+  readonly d: number;
+  /** States: the depth-d classes of the residuals whose depth-(d + 1) signature reaches no level below m0. */
+  readonly states: readonly MachineState[];
+  /** Residuals whose depth-(d + 1) signature splits their depth-d class: a nondeterministic move. Zero for a machine. */
+  readonly splits: number;
+  /** Classes reached by a move that have no row of their own (seen only too near m0 to have one). Zero for a closed machine. */
+  readonly open: number;
+  /** Per residual index, its state, or -1 if it has none. */
+  readonly stateOf: Int32Array;
+}
+
+/**
+ * The machine of depth-d classes, ignoring levels below m0. A residual r at
+ * level m gets a row when m - (d + 1) >= m0: its depth-d class, with moves
+ * to its children's depth-d classes. The rows are a deterministic machine
+ * when every class has one row (`splits` 0), and a closed one when every
+ * class a move reaches has a row (`open` 0). Both are checks on a finite
+ * build, not proofs for every level.
+ */
+export function closedMachine(res: readonly ResidualNode[], m0: number, d: number, sigs = signatures(res, d + 1)): ClosedMachine {
+  const rowOf = new Map<number, { key: string; from: string; to: string; moves: [number, number, number][]; levels: Set<number>; n: number }>();
+  let splits = 0;
+  const stateIdx = new Map<number, number>();
+  for (let i = 0; i < res.length; i++) {
+    const r = res[i];
+    if (r.m - (d + 1) < m0) continue;
+    const cls = sigs[d][i];
+    const moves = r.next.map(([a, b, c]) => [a, b, sigs[d][c]] as [number, number, number]).sort((x, y) => x[0] - y[0] || x[1] - y[1] || x[2] - y[2]);
+    const key = JSON.stringify(moves);
+    const have = rowOf.get(cls);
+    if (!have) rowOf.set(cls, { key, from: r.from, to: r.to, moves, levels: new Set([r.m]), n: 1 });
+    else {
+      if (have.key !== key) splits++;
+      have.levels.add(r.m);
+      have.n++;
+    }
+  }
+  [...rowOf.keys()].forEach((cls, k) => stateIdx.set(cls, k));
+  let open = 0;
+  const openSet = new Set<number>();
+  for (const row of rowOf.values()) for (const [, , c] of row.moves) if (!rowOf.has(c) && !openSet.has(c)) { openSet.add(c); open++; }
+  const states: MachineState[] = [...rowOf.entries()].map(([cls, row]) => ({
+    id: stateIdx.get(cls)!,
+    from: row.from,
+    to: row.to,
+    moves: row.moves.map(([a, b, c]) => [a, b, stateIdx.get(c) ?? -1] as const),
+    levels: [...row.levels].sort((x, y) => x - y),
+    residuals: row.n,
+  }));
+  const stateOf = new Int32Array(res.length).fill(-1);
+  for (let i = 0; i < res.length; i++) if (res[i].m - d >= m0) stateOf[i] = stateIdx.get(sigs[d][i]) ?? -1;
+  return { m0, d, states, splits, open, stateOf };
+}
