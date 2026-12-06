@@ -5,7 +5,7 @@ import { run } from '../../period/period';
 import { Unfolder } from '../../harmonicProof/unfold';
 import { edgeOfPos, offsets } from '../../harmonicProof/simulation';
 import { crossingsOn, metaEdge } from '../../strongHarmonics/metaEdge';
-import { PAIRS, block, matchUp, pairTable, routes, square, startOf, strandTiles, summarise } from '../routing';
+import { PAIRS, block, compose, matchUp, pairTable, routes, startOf, strandTiles, summarise } from '../routing';
 
 const RULE = [0, 2, 3, 4, 6, 8];
 const states = run(RULE, [...'110000001'].map(Number), 4).states;
@@ -17,15 +17,13 @@ describe('routing', () => {
     expect(new Set(PAIRS.map((p) => p.join())).size).toBe(15);
   });
 
-  it('at level 0 is the tile chords, which square to the identity on crossed edges', () => {
+  it('at level 0 is the tile chords', () => {
     const r0 = routes(states, 0, matchUp(states, 0)!);
-    const sq = square(r0);
     for (const T of HEX_TYPES) {
       const b = states[0][T];
       const o = offsets(b);
       for (let e = 0; e < 6; e++) {
         expect(r0[T][e]).toBe(b.perEdge[e] ? edgeOfPos(o, b.mate[o[e]]).j : -1);
-        for (let f = 0; f < 6; f++) expect(sq[T][e][f]).toBe(e === f && b.perEdge[e] ? 1 : 0);
       }
       expect(pairTable(states, 0, matchUp(states, 0)!)[T].reduce((a, x) => a + x, 0)).toBe(b.mate.length / 2);
     }
@@ -76,23 +74,47 @@ describe('routing', () => {
   });
 
   it('sums a combination up', () => {
-    const s = summarise(states);
+    const s = summarise(states, RULE);
     expect(s.rows).toBeLessThanOrEqual(54);
     expect(s.crossedSame).toBeLessThanOrEqual(s.crossed);
     expect(s.crossed).toBe(HEX_TYPES.reduce((a, T) => a + states[0][T].mate.length, 0));
-    expect(typeof s.squareIsLevel4).toBe('boolean');
+    expect(s.composeSame).not.toBeNull();
+    expect(s.composeSame!).toBeLessThanOrEqual(s.crossed);
   });
 });
 
 describe('one level up', () => {
-  it('has a match, which may leave some crossed edges without a matched crossing', () => {
-    const m = matchUp(states, 1);
-    expect(m).not.toBeNull();
-    const r1 = routes(states, 1, m!);
-    let routed = 0;
+  it('matches every crossing whose supertile edge has crossings, and leaves the rest', () => {
+    const m = matchUp(states, 1)!;
+    const r1 = routes(states, 1, m);
     for (const T of HEX_TYPES) for (let e = 0; e < 6; e++) {
-      if (r1[T][e] >= 0) { routed++; expect(states[0][T].perEdge[e]).toBe(1); }
+      expect(r1[T][e] >= 0, `${T}.${e}`).toBe(states[0][T].perEdge[e] > 0 && states[1][T].perEdge[e] > 0);
     }
-    expect(routed).toBeGreaterThan(0);
+  });
+});
+
+describe('composing', () => {
+  const m2 = matchUp(states, 2)!;
+  const r0 = routes(states, 0, matchUp(states, 0)!);
+  const r2 = routes(states, 2, m2);
+
+  it('the tile chords, run through the tiles of a level-2 supertile, give the level-2 routing', () => {
+    const c = compose(states, m2, r0, RULE);
+    for (const T of HEX_TYPES) expect(c.through[T]).toEqual(r2[T]);
+  });
+
+  it('starts the real level-4 strand at the matched crossing inside the matched piece, and reads where it leaves', () => {
+    const c = compose(states, m2, r2, RULE);
+    for (const T of HEX_TYPES) for (let e = 0; e < 6; e++) {
+      const p = c.starts[T][e];
+      if (p < 0) { expect(r0[T][e] < 0 || m2.get(T, e, 0) === undefined).toBe(true); continue; }
+      const piece = crossingsOn(T, e, 2, RULE)[m2.get(T, e, 0)!];
+      const steps = strandTiles(u, 4, T, p);
+      expect(steps[0].path.slice(0, 2)).toEqual([...piece.path]);
+      const last = steps[steps.length - 1];
+      expect(metaEdge(T, c.direct[T][e], 4).some((q) => q.path.join('.') === last.path.join('.') && q.edge === last.exit)).toBe(true);
+      // the walk through the pieces starts in the same piece
+      expect(c.walks[T][e]![0].path).toEqual([...piece.path]);
+    }
   });
 });

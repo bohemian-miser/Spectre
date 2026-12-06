@@ -5,11 +5,6 @@
 .rt-line { margin: 0; color: var(--muted); font-size: 0.92rem; max-width: 780px; }
 .rt-note { margin: 0; font-size: 0.9rem; }
 
-.hexicon { display: block; flex: none; margin: 0 auto; }
-.hexicon__hex { stroke: var(--muted); stroke-width: 0.06; }
-.hexicon__hex.is-plain { fill: var(--panel-2); }
-.hexicon__edge { stroke: var(--text); stroke-width: 0.34; stroke-linecap: round; }
-.hexicon__chord { fill: none; stroke: var(--text); stroke-width: 0.16; stroke-linecap: round; }
 
 .rt-chips { display: flex; flex-wrap: wrap; gap: 4px; font-size: 0.88rem; }
 .rt-chips button { padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
@@ -30,17 +25,13 @@
 .rt-grid td.is-hover { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 .rt-blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 330px), 1fr)); gap: 10px; min-width: 0; }
-.rt-blocks[data-square='1'] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); }
+.rt-blocks[data-compose='1'] { grid-template-columns: repeat(auto-fill, minmax(min(100%, 500px), 1fr)); }
 .rt-card { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); padding: 6px 8px; min-width: 0; }
 .rt-card__head { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.9rem; margin-bottom: 4px; }
 .rt-card__head .hexicon { margin: 0; }
 .rt-card__blocks { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .rt-pic { position: sticky; top: 64px; margin: 0; display: grid; gap: 4px; }
-.stp { width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.stp__edge { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-opacity: 0.6; }
-.stp__strand { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
-.stp__strand.is-second { stroke: var(--accent); }
 .rt-pic__empty { aspect-ratio: 1; display: grid; place-items: center; text-align: center; padding: 16px; color: var(--muted); font-size: 0.85rem; border: 1px dashed var(--line); border-radius: var(--radius); }
 .rt-pic figcaption { font-size: 0.8rem; color: var(--muted); min-height: 2.4em; }
 

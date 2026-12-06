@@ -1,8 +1,9 @@
 /**
  * Routing matrices over every combination of a rule: per combination, how
- * many of the 54 (type, entry edge) rows of the level-2 routing match the
- * tile's own chords, among the edges a strand crosses too, the same four levels
- * up, and whether the level-2 routing squared is the level-4 routing (`src/pages/routing/routing.ts`).
+ * many of the edges a strand crosses lead to the same edge as in the tile two
+ * and four levels up, and how many rows of the two-level routing, run through
+ * the pieces of a level-4 supertile, match the real strand four levels up
+ * (`src/pages/routing/routing.ts`).
  *
  *   NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/routing-sweep.ts -- 023468
  *
@@ -13,24 +14,20 @@ import { run } from '../src/pages/period/period';
 import { summarise } from '../src/pages/routing/routing';
 
 const rule = process.argv.slice(2).filter((a) => a !== '--')[0] ?? '023468';
+const subset = [...rule].map(Number);
 const dataDir = new URL(`./data/foundations/hex-${rule}/`, import.meta.url).pathname;
 const combos = readdirSync(dataDir).filter((f) => /^\d+\.json$/.test(f)).map((f) => f.slice(0, -5)).sort();
-const rows = combos.map((combo) => {
-  const states = run([...rule].map(Number), [...combo].map(Number), 4).states;
-  return { combo, ...summarise(states) };
-});
+const rows = combos.map((combo) => ({ combo, ...summarise(run(subset, [...combo].map(Number), 4).states, subset) }));
 const outDir = new URL('../public/data/routing/', import.meta.url).pathname;
 mkdirSync(outDir, { recursive: true });
 writeFileSync(`${outDir}${rule}.json`, JSON.stringify({ rule, combos: rows }));
-const by = new Map<string, number>();
-for (const r of rows) { const k = `${r.crossedSame}/${r.crossed}`; by.set(k, (by.get(k) ?? 0) + 1); }
-console.log(`${rows.length} combinations`);
-console.log([...by].sort().map(([k, n]) => `${k}: ${n}`).join('\n'));
-console.log(`square is level 4: ${rows.filter((r) => r.squareIsLevel4).length}; not: ${rows.filter((r) => r.squareIsLevel4 === false).length}; unknown: ${rows.filter((r) => r.squareIsLevel4 === null).length}`);
-const sq = new Map<number, number>();
-for (const r of rows) if (r.squareRows !== null) sq.set(r.squareRows, (sq.get(r.squareRows) ?? 0) + 1);
-console.log('square rows agreeing with level 4:', [...sq].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', '));
-const s4 = new Map<number, number>();
-for (const r of rows) if (r.crossedSame4 !== null) s4.set(r.crossedSame4, (s4.get(r.crossedSame4) ?? 0) + 1);
-console.log('level 4 same as tile:', [...s4].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', '));
-console.log(`all 54 rows match: ${rows.filter((r) => r.rows === 54).length}`);
+const dist = (pick: (r: (typeof rows)[number]) => number | null) => {
+  const by = new Map<number, number>();
+  for (const r of rows) { const x = pick(r); if (x !== null) by.set(x, (by.get(x) ?? 0) + 1); }
+  return [...by].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', ');
+};
+console.log(`${rows.length} combinations, ${rows[0].crossed} crossed edges each`);
+console.log('two levels up, same edge as the tile:', dist((r) => r.crossedSame));
+console.log('four levels up, same edge as the tile:', dist((r) => r.crossedSame4));
+console.log('run through the pieces, same as four levels up:', dist((r) => r.composeSame));
+console.log(`composes in every row: ${rows.filter((r) => r.composeSame === r.crossed).length}`);
