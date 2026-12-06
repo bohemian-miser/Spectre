@@ -28,7 +28,7 @@ export class Unfolder {
     if (!c) {
       c = compose(this.states[level - 1], type);
       this.cache.set(k, c);
-      this.posOf.set(k, new Map(c.border.map((x, i) => [x.slot * 65536 + x.pos, i])));
+      this.posOf.set(k, new Map(c.border.map((x, i) => [x.slot * 16777216 + x.pos, i])));
     }
     return c;
   }
@@ -44,7 +44,7 @@ export class Unfolder {
       const kt = childType(T, x.slot)!;
       const exitPos = this.states[level - 1][kt].mate[x.pos];
       out.push([x.slot, x.pos, exitPos]);
-      const k = x.slot * 65536 + exitPos;
+      const k = x.slot * 16777216 + exitPos;
       if (pos.has(k)) return out;
       x = across.get(k)!;
     }
@@ -57,8 +57,8 @@ export class Unfolder {
     if (!a) {
       a = new Map();
       for (const [x, y] of this.comp(level, T).welds) {
-        a.set(x.slot * 65536 + x.pos, y);
-        a.set(y.slot * 65536 + y.pos, x);
+        a.set(x.slot * 16777216 + x.pos, y);
+        a.set(y.slot * 16777216 + y.pos, x);
       }
       this.acrossCache.set(k, a);
     }
