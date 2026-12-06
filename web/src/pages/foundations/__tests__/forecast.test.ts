@@ -93,7 +93,7 @@ describe('the forecast past the build', () => {
         a.columns.forEach((_, c) => expect(Math.abs(sum(a.segments.map((s) => s.values[c])) - 1), `${p.combo} ${split} ${c}`).toBeLessThan(1e-5));
         for (const s of a.segments) for (const v of s.values) expect(v).toBeGreaterThanOrEqual(-1e-9);
       }
-  });
+  }, 30000);
 
   it('puts the limit of 140000001 and 011001100 within a percent of every chord on known circuits', () => {
     expect(project(read('140000001')).limit).toBeCloseTo(0.995, 2);

@@ -48,7 +48,7 @@ checked against the build that missed).
 | short | 4 | 6 | 6 | 3 | 0 | 0 |
 | not forecast | 3 | 0 | 0 | 0 | 0 | 0 |
 | unexplained monster | 2 | 2 | 0 | 3 | 0 | 0 |
-| missed | 6 | 0 | 0 | 7 | 0 | 0 |
+| missed | 12 | 0 | 0 | 7 | 0 | 0 |
 
 (023468 at level 9, the others at level 8.)
 
@@ -428,13 +428,23 @@ page brute-force these members on request and draw them; the forecast puts
 The sweep classifies each of the 320 combinations to level 9 at floors 1 to
 4, takes the combination's floor, predicts every harmonic from level f + 2
 up, checks it against the build, and builds level 10 to see what the tails
-close into. 4,714 circuits in all; 2,468 foundational, 1,309 of them chains
-and 1,159 nuggets, 2 to 12 per combination.
+close into. 4,876 circuits in all; 2,538 foundational, 1,263 of them chains
+and 1,275 nuggets, 2 to 14 per combination.
+
+Circuits are told apart by word as well as place (`placeKey`), for walks up
+to 1,000 tiles: two words can close in one place, and a build keyed by place
+alone reads only one of them. Keyed by place alone, the sweep found 4,714
+circuits and 2,468 foundational (1,309 chains, 1,159 nuggets); the words it
+merged are 162 more circuits in 124 combinations, mostly 6- and 15-tile
+words first closing at level 4. In 114 combinations the family count
+changes: up by 1 in 64, by 2 in 16, by 3 in 2, and down by 1 in 32, where a
+new word at level 4 is the better-read parent of harmonics at level 6 that
+were foundational before (88 foundational circuits are harmonics now, 12
+chains are nuggets, 4 nuggets are chains).
 
 | floor | last level a foundational circuit first closes at | combinations |
 |---|---|---|
-| 1 | 3 | 20 |
-| 1 | 4 | 110 |
+| 1 | 4 | 130 |
 | 1 | 5 | 2 |
 | 2 | 4 | 7 |
 | 2 | 5 | 71 |
@@ -451,8 +461,8 @@ place in a chain yet, and the question is what first closes from f + 4 up:
 
 | highest foundational level, less the floor | combinations |
 |---|---|
-| 2 | 29 |
-| 3 | 279 |
+| 2 | 9 |
+| 3 | 299 |
 | 4 | 12 |
 | 5 or more | 0 |
 
@@ -473,15 +483,19 @@ tables up to one level above it:
 
 | prediction | count |
 |---|---|
-| closes two levels up and is the harmonic found there | 2,179 |
-| closes there, as a circuit that first closed lower down | 215 |
+| closes two levels up and is the harmonic found there | 2,173 |
+| closes there, as a circuit that first closed lower down | 247 |
 | none predicted, and the build has none | 68 |
 | none predicted, but the build has a harmonic | 4 |
-| closes there as the harmonic of another circuit | 2 |
+| closes there as the harmonic of another circuit | 14 |
 | forecast for the level above the build | 806 |
 
-The 4 misses are in 011001001, 031001001, 120000001 and 121000001, the 2
-others in 110000001 and 111000001.
+The 4 misses are in 011001001, 031001001, 120000001 and 121000001. The 14
+others are in 110000001 and 111000001 (one each) and two each in 001001100,
+100000101, 101000100, 101000101, 101001100 and 101001101: there two
+circuits of 78 to 108 tiles at level 4 predict the harmonics found at level
+6, but a 6-tile word first closing at level 4 reads as more of their
+places, so the harmonics are its, and the two are nuggets now.
 
 ## 7. Open strands
 

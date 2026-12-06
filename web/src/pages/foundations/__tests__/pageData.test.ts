@@ -104,7 +104,7 @@ describe('the page data', () => {
     }
     // the band table of docs/FOUNDATIONS.md, "Every combination in the limit"
     expect(bands).toEqual([2, 2, 315, 1]);
-    expect(counts).toEqual({ short: 4, notForecast: 3, unexplained: 2, missed: 6 });
+    expect(counts).toEqual({ short: 4, notForecast: 3, unexplained: 2, missed: 12 });
     // the two whose 60 at level 5 has a chain growing its share: short, and the chain named
     for (const combo of ['110000001', '111000001']) {
       const r = index.combos.find((x) => x.combo === combo)!;
