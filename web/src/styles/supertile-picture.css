@@ -28,6 +28,7 @@
 /* HexSummary: a supertile drawn as a plain hexagon, one line per strand between the sides it crosses */
 .hexsum { width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .hexsum__hex { fill: none; stroke: var(--muted); stroke-width: 0.012; stroke-linejoin: round; }
+.hexsum__end, .hexsum__line { pointer-events: none; }
 .hexsum__line { fill: none; stroke-width: 0.022; stroke-linecap: round; }
 .hexsum__line.is-thin { stroke-width: 0.014; }
 .hexsum__line.is-faded { stroke-opacity: 0.18; }
