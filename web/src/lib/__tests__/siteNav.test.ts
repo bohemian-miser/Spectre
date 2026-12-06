@@ -39,6 +39,7 @@ describe('siteNav', () => {
       'compare',
       'buildup',
       'foundations',
+      'families',
       'period',
       'line',
       'limit',
@@ -47,6 +48,7 @@ describe('siteNav', () => {
       'pieces',
       'breakdowns',
       'hierarchies',
+      'ancestry',
       'legacy',
     ]);
     expect(new Set(SITE_NAV.map((i) => i.id)).size).toBe(SITE_NAV.length);
@@ -75,6 +77,7 @@ describe('siteNav', () => {
       'compare',
       'buildup',
       'foundations',
+      'families',
       'period',
       'line',
       'limit',
@@ -83,6 +86,7 @@ describe('siteNav', () => {
       'pieces',
       'breakdowns',
       'hierarchies',
+      'ancestry',
       'legacy',
     ]);
   });

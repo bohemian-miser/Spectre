@@ -28,7 +28,8 @@ const HEX = ['hex'] as const;
 export function ComboPicker(props: {
   busy: boolean;
   onAdd: (c: ComboChoice) => void;
-  levels?: readonly number[] | 'any';
+  /** The levels offered; 'none' for a page that reads a combination at no level of its choosing. */
+  levels?: readonly number[] | 'any' | 'none';
   verb?: string;
   initialLevel?: number;
   initialCombo?: string;
@@ -70,6 +71,7 @@ export function ComboPicker(props: {
         }}
       />
       <div className="shapes-combo-run">
+        {levels === 'none' ? null : (
         <label>
           Up to level
           {levels === 'any' ? (
@@ -97,6 +99,7 @@ export function ComboPicker(props: {
             </select>
           )}
         </label>
+        )}
         {props.children}
         <button
           type="button"

@@ -1,0 +1,44 @@
+/* The ancestor stacks diagram (pages/walker/AncestorFlow.tsx), on the Walker and Hierarchies pages. */
+
+.wk-flow {
+  display: block;
+  font-family: inherit;
+}
+.wk-flow__line {
+  fill: none;
+  stroke: #1c7ed6;
+  stroke-linecap: round;
+}
+.wk-flow__dot {
+  stroke: var(--text, #1d2430);
+  stroke-width: 0.6;
+}
+.wk-flow__behind .wk-flow__line {
+  stroke: var(--muted, #6b7280);
+  opacity: 0.35;
+}
+.wk-flow__behind .wk-flow__dot {
+  opacity: 0.25;
+  stroke: none;
+}
+.wk-flow__line.is-faint { opacity: 0.32; }
+.wk-flow.has-strong .wk-flow__line.is-faint { opacity: 0.13; }
+.wk-flow__line.is-strong { opacity: 1; }
+.wk-flow__hit {
+  fill: none;
+  stroke: transparent;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.wk-flow__dot.is-live { cursor: pointer; }
+.wk-flow__path {
+  fill: none;
+  stroke: var(--text, #1d2430);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+.wk-flow__head,
+.wk-flow__level {
+  font-size: 8px;
+  fill: var(--muted, #6b7280);
+}

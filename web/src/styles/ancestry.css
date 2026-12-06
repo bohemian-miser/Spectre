@@ -1,0 +1,62 @@
+/* Ancestry: a circuit's tiles coloured by a count. Page frame, picker and
+   notes come from shapes.css; the pan and zoom surface from widgets.css.
+   The scale is one blue, light to dark on a light surface and dark to light
+   on a dark one, so a small count recedes into the surface in both. */
+
+.an {
+  --an-0: #cce3fd;
+  --an-1: #9dc8f7;
+  --an-2: #6aabf1;
+  --an-3: #338ced;
+  --an-4: #2370cd;
+  --an-5: #1757ac;
+  --an-6: #0e3d7e;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0 16px 48px;
+}
+@media (prefers-color-scheme: dark) {
+  .an {
+    --an-0: #0e3d7e;
+    --an-1: #1757ac;
+    --an-2: #2370cd;
+    --an-3: #338ced;
+    --an-4: #6aabf1;
+    --an-5: #9dc8f7;
+    --an-6: #cce3fd;
+  }
+}
+.an-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+.an .length-chip { font: inherit; font-size: 12px; }
+.an-switch { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.an-switch button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.an-depth { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+.an-depth input { width: min(240px, 50vw); }
+
+/* .panzoom sets its own height; this one is the page's */
+.an .an-picture {
+  height: min(70vh, 720px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  user-select: none;
+}
+.an-picture svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.an-tile { stroke: var(--canvas-bg); stroke-width: var(--an-edge); stroke-linejoin: round; }
+.an-tile.is-on { stroke: var(--warn); stroke-width: calc(var(--an-edge) * 4); }
+.an-strand { fill: none; stroke: var(--text); stroke-width: var(--an-strand); stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.an-strand--under { stroke: var(--canvas-bg); stroke-width: calc(var(--an-strand) * 2.6); }
+
+.an-s0 { fill: var(--an-0); background: var(--an-0); }
+.an-s1 { fill: var(--an-1); background: var(--an-1); }
+.an-s2 { fill: var(--an-2); background: var(--an-2); }
+.an-s3 { fill: var(--an-3); background: var(--an-3); }
+.an-s4 { fill: var(--an-4); background: var(--an-4); }
+.an-s5 { fill: var(--an-5); background: var(--an-5); }
+.an-s6 { fill: var(--an-6); background: var(--an-6); }
+
+.an-legend { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.an-legend i { display: inline-flex; }
+.an-legend b { display: block; width: 16px; height: 12px; }
+.an-summary { margin: 0; font-size: 14px; }
+.an-hover { min-height: 3em; font-size: 14px; }
+.an-hover ul { margin: 4px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 2px 16px; font-variant-numeric: tabular-nums; }

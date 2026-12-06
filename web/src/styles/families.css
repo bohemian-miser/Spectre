@@ -1,0 +1,306 @@
+/* Families page. Built on the Foundations page's classes (foundations.css):
+   chains drawn in its chain blue, nuggets in its nugget orange, flags in its
+   monster red. */
+
+.fm-page {
+  --fm-proved: var(--ok);
+  --fm-certified: var(--accent);
+  --fm-computed: var(--muted);
+  --fm-open: var(--warn);
+}
+.fm-page .shapes-combo {
+  margin-top: 6px;
+}
+.fm-totals {
+  margin-top: 10px;
+}
+.fm-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13px;
+}
+.fm-error {
+  color: var(--danger);
+}
+
+/* status, as a small chip */
+.fm-state {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text);
+  border: 1px solid color-mix(in srgb, var(--fm-computed) 55%, transparent);
+  background: color-mix(in srgb, var(--fm-computed) 12%, transparent);
+}
+.fm-state-proved {
+  border-color: var(--fm-proved);
+  background: color-mix(in srgb, var(--fm-proved) 18%, transparent);
+}
+.fm-state-certified {
+  border-color: var(--fm-certified);
+  background: color-mix(in srgb, var(--fm-certified) 18%, transparent);
+}
+.fm-state-open {
+  border-color: var(--fm-open);
+  background: color-mix(in srgb, var(--fm-open) 18%, transparent);
+}
+.fd-keys dd.fm-state {
+  font-size: 13px;
+  align-self: start;
+}
+.fm-missed {
+  color: var(--fd-monster);
+}
+.fm-flag {
+  background: var(--fd-monster);
+}
+
+/* the overview */
+.fm-overview {
+  display: grid;
+  gap: 6px;
+  max-width: 820px;
+}
+.fm-filters input[type='search'] {
+  flex: 0 1 220px;
+}
+.fm-toggle {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.fm-toggle[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+  border-color: var(--accent);
+}
+.fm-rows {
+  overflow: visible;
+}
+.fm-rows .fd-head {
+  top: var(--site-header-h);
+}
+.fm-row > button {
+  text-align: right;
+}
+.fm-row > button:first-child {
+  text-align: left;
+}
+.fm-row {
+  grid-template-columns: minmax(84px, 1fr) 56px 48px 56px 130px 60px 130px 40px;
+  color: inherit;
+  text-decoration: none;
+  padding: 3px 8px;
+}
+.fm-row.fm-weak .fd-digits {
+  color: var(--fd-monster);
+}
+.fm-known {
+  position: relative;
+  display: block;
+  height: 16px;
+  border-radius: 3px;
+  background: var(--panel-2);
+  overflow: hidden;
+}
+.fm-known i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--fd-chain) 35%, transparent);
+}
+.fm-known b {
+  position: relative;
+  font-weight: 500;
+  padding-right: 4px;
+  line-height: 16px;
+}
+
+/* one combination */
+.fm-weak-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+.fm-cards {
+  margin-top: 12px;
+}
+.fm-card {
+  cursor: pointer;
+}
+.fm-tag {
+  font-size: 11px;
+  color: var(--fd-chain);
+}
+.fm-tag-nugget {
+  color: var(--fd-nugget);
+}
+.fm-members {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
+}
+.fm-members > span {
+  white-space: nowrap;
+}
+.fm-members small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.fm-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+}
+.fm-kind-link {
+  justify-self: start;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+/* a ring, drawn from its turn word */
+.fm-ring {
+  flex: none;
+  display: block;
+}
+.fm-ring path {
+  fill: color-mix(in srgb, var(--fd-chain) 10%, transparent);
+  stroke: var(--fd-chain);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.fm-ring-nugget path,
+.fm-glyph-nugget .fd-glyph polygon {
+  fill: color-mix(in srgb, var(--fd-nugget) 10%, transparent);
+  stroke: var(--fd-nugget);
+}
+.fm-ring-none {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  border-radius: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* kinds across combinations */
+.fm-kinds {
+  display: grid;
+  gap: 8px;
+  max-width: 980px;
+}
+.fm-kind-list {
+  display: grid;
+  gap: 4px;
+}
+.fm-kind {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.fm-kind-open {
+  border-color: var(--accent);
+}
+.fm-kind-head {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr) 230px minmax(0, 220px);
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 10px;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fm-kind-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.fm-kind-n {
+  font-variant-numeric: tabular-nums;
+}
+.fm-kind-states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+}
+.fm-template {
+  display: grid;
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.fm-kind-combos {
+  padding: 4px 10px 10px 76px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.fm-kind-combos a {
+  margin-right: 6px;
+}
+.fm-kind-combos small {
+  color: var(--muted);
+}
+.fm-more {
+  justify-self: start;
+  font: inherit;
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .fm-row {
+    grid-template-columns: 74px 30px 24px 24px minmax(44px, 1fr) 22px 64px 18px;
+    gap: 2px;
+    padding: 3px 4px;
+    font-size: 11px;
+  }
+  .fm-row > button {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10px;
+  }
+  .fm-row .fm-state {
+    font-size: 10px;
+    padding: 0 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .fm-kind-head {
+    grid-template-columns: 48px minmax(0, 1fr);
+  }
+  .fm-kind-n,
+  .fm-kind-states {
+    grid-column: 2;
+  }
+  .fm-kind-combos {
+    padding-left: 10px;
+  }
+}

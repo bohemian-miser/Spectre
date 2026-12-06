@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { childType } from '../../../core';
-import { DEFAULT_STATE, atHeight, optionsAt, ordered, readState, span, spread, stackOf, stackText, stepIn, withCell, writeState } from '../stacks';
+import { DEFAULT_STATE, atHeight, optionsAt, ordered, readState, span, spread, stackOf, stackText, stepIn, through, withCell, writeState } from '../stacks';
 
 // level 1 first: a Psi's slot 3 or 5, then what holds that; sorted, all three levels high
 const TEXTS = ['835102', '835104', '838102', '838104', '838117', '855102', '857104'];
@@ -141,5 +141,20 @@ describe('the page address', () => {
   it('falls back where a value names nothing', () => {
     const s = readState('?rule=023468&combo=12&level=40&tiles=-3&height=99&h=99&layers=3&by=wheel&only=3:x');
     expect(s).toEqual(DEFAULT_STATE);
+  });
+});
+
+describe('through', () => {
+  it('takes the hierarchy with the types asked that keeps most levels from the bottom, the nearest after on a tie', () => {
+    expect(through(TEXTS, 0, new Map([[2, 'Pi']]))).toBe(0);
+    expect(through(TEXTS, 0, new Map([[2, 'Psi']]))).toBe(2);
+    expect(through(TEXTS, 0, new Map([[3, 'Delta']]))).toBe(4);
+    expect(through(TEXTS, 6, new Map([[1, 'Psi'], [2, 'Psi']]))).toBe(2);
+    expect(through(TEXTS, 0, new Map([[1, 'Xi']]))).toBe(-1);
+  });
+
+  it('keeps to the places preferred when one of them has the types', () => {
+    expect(through(TEXTS, 0, new Map([[2, 'Psi']]), new Set([3]))).toBe(3);
+    expect(through(TEXTS, 0, new Map([[2, 'Psi']]), new Set([6]))).toBe(2);
   });
 });

@@ -203,6 +203,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Every combination of 023468: the circuits that start a chain, the level each first closes at, and the harmonics grown from them.',
   },
   {
+    id: 'families',
+    label: 'Families',
+    short: 'Families',
+    entry: 'families.html',
+    status: 'ready',
+    blurb: 'Every combination of 023468 with its families of circuits, what is known of each, and the kinds of circuit across all combinations.',
+  },
+  {
     id: 'period',
     label: 'Every other level',
     short: 'Period',
@@ -265,6 +273,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     entry: 'hierarchies.html',
     status: 'ready',
     blurb: 'Every stack of supertiles a circuit can sit in, and what is left when one or two layers are removed from the bottom.',
+  },
+  {
+    id: 'ancestry',
+    label: 'Ancestry',
+    short: 'Ancestry',
+    entry: 'ancestry.html',
+    status: 'ready',
+    blurb: 'A circuit\'s tiles coloured by how many distinct short addresses each has over the hierarchies the circuit sits in.',
   },
   {
     id: 'legacy',
