@@ -1,0 +1,19 @@
+/* SupertilePicture and the hexagon icons (pages/strongHarmonics/SupertilePicture.tsx) */
+.hexicon { display: block; flex: none; margin: 0 auto; }
+.hexicon__hex { stroke: var(--muted); stroke-width: 0.06; }
+.hexicon__hex.is-plain { fill: var(--panel-2); }
+.hexicon__edge { stroke: var(--text); stroke-width: 0.34; stroke-linecap: round; }
+.hexicon__chord { fill: none; stroke: var(--text); stroke-width: 0.16; stroke-linecap: round; }
+
+.stp { width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.stp__edge { fill: none; stroke: var(--accent); stroke-linecap: round; stroke-opacity: 0.75; }
+.stp__strand { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
+.stp__strand.is-second { stroke: var(--accent); }
+.stp__cross { fill: var(--panel); stroke: var(--text); vector-effect: non-scaling-stroke; stroke-width: 1.2; }
+.stp__cross.is-matched { fill: var(--text); }
+.stp-edge { cursor: pointer; outline: none; }
+.stp-edge__hit { stroke: transparent; stroke-width: 0.3; }
+.stp-edge__line { stroke: var(--text); stroke-width: 0.04; stroke-linecap: round; transition: stroke-width 80ms; }
+.stp-edge:hover .stp-edge__line, .stp-edge:focus .stp-edge__line, .stp-edge.is-on .stp-edge__line { stroke: var(--accent); stroke-width: 0.12; }
+.stp-edge__num { font-size: 0.24px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; font-family: var(--mono); pointer-events: none; }
+.stp-edge.is-on .stp-edge__num, .stp-edge:hover .stp-edge__num { fill: var(--accent); font-weight: 700; }

@@ -11,7 +11,7 @@
  * State in the address: `?rule=023468&combo=110000001&level=5&tiles=57&n=0`.
  */
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { HEX_TYPES, buildSystem, flatten, transPt, type Affine, type HexType } from '../core';
+import { HEX_TYPES, transPt, type Affine, type HexType } from '../core';
 import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, tileCentre, tilePoints } from '../lib/hexBoard';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { tileColor } from './certificate/Pictures';
@@ -20,6 +20,7 @@ import { LineCounter, findMatch, linesAt, type Line, type Lifts, type Match } fr
 import { crossingsOn, metaEdge } from './strongHarmonics/metaEdge';
 import { edgeOfPos, offsets } from './harmonicProof/simulation';
 import type { State } from './period/period';
+import { SupertilePicture, TypeIcon } from './strongHarmonics/SupertilePicture';
 import '../styles/shapes.css';
 import '../styles/buildup.css';
 import '../styles/strong.css';
@@ -90,10 +91,6 @@ function LineIcon({ line, n, rule, states, size = 30 }: { line: Line; n: number;
   );
 }
 
-function TypeIcon({ type, size = 18 }: { type: HexType; size?: number }): JSX.Element {
-  return <svg className="sh-icon" width={size} height={size} viewBox={ICON_VB} aria-hidden="true"><polygon points={HEX_PTS} fill={tileColor(type)} className="sh-icon__hex" /></svg>;
-}
-
 /** Why a line fails under a match, in plain words; null if it passes. */
 function reasonOf(states: readonly State[], lifts: Lifts, i: number): string | null {
   if (lifts.lifts[i]) return null;
@@ -104,43 +101,6 @@ function reasonOf(states: readonly State[], lifts: Lifts, i: number): string | n
   const o = offsets(hi);
   const x = edgeOfPos(o, hi.mate[o[l.from.j] + a]);
   return x.j !== l.to.j ? `grown two levels, the strand comes out on edge ${x.j}, not edge ${l.to.j}` : `grown two levels, the strand comes out on edge ${x.j}, but not at the matching crossing`;
-}
-
-/** A level-k supertile of type T; edge `edge` drawn along it, and two levels up the crossings on it with the matched one filled. */
-function Supertile({ T, k, rule, edge, matched, onEdge: onHover, testid }: { T: HexType; k: number; rule: readonly number[]; edge: number | null; matched: number | null; onEdge?: (j: number | null) => void; testid: string }): JSX.Element {
-  const tiles = useMemo(() => flatten(buildSystem('hex', k)[T]), [T, k]);
-  const byId = useMemo(() => new Map(tiles.map((t) => [t.id, t])), [tiles]);
-  const corners = tiles.flatMap((t) => HEX_OUTLINE.map((p) => transPt(t.xform, p)));
-  const vb = box(corners, k === 0 ? 0.1 : 0.04);
-  const pieces = edge === null ? [] : metaEdge(T, edge, k);
-  const sw = k === 0 ? 0.035 : 0.06 * (k + 1);
-  const seg = (path: readonly number[], e: number) => {
-    const t = byId.get(path.join('.'))!;
-    return { a: transPt(t.xform, HEX_OUTLINE[e]), b: transPt(t.xform, HEX_OUTLINE[(e + 1) % 6]) };
-  };
-  const crossings = edge === null ? [] : crossingsOn(T, edge, k, rule).map((c, i) => {
-    const p = pointOnEdge(c.type, rule, c.edge);
-    return p ? { i, at: transPt(byId.get(c.path.join('.'))!.xform, p) } : null;
-  }).filter((c): c is { i: number; at: { x: number; y: number } } => c !== null);
-  return (
-    <svg className="sh-tile" viewBox={vb} data-testid={testid} data-edge={edge ?? ''} data-pieces={pieces.length} data-crossings={crossings.length} role="img" aria-label={`A level-${k} ${T}`}>
-      {tiles.map((t) => <polygon key={t.id} points={tilePoints(t.xform)} fill={tileColor(t.type)} fillOpacity={k === 0 ? 0.6 : 0.4} stroke="var(--panel)" strokeWidth={sw * 0.6} />)}
-      {k > 0 && pieces.map((p, i) => { const { a, b } = seg(p.path, p.edge); return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="var(--accent)" strokeWidth={sw * 2.5} strokeLinecap="round" />; })}
-      {k === 0 && [0, 1, 2, 3, 4, 5].map((j) => {
-        const a = HEX_OUTLINE[j], b = HEX_OUTLINE[(j + 1) % 6];
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        const out = { x: HEX_CENTRE.x + (mid.x - HEX_CENTRE.x) * 1.28, y: HEX_CENTRE.y + (mid.y - HEX_CENTRE.y) * 1.28 };
-        return (
-          <g key={j} className={`sh-edge${edge === j ? ' is-on' : ''}`} data-testid={`sh-edge-${j}`} tabIndex={0} role="button" aria-label={`Edge ${j}`} onMouseEnter={() => onHover?.(j)} onFocus={() => onHover?.(j)}>
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="sh-edge__hit" />
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className="sh-edge__line" />
-            <text x={out.x} y={out.y} className="sh-edge__num">{j}</text>
-          </g>
-        );
-      })}
-      {crossings.map((c) => <circle key={c.i} cx={c.at.x} cy={c.at.y} r={k === 0 ? 0.07 : sw * 2.2} className={k === 0 || c.i === matched ? 'sh-cross is-matched' : 'sh-cross'} data-testid={k === 2 && c.i === matched ? 'sh-matched' : undefined} />)}
-    </svg>
-  );
 }
 
 /** The circuit on its tiles: one shape per line (so hovering a tile picks its line), failing lines in red. */
@@ -304,9 +264,9 @@ export default function StrongHarmonicsPage(): JSX.Element {
           {HEX_TYPES.map((t) => <button key={t} type="button" aria-pressed={t === type} className={t === type ? 'is-active' : ''} onClick={() => setType(t)} data-testid={`sh-type-${t}`}><TypeIcon type={t} />{t}</button>)}
         </div>
         <div className="sh-edge-row" onMouseLeave={() => setEdge(null)}>
-          <figure><Supertile T={type} k={0} rule={rule} edge={edge} matched={null} onEdge={setEdge} testid="sh-tile0" /><figcaption data-testid="sh-tile0-cap">{type} tile{edge !== null ? (crossingsOn(type, edge, 0, rule).length ? `: the strand crosses edge ${edge}` : `: no strand crosses edge ${edge}`) : ''}</figcaption></figure>
-          <figure><Supertile T={type} k={1} rule={rule} edge={edge} matched={null} testid="sh-tile1" /><figcaption>one level up{edge !== null ? `: ${metaEdge(type, edge, 1).length} tile edges` : ''}</figcaption></figure>
-          <figure><Supertile T={type} k={2} rule={rule} edge={edge} matched={matched} testid="sh-tile2" /><figcaption>two levels up{edge !== null ? `: ${metaEdge(type, edge, 2).length} tile edges, ${crossingsOn(type, edge, 2, rule).length} crossings` : ''}</figcaption></figure>
+          <figure><SupertilePicture T={type} k={0} rule={rule} edge={edge} crossings={edge === null ? null : { edge, matched: 0 }} onEdge={setEdge} testid="sh-tile0" edgeId="sh-edge" /><figcaption data-testid="sh-tile0-cap">{type} tile{edge !== null ? (crossingsOn(type, edge, 0, rule).length ? `: the strand crosses edge ${edge}` : `: no strand crosses edge ${edge}`) : ''}</figcaption></figure>
+          <figure><SupertilePicture T={type} k={1} rule={rule} edge={edge} edges={edge === null ? [] : [edge]} crossings={edge === null ? null : { edge, matched: null }} testid="sh-tile1" /><figcaption>one level up{edge !== null ? `: ${metaEdge(type, edge, 1).length} tile edges` : ''}</figcaption></figure>
+          <figure><SupertilePicture T={type} k={2} rule={rule} edge={edge} edges={edge === null ? [] : [edge]} crossings={edge === null ? null : { edge, matched }} testid="sh-tile2" matchedId="sh-matched" /><figcaption>two levels up{edge !== null ? `: ${metaEdge(type, edge, 2).length} tile edges, ${crossingsOn(type, edge, 2, rule).length} crossings` : ''}</figcaption></figure>
         </div>
       </section>
 

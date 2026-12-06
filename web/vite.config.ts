@@ -48,6 +48,7 @@ export default defineConfig({
         period: resolve(__dirname, 'period.html'),
         certificate: resolve(__dirname, 'certificate.html'),
         strong: resolve(__dirname, 'strong.html'),
+        routing: resolve(__dirname, 'routing.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),
         identify: resolve(__dirname, 'identify.html'),

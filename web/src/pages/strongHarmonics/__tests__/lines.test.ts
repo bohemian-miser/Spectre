@@ -68,6 +68,30 @@ describe('a match', () => {
   });
 });
 
+describe('a match whose search rejects lines', () => {
+  // From level 0 to level 1 (passed as the levels n and n + 2) some edges with a crossing on the tile have
+  // none on the supertile (Theta's edge 3 in 110000001), so lines through them cannot be kept and those
+  // crossings have nothing to stand for them. The search used to give them an empty choice and fail at the end.
+  it('is found, leaves crossings with no counterpart unmatched, and agrees from both sides of every edge', () => {
+    for (const combo of ['110000001', '140000001', '120000001']) {
+      const st = run(RULE, [...combo].map(Number), 1).states;
+      const s = [st[0], st[0], st[1]];
+      if (combo === '110000001') expect(st[1].Theta.perEdge[3]).toBe(0);
+      const m = findMatch(s, 0, [], linesAt(s, 0))!;
+      expect(m).not.toBeNull();
+      expect(m.kept.size).toBeLessThan(linesAt(s, 0).length);
+      for (const a of adjacencies()) {
+        const mm = s[0][a.T].perEdge[a.j], M = s[2][a.T].perEdge[a.j];
+        for (let i = 0; i < mm; i++) {
+          const x = m.match.get(a.T, a.j, i), y = m.match.get(a.U, a.jj, mm - 1 - i);
+          expect(x === undefined, `${combo} ${a.T}.${a.j}`).toBe(M === 0);
+          if (x !== undefined && y !== undefined) expect(x).toBe(M - 1 - y);
+        }
+      }
+    }
+  });
+});
+
 describe('strong harmonics', () => {
   it('the 303 of 140000001 is not one at n = 0', () => {
     const A = u140.circuits(4, 'Delta').find((c) => u140.length(4, 'Delta', c) === 303)!;

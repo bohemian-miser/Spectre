@@ -17,16 +17,6 @@
 .sh-edge-row { display: grid; grid-template-columns: repeat(3, minmax(0, 200px)); gap: 10px; align-items: start; }
 .sh-edge-row figure { margin: 0; display: grid; gap: 4px; justify-items: center; }
 .sh-edge-row figcaption { font-size: 0.8rem; color: var(--muted); text-align: center; }
-.sh-tile { width: 100%; aspect-ratio: 1; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
-.sh-edge { cursor: pointer; outline: none; }
-.sh-edge__hit { stroke: transparent; stroke-width: 0.3; }
-.sh-edge__line { stroke: var(--text); stroke-width: 0.04; stroke-linecap: round; transition: stroke-width 80ms; }
-.sh-edge:hover .sh-edge__line, .sh-edge:focus .sh-edge__line, .sh-edge.is-on .sh-edge__line { stroke: var(--accent); stroke-width: 0.12; }
-.sh-edge__num { font-size: 0.24px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; font-family: var(--mono); pointer-events: none; }
-.sh-edge.is-on .sh-edge__num, .sh-edge:hover .sh-edge__num { fill: var(--accent); font-weight: 700; }
-.sh-cross { fill: var(--panel); stroke: var(--text); stroke-width: 0.12; }
-.sh-tile .sh-cross { vector-effect: non-scaling-stroke; stroke-width: 1.2; }
-.sh-cross.is-matched { fill: var(--text); }
 
 /* the circuit picker */
 .sh-circuits { display: flex; flex-wrap: wrap; gap: 6px; }

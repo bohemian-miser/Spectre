@@ -113,20 +113,23 @@ export function findMatch(
   };
   type Rel = { a: string; b: string; pairs: [number, number][] };
   const domains = new Map<string, Set<number>>();
-  const relOf = (line: Line): Rel => {
+  /** A line's relation, and the mirror relations of the self-meeting edge classes its ends lie on. */
+  const relOf = (line: Line): { rel: Rel; selfs: Rel[] } => {
     const a = canon(line.type, line.from.j, line.from.i), b = canon(line.type, line.to.j, line.to.i);
     const t = routeTable(states, n, line);
     const pairs: [number, number][] = [];
     t.forEach((x, v) => { if (x >= 0) pairs.push([a.to(v), b.to(x)]); });
     for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, new Set(Array.from({ length: c.M }, (_, v) => v)));
     // an edge class met by itself reversed: crossing i and m-1-i stand for v and M-1-v
+    const selfs: Rel[] = [];
     for (const c of [a, b]) if (selfFlip.has(c.r)) {
       const mk = `${c.r}#${c.m - 1 - c.i}`;
       if (!domains.has(mk)) domains.set(mk, new Set(Array.from({ length: c.M }, (_, v) => v)));
-      selfRels.push({ a: c.key, b: mk, pairs: Array.from({ length: c.M }, (_, v) => [v, c.M - 1 - v] as [number, number]) });
+      selfs.push({ a: c.key, b: mk, pairs: Array.from({ length: c.M }, (_, v) => [v, c.M - 1 - v] as [number, number]) });
     }
-    return { a: a.key, b: b.key, pairs };
+    return { rel: { a: a.key, b: b.key, pairs }, selfs };
   };
+  // the mirror relations in force: those of the lines kept, and of lines rejected whose mirrors still fit
   const selfRels: Rel[] = [];
   const consistent = (dom: Map<string, Set<number>>, list: readonly Rel[]): boolean => {
     for (let changed = true; changed;) {
@@ -173,7 +176,7 @@ export function findMatch(
     const values = new Map([...dom].map(([k, s]) => [k, [...s][0]]));
     return { size: values.size, get: (T, j, i) => { const c = canon(T, j, i); const v = values.get(c.key); return v === undefined ? undefined : c.to(v); } };
   };
-  const keptRels: Rel[] = required.map(relOf);
+  const keptRels: Rel[] = required.map((l) => { const r = relOf(l); selfRels.push(...r.selfs); return r.rel; });
   // the required lines: the first accepted of the first `cap` matches
   let base: Map<string, Set<number>> | null = null;
   let accepted = false;
@@ -188,17 +191,26 @@ export function findMatch(
   const fixed = base as Map<string, Set<number>>;
   const pinned = () => new Map([...domains].map(([k, s]) => [k, fixed.has(k) ? new Set(fixed.get(k)!) : new Set(s)]));
   let dom: Map<string, Set<number>> = fixed;
+  // the last solution of every relation in force, kept lines and mirrors alike
+  let last: Map<string, Set<number>> = fixed;
   const kept = new Set(required.map((l) => lineKey(l.type, l.p, l.q)));
   for (const line of wanted) {
     const k = lineKey(line.type, line.p, line.q);
     if (kept.has(k)) continue;
-    const rel = relOf(line);
-    const r = first(pinned(), [...keptRels, rel, ...selfRels]);
-    if (r) { keptRels.push(rel); kept.add(k); dom = r; }
+    const { rel, selfs } = relOf(line);
+    const r = first(pinned(), [...keptRels, rel, ...selfRels, ...selfs]);
+    if (r) { keptRels.push(rel); selfRels.push(...selfs); kept.add(k); dom = r; last = r; continue; }
+    // A line that cannot be kept leaves its mirrors in force only if they fit with what is kept: a mirror
+    // that does not fit would leave its crossings with no value when everything is settled below.
+    const m = selfs.length ? first(pinned(), [...keptRels, ...selfRels, ...selfs]) : null;
+    if (m) { selfRels.push(...selfs); last = m; }
   }
-  // keys made after the last solve get settled with the rest
-  dom = first(new Map([...domains].map(([k, s]) => [k, dom.get(k) ? new Set(dom.get(k)!) : new Set(s)])), [...keptRels, ...selfRels])!;
-  return { kept, accepted, match: asMatch(dom) };
+  // Keys made after the last solve get settled with the rest. A crossing whose edge has no crossings at all at
+  // level n + 2 has nothing to stand for it and stays unmatched; no relation in force can mention it.
+  const settle = (from: Map<string, Set<number>>) => first(new Map([...domains].filter(([, s]) => s.size > 0).map(([k, s]) => [k, from.get(k) ? new Set(from.get(k)!) : new Set(s)])), [...keptRels, ...selfRels]);
+  const done = settle(dom) ?? settle(last);
+  if (!done) throw new Error('findMatch: no match settles every crossing');
+  return { kept, accepted, match: asMatch(done) };
 }
 
 /** The lines a level-(n+2) route uses, two levels down: [line index, count], and the position it leaves by. */
