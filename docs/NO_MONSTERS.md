@@ -39,14 +39,15 @@ its number of families is finite.
   states hidden at the bottom, which a build to level 9 does not fix. In
   120000001 even the top has not settled by level 9.
 - **Paired with its bottom, the machine nearly closes for 140000001
-  (§4.8).** Each map is paired with the map at the same place two levels up,
-  which is a function from height 5 up. On the routing to level 9 that
-  machine passes every check that can be made: 6,320 exit-map equations
-  with no mismatch, and recurring states that all have a base. Five
-  recurring states have been seen only at the base height. Routing to
-  level 10 would show whether they behave one period up, and would decide
-  140000001. 100000001, 110000001 and 120000001 still change at heights 6
-  and 7, so they need a higher base and more levels.
+  (§4.8, §4.9).** Each map is paired with the map at the same place two
+  levels up, which is a function from height 5 up. On routing built to level
+  13, that machine passes every check that can be made: 12,640 exit-map
+  equations with no mismatch, and every recurring state has a row and a
+  base. What is not covered is the maps at height 5 that are new in the top
+  two levels built. They fall from 30 at level 10 to 6 at level 13. Once
+  they stop, the check is complete and closure is proved for 140000001.
+  100000001, 110000001 and 120000001 still change at heights 6 and 7, so
+  they need a higher base and more levels.
 
 Each statement below is marked **proved** (a proof is written here),
 **computed** (an exact computation to a stated level, with the script that
@@ -727,15 +728,67 @@ fits floors of 3 (110000001, 120000001), or a last family at floor + 4
 base would have to be at 7 or 8, and the routing to level 9 leaves too few
 levels above that to pair anything. They need routing to level 11 or 12.
 
+### 4.9 140000001 one, two and three levels higher
+
+Run on a SaladCloud box from the branch as it stands, using CPU only (8
+cores and 54 GB, then 16 cores and 32 GB after a pre-emption moved it).
+The box was up for about 1 hour 30 minutes in all, including its 30-minute
+linger, at $0.25 an hour. The results are copied to
+`web/circuit-classes/data/no-monsters/box/`. Maps are paired two levels
+apart at every level from the base up, routing and exit maps alike
+(`no-monsters-paired.ts`). Every exit-map equation of every level from 6
+up is checked.
+
+| routing to level | equations | move or exact-map mismatches | nondeterministic states | states with two bases | recurring states without a row or base | states met in the check only at height 5 (no row) | time, memory |
+|---|---|---|---|---|---|---|---|
+| 10 | 7,900 | 0 | 0 | 0 | 0 | 132 | 11 s, 0.4 GB |
+| 12 | 11,060 | 0 | 0 | 0 | 0 | 50 | 3 min, 3.5 GB |
+| 13 | 12,640 | 0 | 0 | 0 | 0 | 26 | 6 min, 13.5 GB |
+
+Routing two levels up stays a function from height 5 up at level 10, with
+the trees parting only at heights 2 to 4, in the same 63 places as at
+levels 8 and 9.
+
+**What is left is exactly the newest maps at the base.** A state met in
+the check with no row is a map that has only been seen at height 5. It is
+new in the top two levels built, so nothing two levels higher exists yet
+to pair it with. The count of distinct exact maps at height 5, under every
+routing and exit map of a level-k supertile, is computed
+(`no-monsters-bottom.ts`, to level 13):
+
+| level k | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 |
+|---|---|---|---|---|---|---|---|---|
+| maps at height 5 | 122 | 180 | 305 | 381 | 403 | 425 | 431 | 433 |
+| new at this level | 122 | 120 | 149 | 102 | 30 | 30 | 20 | 6 |
+
+A finite machine with its base at height 5 has finitely many maps there,
+so this count has to stop growing. It is slowing (30, 30, 20, 6), and it
+has not stopped by level 13. Once it stops at some level k₀, every map at
+height 5 has been seen two levels up as well. A run with routing to k₀ + 2
+then has no state without a row, and the check of §4.7 is complete. That
+would be a proof that every level of 140000001's routing is an unfolding of
+the machine.
+
+**Status.**
+
+- **Computed.** On every level built (to 13), the paired machine is
+  consistent: deterministic, one base per state, and every exit-map
+  equation through it holds.
+- **The gap.** The states met in the check without a row fall from 132 to
+  50 to 26 with the routing to levels 10, 12 and 13. The new maps at
+  height 5 fall to 6 at level 13.
+- **Not proved.** That no new map appears at height 5 after level 13.
+  Routing to level 14 needs about 4 times the memory of level 13 (13.5 GB),
+  so about 55 GB, more than these boxes had.
+
 ---
 
 ## 5. Open
 
-1. **The paired machine of §4.8 for 140000001, one level higher.** On
-   the routing to level 9 it passes every check that can be made. Five
-   recurring states have been seen only at the base, and the routing to
-   level 10 would show whether they have consistent moves one period up. If
-   they do, closure is proved for 140000001. For 100000001, 110000001 and
+1. **The paired machine of §4.8 for 140000001, to the level where no
+   new map appears at height 5** (§4.9: 6 new at level 13). Routing to 14
+   needs about 55 GB. If the new maps stop by 14 or 15, the check is
+   complete and closure is proved for 140000001. For 100000001, 110000001 and
    120000001 the same check needs the base at 7 or 8, so routing to 11 or
    12. With closure, (M) and (Φ) hold, §4.5 applies, and
    the family count and the last new level are computed rather than
