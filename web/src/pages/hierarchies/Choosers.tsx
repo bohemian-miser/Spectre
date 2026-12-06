@@ -11,7 +11,7 @@
  * Changing a level keeps the levels below it, and the levels above it where
  * a hierarchy still has them (`withCell`).
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { buildSystem, flatten, idOf, leafPts, levelMirror, transPt, type Address, type HexType, type Pt } from '../../core';
 import { tilePoints, xformInRoot } from '../../lib/hexBoard';
 import { tileColor } from '../../lib/palette';
@@ -126,6 +126,7 @@ function nestedOf(leaf: HexType, text: string): { regions: { level: number; type
 export function NestedStack({ texts, text, forgotten, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
   // open the lowest level that is not forgotten
   const [open, setOpen] = useState(forgotten + 1);
+  useEffect(() => { setOpen((o) => (o <= forgotten ? forgotten + 1 : o)); }, [forgotten]);
   const levels = levelsOf(text);
   const nested = useMemo(() => nestedOf(leaf, text), [leaf, text]);
   const level = Math.min(open, levels.length);
