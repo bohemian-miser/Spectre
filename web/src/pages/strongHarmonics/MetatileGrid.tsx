@@ -40,7 +40,7 @@ function looks(pairs: readonly EdgePair[], k: number, T: HexType, used: Metatile
   });
 }
 
-const SHOW_DELAY = 140;
+const SHOW_DELAY = 200;
 const HIDE_DELAY = 260;
 
 export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.Element {
@@ -50,6 +50,7 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
   const [, setTick] = useState(0);
   const [edge, setEdge] = useState<number | null>(null);
   const timers = useRef<{ show?: number; hide?: number }>({});
+  const gridRef = useRef<HTMLDivElement>(null);
   const clear = () => { window.clearTimeout(timers.current.show); window.clearTimeout(timers.current.hide); };
   useEffect(() => () => clear(), []);
   useEffect(() => { clear(); setHot(null); setEdge(null); }, [combo]);
@@ -82,7 +83,7 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
 
   return (
     <div className="mtg" data-testid="mtg" data-combo={combo} data-used={used ? 'yes' : 'no'}>
-      <div className="mtg__grid" style={{ gridTemplateColumns: `max-content repeat(${1 + levels.length}, minmax(0, 150px))` }}>
+      <div ref={gridRef} className="mtg__grid" style={{ gridTemplateColumns: `max-content repeat(${1 + levels.length}, minmax(0, 150px))` }}>
         <div />
         <div className="mtg__head">tile</div>
         {levels.map((k) => <div key={k} className="mtg__head">L{k}</div>)}
@@ -110,21 +111,23 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
           );
         })}
       </div>
-      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} edge={edge} onEdge={setEdge} onEnter={clear} onLeave={leave} />}
+      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} gridRight={gridRef.current?.getBoundingClientRect().right ?? 0} edge={edge} onEdge={setEdge} onEnter={clear} onLeave={leave} />}
     </div>
   );
 }
 
-function BigView({ u, rule, used, T, k, at, edge, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; T: HexType; k: number; at: DOMRect; edge: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
+function BigView({ u, rule, used, T, k, at, gridRight, edge, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; T: HexType; k: number; at: DOMRect; gridRight: number; edge: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
   const st = supertileStrands(u, k, T);
   const lk = looks(st.pairs, k, T, used, edge);
   const strands: DrawnStrand[] = [
     ...st.inside.map((x): DrawnStrand => ({ steps: [x], color: 'var(--muted)', thin: true, faded: edge !== null })),
     ...st.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, ...lk[i] })),
   ];
-  const W = Math.min(560, window.innerWidth - 24);
+  // beside the grid, where it covers no metatile; on a narrow screen, beside the metatile
+  const room = window.innerWidth - gridRight - 20;
+  const W = room >= 360 ? Math.min(560, room) : Math.min(560, window.innerWidth - 24);
   const H = W + 34;
-  const left = at.right + 8 + W <= window.innerWidth - 8 ? at.right + 8 : Math.max(8, at.left - 8 - W);
+  const left = room >= 360 ? gridRight + 12 : at.right + 8 + W <= window.innerWidth - 8 ? at.right + 8 : Math.max(8, at.left - 8 - W);
   const top = Math.min(Math.max(8, at.top - 40), window.innerHeight - H - 8);
   return (
     <div className="mtg-big" style={{ left, top, width: W }} data-testid="mtg-big" data-type={T} data-level={k} data-strands={st.pairs.length} onMouseEnter={onEnter} onMouseLeave={onLeave}>
