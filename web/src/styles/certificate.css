@@ -1,0 +1,52 @@
+.ce-page { max-width: 1240px; }
+.ce-step { min-width: 0; display: grid; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ce-step h2 { margin: 6px 0 0; font-size: 1.15rem; display: flex; align-items: center; gap: 10px; }
+.ce-n { display: inline-grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 99px; background: var(--accent); color: var(--accent-ink); font-size: 0.9rem; }
+.ce-row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.ce-row > figure { margin: 0; flex: 1 1 300px; min-width: 0; display: grid; gap: 4px; }
+.ce-row > .ce-table { flex: 1 1 320px; }
+.ce-arrow-row { align-items: center; }
+.ce-arrow { font-size: 1.3rem; color: var(--muted); white-space: nowrap; }
+figcaption, .ce-cap { font-size: 0.86rem; color: var(--muted); margin: 0; }
+.ce-pic { width: 100%; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+
+.ce-matrix, .ce-table { border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.ce-matrix th, .ce-matrix td { border: 1px solid var(--line); padding: 2px 5px; text-align: center; min-width: 1.8em; }
+.ce-matrix th { font-weight: 500; white-space: nowrap; text-align: left; }
+.ce-table th, .ce-table td { border-bottom: 1px solid var(--line); padding: 3px 8px; text-align: right; white-space: nowrap; }
+.ce-table th { font-weight: 600; color: var(--muted); }
+.ce-table td:first-child, .ce-table th:first-child { text-align: left; }
+.ce-table-wrap { overflow-x: auto; max-width: 100%; }
+.ce-swatch { display: inline-block; width: 0.75em; height: 0.75em; border-radius: 2px; margin-right: 4px; vertical-align: -1px; border: 1px solid var(--line); }
+.ce-ok { color: var(--ok, #2a8a3a); font-weight: 600; }
+.ce-bad { color: var(--danger); font-weight: 600; }
+
+.ce-facts { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.ce-facts div { display: grid; gap: 2px; }
+.ce-facts dt { font-size: 0.78rem; color: var(--muted); }
+.ce-facts dd { margin: 0; font-size: 1rem; font-variant-numeric: tabular-nums; }
+.ce-factor { white-space: nowrap; }
+
+.ce-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.ce-chip { display: inline-flex; gap: 4px; align-items: baseline; padding: 1px 8px; border: 2px solid var(--line); border-radius: 99px; font-size: 0.8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ce-chip small { color: var(--muted); }
+.ce-rows { display: grid; gap: 6px; }
+.ce-mrow { display: flex; gap: 8px; align-items: flex-start; }
+.ce-to { color: var(--muted); padding-top: 2px; }
+.ce-members { width: 100%; }
+.ce-bars-cell { width: 40%; min-width: 160px; }
+.ce-bars { width: 100%; height: 28px; display: block; }
+
+.ce-strips { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 10px; align-items: center; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.ce-strip { display: flex; flex-wrap: wrap; gap: 1px; }
+.ce-strip span { width: 9px; height: 16px; border-radius: 2px; }
+
+@media (max-width: 700px) {
+  .ce-arrow { width: 100%; text-align: center; }
+  .ce-table, .ce-matrix { font-size: 0.72rem; }
+  .ce-step > .ce-row > .ce-table, .ce-step > .ce-table { display: block; overflow-x: auto; }
+  .ce-matrix { display: block; overflow-x: auto; }
+}
+
+.ce-row > figure > .ce-matrix, .ce-row > figure > .ce-table { display: block; overflow-x: auto; max-width: 100%; }
+.ce-step > .ce-table { justify-self: start; }
