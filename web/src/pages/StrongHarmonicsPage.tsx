@@ -280,12 +280,12 @@ export default function StrongHarmonicsPage(): JSX.Element {
         {sweep ? (
           <>
             <table className="sh-table" data-testid="sh-sweep">
-              <thead><tr><th>pieces at level</th><th>combinations</th><th>circuits tested</th><th>strong harmonics</th><th>…giving the build&rsquo;s harmonic</th><th>…giving the circuit again</th><th>…giving something else</th></tr></thead>
+              <thead><tr><th>pieces at level</th><th>combinations with one</th><th>circuits tested</th><th>strong harmonics</th><th>M v is the build&rsquo;s harmonic</th><th>…the circuit again</th><th>…another circuit two levels up</th><th>…no circuit</th></tr></thead>
               <tbody>
-                {sweep.rows.map((r) => <tr key={String(r.n)}>{['n', 'combos', 'tested', 'strong', 'target', 'copy', 'other'].map((k) => <td key={k}>{typeof r[k] === 'number' ? nf(r[k] as number) : r[k]}</td>)}</tr>)}
+                {sweep.rows.map((r) => <tr key={String(r.n)}>{['n', 'combosWithStrong', 'tested', 'strong', 'target', 'copy', 'other', 'none'].map((k) => <td key={k}>{typeof r[k] === 'number' ? nf(r[k] as number) : r[k]}</td>)}</tr>)}
               </tbody>
             </table>
-            <p className="sh-note">{sweep.combos} combinations swept so far.</p>
+            <p className="sh-note">{sweep.combos} of 320 combinations swept so far. &ldquo;The circuit again&rdquo; means M v has the circuit&rsquo;s own length: the lifted routes close up into the same circuit in another place, not a bigger one.</p>
           </>
         ) : <p className="bu-muted">No sweep results here yet.</p>}
       </section>

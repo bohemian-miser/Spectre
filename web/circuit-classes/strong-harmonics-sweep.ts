@@ -63,7 +63,17 @@ for (const combo of combos) {
       const mvLength = vd.mv ? vd.mv.reduce((a, x, i) => a + x * vd.lifts.lines[i].tiles, 0) : null;
       // strong, and the build has a harmonic: does some lifting match give exactly its line counts
       const matches = vd.strong && vb ? vd.kind === 'target' : null;
-      return { n, used: vd.used, strong: vd.strong, failing: vd.failing.length, mvLength, kind: vd.kind, harmonic: harmonic?.length ?? null, matches };
+      // strong: which circuits closing two levels up in the same type have exactly M v as their counts
+      let equals: number[] | null = null;
+      if (vd.strong && vd.mv && c.level + 2 <= top) {
+        const lens = new Set<number>();
+        for (const w2 of u.circuits(c.level + 2, w.T)) {
+          const v2 = counters[n].circuit(c.level + 2, w.T, w2);
+          if (v2.every((x, i) => x === vd.mv![i])) lens.add(u.length(c.level + 2, w.T, w2));
+        }
+        equals = [...lens];
+      }
+      return { n, used: vd.used, strong: vd.strong, failing: vd.failing.length, mvLength, kind: vd.kind, harmonic: harmonic?.length ?? null, matches, equals };
     });
     return { id: c.id, level: c.level, length: c.length, status: c.status, nugget: !!c.nugget, byN };
   });
