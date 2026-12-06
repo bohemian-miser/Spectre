@@ -12,7 +12,7 @@ import {
   account,
   buildShapes,
   closingGroups,
-  closingKey,
+  placeKey,
   foundations,
   longestArcs,
   predictHarmonic,
@@ -104,8 +104,8 @@ export type Progress = (stage: string, done: number, of: number) => void;
 
 const sig = (x: number): number => (x === 0 ? 0 : Number(x.toPrecision(7)));
 
-export function analyseCombo(subset: readonly number[], combo: string, levels: number, onProgress: Progress = () => {}): ComboAnalysis {
-  return classifyCombo(subset, combo, levels, onProgress).analysis;
+export function analyseCombo(subset: readonly number[], combo: string, levels: number, onProgress: Progress = () => {}, opts: ClassifyOptions = {}): ComboAnalysis {
+  return classifyCombo(subset, combo, levels, onProgress, opts).analysis;
 }
 
 /** An analysis, with the build it ran on (to `levels` + 1) and each closing's bucket in the shares (`bucketOf`, or `unseen`). */
@@ -117,7 +117,13 @@ export interface Classified {
   readonly lines: Certified[][];
 }
 
-export function classifyCombo(subset: readonly number[], combo: string, levels: number, onProgress: Progress = () => {}): Classified {
+export interface ClassifyOptions {
+  /** Certify the infinite lines (`fates/lines.ts`); without, `shares.lines` is left out, as in data swept before the lines. */
+  readonly lines?: boolean;
+}
+
+export function classifyCombo(subset: readonly number[], combo: string, levels: number, onProgress: Progress = () => {}, opts: ClassifyOptions = {}): Classified {
+  const withLines = opts.lines ?? true;
   const t0 = Date.now();
   const L = levels;
   onProgress('building', 0, L + 1);
@@ -148,7 +154,7 @@ export function classifyCombo(subset: readonly number[], combo: string, levels: 
     const p = predictHarmonic(cs, a, FLOOR);
     raw.push({
       from: c, level: c.level, type: a.type, tried: p.tried,
-      walks: p.predicted.sort((x, y) => y.length - x.length).map((b) => ({ key: closingKey(b), length: b.length, steps: b.steps.length, seams: seamCrossings(b) })),
+      walks: p.predicted.sort((x, y) => y.length - x.length).map((b) => ({ key: placeKey(cs, b), length: b.length, steps: b.steps.length, seams: seamCrossings(b) })),
     });
   });
   const predictions = raw.map((p) => {
@@ -220,13 +226,13 @@ export function classifyCombo(subset: readonly number[], combo: string, levels: 
   onProgress('accounting', 0, 1);
   const ofKey = new Map(f.closings.flatMap((c) => c.keys.map((k) => [k, bucketOf(c, order(f, c))] as const)));
   const bucket = (c: BornCircuit): string => {
-    const k = closingKey(c);
+    const k = placeKey(cs, c);
     return ofKey.get(k) ?? aboveBucket.get(k) ?? 'unclassified';
   };
   const chainRows = account(cs, bucket);
   onProgress('certifying infinite lines', 0, 1);
   const R = new SparseRoutes(cs);
-  const lines = linesByLevel(R, L + 1);
+  const lines = withLines ? linesByLevel(R, L + 1) : Array.from({ length: L + 2 }, (): Certified[] => []);
   const freq = typeFrequencies('hex');
   const shares: ComboAnalysis['shares'] = { tails: [], closings: {}, lines: [] };
   const chordsAt = (n: number): number => chainRows.filter((r) => r.level === n).reduce((s, r, t) => s + freq[t] * r.chords, 0);
@@ -238,7 +244,7 @@ export function classifyCombo(subset: readonly number[], combo: string, levels: 
     const w = (g: (r: AccountRow) => number): number => at.reduce((s, r, t) => s + freq[t] * g(r), 0);
     const W = w((r) => r.chords);
     shares.tails.push(sig(w((r) => r.tails) / W));
-    shares.lines.push(sig(lineShare(R, lines[n], chordsAt)));
+    if (withLines) shares.lines.push(sig(lineShare(R, lines[n], chordsAt)));
     for (const b of buckets) shares.closings[b].push(sig(w((r) => r.closedHere[b] ?? 0) / W));
   }
   const status = tileAccount(cs, f);
@@ -260,7 +266,8 @@ export function classifyCombo(subset: readonly number[], combo: string, levels: 
       copies: Object.values(c.copies).reduce((s, x) => s + x, 0), types: Object.keys(c.copies).length,
     })),
     predictions,
-    shares,
+    // without the lines, left out as in data swept before them
+    shares: withLines ? shares : ({ tails: shares.tails, closings: shares.closings } as ComboAnalysis['shares']),
     above: { level: L + 1, known, predicted, unseen: [...unseen.values()] },
     assumption: { checked, exceptions },
     delta: status
