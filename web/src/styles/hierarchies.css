@@ -395,3 +395,16 @@
 .hy-maps .hy-nested__region { fill-opacity: 0.06; stroke: var(--text); stroke-opacity: 0.35; stroke-width: 0.6; vector-effect: non-scaling-stroke; }
 .hy-maps .hy-nested__region.is-open { fill: var(--accent); fill-opacity: 0.55; stroke: var(--accent); stroke-opacity: 1; }
 .hy-maps .hy-nested__region.is-tile { fill: var(--text); fill-opacity: 1; }
+
+/* Rows every hierarchy shares, rows that just changed, and the level that decides the result. */
+.hy-row.is-fixed { color: var(--muted); }
+.hy-row.is-changed { box-shadow: 0 0 0 2px #e8a33d; }
+.hy-row__mark { margin-left: auto; font-size: 11px; color: var(--muted); }
+.hy-row__mark.is-reach { color: var(--text); font-weight: 600; }
+.hy-row.is-reach { border-color: var(--text); }
+/* In the right picture: the supertiles of the top levels, the base tile, and the supertiles left. */
+.hy-level-line { fill: none; stroke: var(--text); stroke-opacity: 0.22; stroke-width: calc(var(--hy-edge) * 1.6); stroke-linejoin: round; }
+.hy-base-tile { fill: var(--text); fill-opacity: 0.12; stroke: var(--text); stroke-width: var(--hy-edge); }
+.hy-base-tile[data-kept='false'] { stroke-dasharray: calc(var(--hy-edge) * 3) calc(var(--hy-edge) * 3); }
+/* What is not known sits among the cards, as large as one. */
+.hy-cards .hy-unknown { display: grid; gap: 4px; padding: 8px; align-content: start; border-style: dashed; }

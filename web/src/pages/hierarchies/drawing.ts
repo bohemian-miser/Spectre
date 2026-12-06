@@ -9,12 +9,12 @@
  * tone in both: its place in the order the ring first reaches it, or none
  * for a supertile whose visits all cancel.
  */
-import { idOf, mul, transPt, type Address, type Affine, type HexType, type Pt, type StrandState } from '../../core';
-import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, supertileEdges, tileCentre, tilePoints, xformInRoot, type BoardWorld } from '../../lib/hexBoard';
+import { idOf, mul, transPt, typeAt, type Address, type Affine, type HexType, type Pt, type StrandState } from '../../core';
+import { HEX_CENTRE, HEX_OUTLINE, chordD, loopsD, nodeAt, outlineSegs, pointOnEdge, strandPathD, supertileEdges, tileCentre, tilePoints, xformInRoot, type BoardWorld } from '../../lib/hexBoard';
 import { boxOfPoints, expandBox, type Box } from '../../lib/viewport';
 import { childOf, strandFrom, type Walker } from '../breakdowns/lift';
 import { codeAbove, supertilesOf, type Visit } from '../breakdowns/starts';
-import { tilesOf, type Removed, type Through } from './outcomes';
+import { tilesOf, type Removed, type Result, type Through } from './outcomes';
 
 const top = (a: Address): HexType => (a.path.length ? a.path[a.path.length - 1].parent : a.leaf);
 const worldOf = (a: Address): BoardWorld => ({ root: top(a), level: a.path.length, startId: '' });
@@ -70,38 +70,51 @@ export function originalOf(walker: Walker, circuit: readonly StrandState[], laye
 }
 
 /**
- * A circuit of the supertiles left drawn as tiles: the stack shifted down by
- * the layers forgotten, so the level-`k` supertiles are the tiles. `base`
- * are the supertiles the original circuit ran through, which are now tiles,
- * in the tones `originalOf` gives them. The strand is curved through every
- * tile; the tiles are outlined up to `OUTLINED`.
+ * What a hierarchy gives with `k` layers forgotten, drawn at tile scale in
+ * the tiling `k` levels up: the circuit (`resultOf`), the supertile holding
+ * the first tile of the original circuit (`base`), now a tile, the supertiles
+ * the original circuit runs through after its in-and-out visits are
+ * cancelled (`ring`), and the outlines of the supertiles of the top `DECIDING`
+ * levels of the full stack that the circuit spreads over, whose choice
+ * decides it.
  */
-export interface Shifted { readonly key: string; readonly tiles: number; readonly outlines: string; readonly base: readonly Toned[]; readonly strand: string; readonly box: Box }
+export interface Shifted {
+  readonly key: string;
+  readonly tiles: number;
+  readonly base: string;
+  /** Whether the base tile is among the supertiles left, or the circuit goes into it and straight back out. */
+  readonly baseKept: boolean;
+  readonly ring: string;
+  readonly levels: readonly { readonly level: number; readonly d: string }[];
+  readonly strand: string;
+  readonly box: Box;
+}
 
-export function shiftedOf(walker: Walker, removed: Removed, key: string): Shifted | null {
-  const t = removed.through.find((x) => x.key === key && x.end === 'circuit');
-  if (!t) return null;
-  const strand = strandFrom(walker, t.start, t.length + 1);
-  if (!strand || strand.end !== 'circuit') return null;
-  const states = strand.states;
+const DECIDING = 3;
+
+export function shiftedOf(walker: Walker, visits: readonly Visit[], k: number, result: Result, top: number): Shifted | null {
+  if (result.end !== 'circuit') return null;
+  const states = strandFrom(walker, result.start, result.length + 1)!.states;
   const world = worldOf(states[0].address);
-  const tones = tonesOf(removed.visits);
+  const centres = states.map((st) => tileCentre(placed(world, st.address)));
   const steps = states.map((st) => ({ type: st.address.leaf, entry: st.entry, exit: walker.exits[st.address.leaf][st.entry], xform: placed(world, st.address) }));
-  const centres = steps.map((st) => tileCentre(st.xform));
-  const short = steps.length <= OUTLINED;
-  const seen = new Set<number>();
-  const base: Toned[] = [];
-  for (const v of removed.visits) {
-    const code = codeAbove(v.address, 0);
-    if (seen.has(code)) continue;
-    seen.add(code);
-    base.push({ tone: tones.get(code) ?? null, d: outlineD(placed(world, v.address)) });
+  const ring = new Map<number, string>();
+  for (const v of visits) { const code = codeAbove(v.address, 0); if (!ring.has(code)) ring.set(code, outlineD(placed(world, v.address))); }
+  const levels: { level: number; d: string }[] = [];
+  for (let level = Math.max(k + 1, top - DECIDING + 1); level <= top; level++) {
+    const up = level - k;
+    const ids = new Set(states.map((st) => idOf({ leaf: typeAt(st.address, up), path: st.address.path.slice(up) })));
+    let d = '';
+    for (const id of ids) { const { node, x } = nodeAt(world, id); d += loopsD(outlineSegs(node, x)); }
+    levels.push({ level, d });
   }
   return {
-    key,
+    key: result.key,
     tiles: states.length,
-    outlines: short ? [...new Set(states.map((st) => idOf(st.address)))].map((id) => outlineD(xformInRoot(world, id))).join('') : '',
-    base,
+    base: outlineD(placed(world, result.start.address)),
+    baseKept: ring.has(codeAbove(result.start.address, 0)),
+    ring: [...ring.values()].join(''),
+    levels,
     strand: strandPathD(steps, walker.subset),
     box: expandBox(boxOfPoints(centres), 1.2),
   };

@@ -4,7 +4,7 @@
  * One worker serves one circuit at one height. It finds the circuit, walks
  * it on every tiling for the stacks it occurs in (`findStacks`), lists the
  * stacks of that height (`atHeight`), and then works out what each gives
- * with one and two layers removed (`remove`), in an order spread over the
+ * with one and two layers removed (`resultOf`), in an order spread over the
  * list (`spread`), so the rows sent so far are a sample of it. It stops
  * after `sample` rows until asked for more.
  */
@@ -12,40 +12,33 @@ import { addressFromId, idOf, type HexType, type StrandState } from '../../core'
 import { strandFrom, walkerOf, type Walker } from '../breakdowns/lift';
 import { placedIn } from '../breakdowns/starts';
 import { findCircuits } from '../repeats/circuit';
-import { circuitThumb, ringOf, type Ring, type Thumb } from './drawing';
-import { CAP, findStacks, remove, ringKey, type Removed, type WalkProgress } from './outcomes';
+import { circuitThumb, type Thumb } from './drawing';
+import { CAP, findStacks, resultOf, type Result, type WalkProgress } from './outcomes';
 import { MOST_ABOVE, atHeight, ordered, spread, stackOf } from './stacks';
-
-/** Tiles walked along strands through one ring before the rest are left. */
-const BUDGET = 600000;
 
 /** A tile and the edge a strand comes into it by, as the address machine takes it. */
 export interface Place { readonly root: HexType; readonly id: string; readonly entry: number; readonly level: number }
 
-/** Something a hierarchy gives when layers are removed: a ring of supertiles, or a strand through one. */
+/**
+ * What a hierarchy gives when layers are removed (`resultOf`): a circuit,
+ * a strand that leaves the top supertile (`open`) or passes the cap, no
+ * strand through the edge the circuit comes in by (`none`), or nothing,
+ * the circuit lying inside one supertile (`inside`).
+ */
 export interface Thing {
   readonly key: string;
-  readonly kind: 'ring' | 'circuit' | 'open' | 'cap';
-  /** A circuit's tiles, or a ring's supertiles counted once per visit. */
+  readonly kind: 'circuit' | 'open' | 'cap' | 'none' | 'inside';
+  /** A circuit's tiles. */
   readonly size: number;
-  /** For a ring: its supertiles, each once. */
-  readonly supertiles: number;
-  /** For a ring: every visit follows the combination's pairing, so the ring is a strand of the tiling above. */
-  readonly exact: boolean;
   readonly thumb: Thumb | null;
-  readonly ring: Ring | null;
   /** For a circuit: one tile of it. */
   readonly place: Place | null;
 }
 
-/** One hierarchy with `layers` removed. */
+/** One hierarchy with `layers` removed: the key of what it gives, and the highest level of the full stack that decides it. */
 export interface RowPart {
-  readonly ring: string;
-  readonly raw: number;
-  readonly supertiles: number;
-  /** Per strand through the ring, the one through most supertiles first: its key and how many of the ring's supertiles it runs through. */
-  readonly things: readonly (readonly [key: string, on: number])[];
-  readonly complete: boolean;
+  readonly result: string;
+  readonly reach: number;
 }
 
 export interface Row { readonly at: number; readonly parts: readonly [RowPart, RowPart] }
@@ -78,25 +71,20 @@ export class Rows {
     this.walker = walkerOf(subset, combo);
   }
 
-  private part(r: Removed): RowPart {
-    const ring = ringKey(r.visits);
-    if (!this.known.has(ring)) {
-      this.known.add(ring);
-      this.fresh.push({ key: ring, kind: 'ring', size: r.visits.length, supertiles: r.supertiles, exact: r.visits.length > 0 && r.broken === 0, thumb: null, ring: ringOf(this.walker, r.visits), place: null });
+  private part(r: Result | null): RowPart {
+    const key = r ? r.key : 'inside';
+    if (!this.known.has(key)) {
+      this.known.add(key);
+      const states = r?.end === 'circuit' ? strandFrom(this.walker, r.start, CAP)!.states : null;
+      this.fresh.push({ key, kind: r ? r.end : 'inside', size: states ? states.length : 0, thumb: states && circuitThumb(this.walker, states), place: states && placeOf(r!.start) });
     }
-    for (const t of r.through) {
-      if (this.known.has(t.key)) continue;
-      this.known.add(t.key);
-      const states = t.end === 'circuit' ? strandFrom(this.walker, t.start, CAP)!.states : null;
-      this.fresh.push({ key: t.key, kind: t.end, size: states ? t.length : 0, supertiles: 0, exact: false, thumb: states && circuitThumb(this.walker, states), ring: null, place: states && placeOf(t.start) });
-    }
-    return { ring, raw: r.raw, supertiles: r.supertiles, things: r.through.map((t) => [t.key, t.on] as const), complete: r.complete };
+    return { result: key, reach: r ? r.reach : 0 };
   }
 
   /** The row of the hierarchy with text `text`, at place `at` in the list. */
   row(at: number, text: string): Row {
     const placed = placedIn(this.walker, this.first, stackOf(text)!, this.tiles + 1).states;
-    return { at, parts: [this.part(remove(this.walker, placed, 1, BUDGET)), this.part(remove(this.walker, placed, 2, BUDGET))] };
+    return { at, parts: [this.part(resultOf(this.walker, placed, 1)), this.part(resultOf(this.walker, placed, 2))] };
   }
 
   /** The things met since this was last called. */

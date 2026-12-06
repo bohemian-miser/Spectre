@@ -243,7 +243,7 @@ export interface Visit {
 }
 
 /** The edge of the supertile `levels` above a tile that an edge of the tile lies on; -1 when it is inside the supertile. */
-function edgeAbove(a: Address, edge: number, levels: number): number {
+export function edgeAbove(a: Address, edge: number, levels: number): number {
   let e = edge;
   for (let k = 0; k < levels; k++) {
     const loc = locateChildEdge(a.path[k].parent, a.path[k].slot, e);

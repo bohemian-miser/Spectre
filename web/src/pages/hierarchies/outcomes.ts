@@ -12,10 +12,14 @@
  * of them until it closes, leaves the top supertile or passes the cap. A
  * strand that leaves the top supertile is not known at that height: what it
  * does depends on what the top supertile sits in.
+ *
+ * What a hierarchy gives is one of those strands (`resultOf`): the one into
+ * the supertile that holds the circuit's first tile, by the edge the circuit
+ * comes into that supertile, as the shifted address reads it.
  */
-import type { StrandState } from '../../core';
+import { typeAt, type StrandState } from '../../core';
 import { strandFrom, type Walker } from '../breakdowns/lift';
-import { broken, codeAbove, forget, turnsOf, type Hierarchy, type Visit } from '../breakdowns/starts';
+import { broken, codeAbove, edgeAbove, forget, turnsOf, type Hierarchy, type Visit } from '../breakdowns/starts';
 import { leastRotation, ringForm } from '../repeats/word';
 import { initialWorlds, makeWalker, stepAll, type World } from '../walker/possible';
 import { patternOf } from '../walker/walk';
@@ -159,4 +163,47 @@ export function tilesOf(walker: Walker, t: Through): { closed: boolean; states: 
   if (s.end === 'circuit') return [{ closed: true, states: s.states }];
   const back = strandFrom(walker, { address: t.start.address, entry: walker.exits[t.start.address.leaf][t.start.entry] }, CAP)!;
   return [{ closed: false, states: s.states }, { closed: false, states: back.states }];
+}
+
+/** What a hierarchy gives with `layers` forgotten. */
+export interface Result {
+  /** `none` when the tiling has no strand through that edge of the supertile. */
+  readonly end: Through['end'] | 'none';
+  readonly length: number;
+  readonly key: string;
+  /** The supertile that holds the circuit's first tile, as a tile `layers` levels up, and the edge the circuit comes into it by. */
+  readonly start: StrandState;
+  /** The highest level of the full stack the strand's tiles spread over: the level whose choice decides it. The top, for a strand that leaves it. */
+  readonly reach: number;
+}
+
+/**
+ * The strand the stack shifted down by `layers` gives: in the tiling `layers`
+ * levels up, the strand into the supertile holding the circuit's first tile,
+ * by the edge the circuit last came into that supertile by. Null when the
+ * circuit never leaves that supertile; `none` when no strand of that tiling
+ * crosses that edge.
+ */
+export function resultOf(walker: Walker, circuit: readonly StrandState[], layers: number): Result | null {
+  const n = circuit.length;
+  const top = circuit[0].address.path.length;
+  if (layers > top) return null;
+  for (let q = 0; q < n; q++) {
+    const st = circuit[(n - q) % n];
+    const entry = edgeAbove(st.address, st.entry, layers);
+    if (entry < 0) continue;
+    const a = st.address;
+    const start = { address: { leaf: typeAt(a, layers), path: a.path.slice(layers) }, entry };
+    const s = strandFrom(walker, start, CAP);
+    if (!s) return { end: 'none', length: 0, key: 'none', start, reach: layers };
+    let reach = top;
+    if (s.end === 'circuit') {
+      reach = layers;
+      for (let k = top - layers; k >= 1; k--) {
+        if (new Set(s.states.map((x) => x.address.path.slice(k - 1).map((l) => l.slot).join('.'))).size > 1) { reach = k + layers; break; }
+      }
+    }
+    return { end: s.end, length: s.states.length, key: s.end === 'circuit' ? circuitKey(s.word) : s.end, start, reach };
+  }
+  return null;
 }

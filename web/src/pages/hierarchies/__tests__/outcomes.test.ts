@@ -4,7 +4,7 @@ import { hierarchiesOf, placedIn } from '../../breakdowns/starts';
 import { backwards, mirrored } from '../../repeats/word';
 import { circuitThumb, detailOf, fit, originalOf, passingOf, ringOf, tonesOf } from '../drawing';
 import { circuitOf, serve, type Reply, type Request, type Row, type Thing } from '../job';
-import { circuitKey, findStacks, remove, tilesOf, walkStacks } from '../outcomes';
+import { circuitKey, findStacks, remove, resultOf, tilesOf, walkStacks } from '../outcomes';
 import { MOST_ABOVE, atHeight, ordered, stackOf } from '../stacks';
 
 const RULE = [0, 2, 3, 4, 6, 8];
@@ -201,7 +201,7 @@ describe('serve', () => {
     expect(rowsOf(out).map((r) => r.at).sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     const keys = thingsOf(out).map((t) => t.key);
     expect(new Set(keys).size).toBe(keys.length);
-    for (const row of rowsOf(out)) for (const p of row.parts) { expect(keys).toContain(p.ring); for (const [key] of p.things) expect(keys).toContain(key); }
+    for (const row of rowsOf(out)) for (const p of row.parts) expect(keys).toContain(p.result);
     expect(out[out.length - 1]).toEqual({ type: 'idle', stopped: false });
   });
 
@@ -263,5 +263,31 @@ describe('passingOf', () => {
     expect(curves).toBeLessThan(400);
     expect((detailOf(long, walker.subset, long.box).match(/C/g) ?? []).length).toBe(14679);
     expect(detailOf(long, walker.subset, { min: { x: 1e6, y: 1e6 }, max: { x: 2e6, y: 2e6 } })).toBe('');
+  });
+});
+
+describe('resultOf', () => {
+  const first = { address: { leaf: c57[0].address.leaf, path: [] }, entry: c57[0].entry };
+  const at = (h: string) => placedIn(walker, first, stackOf(h)!, 58).states;
+
+  it('follows the strand into the level-1 supertile holding the first tile, by the edge the 57 comes in by', () => {
+    // the 57 comes into a Phi by its edge 0 and goes straight back out; the strand the Phi's edge 0 carries one level up decides
+    for (const [h, length, reach] of [['755600670417', 303, 5], ['755600071711', 2079, 6]] as const) {
+      const r = resultOf(walker, at(h), 1)!;
+      expect(r).toMatchObject({ end: 'circuit', length, reach, start: { entry: 0, address: { leaf: 'Phi' } } });
+      expect(r.key).toBe(circuitKey(strandFrom(walker, r.start, 30000)!.word));
+    }
+  });
+
+  it('does not take a strand that only grazes the supertiles left: here the one in by edge 0 leaves the top', () => {
+    const r = resultOf(walker, at('755600170107'), 1)!;
+    expect(r.end).toBe('open');
+    // the old reading, the strand through most of the supertiles left, was the 2,079
+    expect(remove(walker, at('755600170107'), 1).through.find((t) => t.end !== 'open')!.length).toBe(2079);
+  });
+
+  it('says when no strand crosses the edge the circuit comes in by', () => {
+    // two levels up, the 57 comes into a Pi by its edge 1, which carries no strand in this combination
+    expect(resultOf(walker, at('755600670417'), 2)).toMatchObject({ end: 'none', start: { entry: 1, address: { leaf: 'Pi' } } });
   });
 });

@@ -27,7 +27,7 @@ export interface BoardWorld {
 }
 
 /** The node at slot path `id` inside the world's root, and its placement. */
-function nodeAt(world: BoardWorld, id: string): { node: TileNode; x: Affine } {
+export function nodeAt(world: BoardWorld, id: string): { node: TileNode; x: Affine } {
   let node: TileNode = buildSystem('hex', world.level)[world.root];
   let x: Affine = [1, 0, 0, 0, 1, 0];
   for (const s of id === '' ? [] : id.split('.').map(Number)) {
@@ -233,3 +233,59 @@ export function nearest<T extends { xform: Affine }>(tiles: readonly T[], focus:
   d.sort((a, b) => a.d - b.d);
   return d.slice(0, cap).map((x) => x.t);
 }
+
+/** A unit edge, as its two ends. */
+export type Seg = readonly [Pt, Pt];
+const keyOf = (p: Pt): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}`;
+const segKey = (s: Seg): string => { const a = keyOf(s[0]), b = keyOf(s[1]); return a < b ? `${a} ${b}` : `${b} ${a}`; };
+const outlines = new WeakMap<TileNode, Seg[]>();
+
+/** The outline of a tile or supertile in its own frame, as the edges of its tiles that no two of them share. */
+function outlineOf(node: TileNode): Seg[] {
+  const hit = outlines.get(node);
+  if (hit) return hit;
+  let out: Seg[];
+  if (node.kind === 'leaf') out = HEX_OUTLINE.map((p, i): Seg => [p, HEX_OUTLINE[(i + 1) % 6]]);
+  else {
+    const kept = new Map<string, Seg>();
+    for (const child of node.children) {
+      for (const [a, b] of outlineOf(child.node)) {
+        const seg: Seg = [transPt(child.xform, a), transPt(child.xform, b)];
+        const k = segKey(seg);
+        if (kept.has(k)) kept.delete(k); else kept.set(k, seg);
+      }
+    }
+    out = [...kept.values()];
+  }
+  outlines.set(node, out);
+  return out;
+}
+
+/** Edges joined end to end into closed loops, as path data. */
+export function loopsD(segs: readonly Seg[]): string {
+  const at = new Map<string, number[]>();
+  segs.forEach((s, i) => { for (const p of s) { const k = keyOf(p); (at.get(k) ?? at.set(k, []).get(k)!).push(i); } });
+  const used = new Uint8Array(segs.length);
+  let d = '';
+  for (let i = 0; i < segs.length; i++) {
+    if (used[i]) continue;
+    used[i] = 1;
+    const start = segs[i][0];
+    let p = segs[i][1];
+    d += `M${start.x.toFixed(3)} ${start.y.toFixed(3)}L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
+    for (;;) {
+      const next = (at.get(keyOf(p)) ?? []).find((j) => !used[j]);
+      if (next === undefined) break;
+      used[next] = 1;
+      const s = segs[next];
+      p = keyOf(s[0]) === keyOf(p) ? s[1] : s[0];
+      d += `L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
+    }
+    d += 'Z';
+  }
+  return d;
+}
+
+/** The outline of a tile or supertile placed by `x`, as its edges. */
+export const outlineSegs = (node: TileNode, x: Affine): Seg[] => outlineOf(node).map(([a, b]): Seg => [transPt(x, a), transPt(x, b)]);
+

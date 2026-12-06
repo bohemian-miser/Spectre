@@ -10,9 +10,9 @@
  * Changing a level keeps the levels below it, and the levels above it where
  * a hierarchy still has them (`withCell`).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { buildSystem, flatten, leafPts, levelMirror, mul, transPt, type Affine, type HexType, type MetaNode, type Pt, type TileNode } from '../../core';
-import { HEX_OUTLINE } from '../../lib/hexBoard';
+import { loopsD, outlineSegs } from '../../lib/hexBoard';
 import { tileColor } from '../../lib/palette';
 import { optionsAt, stackOf, stepIn, withCell } from './stacks';
 
@@ -60,57 +60,6 @@ interface ChooserProps {
   onChoose(text: string): void;
 }
 
-type Seg = readonly [Pt, Pt];
-const keyOf = (p: Pt): string => `${Math.round(p.x * 1e4)},${Math.round(p.y * 1e4)}`;
-const segKey = (s: Seg): string => { const a = keyOf(s[0]), b = keyOf(s[1]); return a < b ? `${a} ${b}` : `${b} ${a}`; };
-const outlines = new WeakMap<TileNode, Seg[]>();
-
-/** The outline of a tile or supertile in its own frame, as the edges of its tiles that no two of them share. */
-function outlineOf(node: TileNode): Seg[] {
-  const hit = outlines.get(node);
-  if (hit) return hit;
-  let out: Seg[];
-  if (node.kind === 'leaf') out = HEX_OUTLINE.map((p, i): Seg => [p, HEX_OUTLINE[(i + 1) % 6]]);
-  else {
-    const kept = new Map<string, Seg>();
-    for (const child of node.children) {
-      for (const [a, b] of outlineOf(child.node)) {
-        const seg: Seg = [transPt(child.xform, a), transPt(child.xform, b)];
-        const k = segKey(seg);
-        if (kept.has(k)) kept.delete(k); else kept.set(k, seg);
-      }
-    }
-    out = [...kept.values()];
-  }
-  outlines.set(node, out);
-  return out;
-}
-
-/** Edges joined end to end into closed loops, as path data. */
-function loopsD(segs: readonly Seg[]): string {
-  const at = new Map<string, number[]>();
-  segs.forEach((s, i) => { for (const p of s) { const k = keyOf(p); (at.get(k) ?? at.set(k, []).get(k)!).push(i); } });
-  const used = new Uint8Array(segs.length);
-  let d = '';
-  for (let i = 0; i < segs.length; i++) {
-    if (used[i]) continue;
-    used[i] = 1;
-    const start = segs[i][0];
-    let p = segs[i][1];
-    d += `M${start.x.toFixed(3)} ${start.y.toFixed(3)}L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
-    for (;;) {
-      const next = (at.get(keyOf(p)) ?? []).find((j) => !used[j]);
-      if (next === undefined) break;
-      used[next] = 1;
-      const s = segs[next];
-      p = keyOf(s[0]) === keyOf(p) ? s[1] : s[0];
-      d += `L${p.x.toFixed(3)} ${p.y.toFixed(3)}`;
-    }
-    d += 'Z';
-  }
-  return d;
-}
-
 /**
  * The tile and each of its ancestors as an outline, the largest first, all
  * the way to the top: an outline is worked out once per kind of supertile,
@@ -131,7 +80,7 @@ function nestedOf(leaf: HexType, text: string): { regions: { level: number; type
       x = mul(x, ch.xform);
       node = ch.node;
     }
-    const segs = outlineOf(node).map(([a, b]): Seg => [transPt(x, a), transPt(x, b)]);
+    const segs = outlineSegs(node, x);
     if (level === top) for (const [p] of segs) box = { x0: Math.min(box.x0, p.x), y0: Math.min(box.y0, p.y), x1: Math.max(box.x1, p.x), y1: Math.max(box.y1, p.y) };
     regions.push({ level, type: typeAt(level), d: loopsD(segs) });
   }
@@ -179,7 +128,13 @@ function NestedMap({ leaf, text, from, open, forgotten, onOpen, testId }: { leaf
  * row up becomes the tile. Opening a row lists the other places that level
  * can sit in (the type above it and the slot), given the rows below.
  */
-export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf }: ChooserProps & { leaf: HexType }): JSX.Element {
+export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf, fixed, reach }: ChooserProps & {
+  leaf: HexType;
+  /** The rows from the bottom that every hierarchy listed shares. */
+  fixed: number;
+  /** The highest level the result spreads over, which decides it; null for none. */
+  reach: number | null;
+}): JSX.Element {
   const stack = stackOf(text)!;
   const top = stack.length;
   // the row whose place is open: the lowest kept, at first
@@ -188,6 +143,20 @@ export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf }: 
   const cell = open + 1;
   const options = useMemo(() => optionsAt(texts, text, cell), [texts, text, cell]);
   const typeAt = (k: number): HexType => (k ? stack[k - 1].parent : leaf);
+  // the rows that changed when the hierarchy shown last changed
+  const was = useRef<string | null>(null);
+  const [changed, setChanged] = useState<ReadonlySet<number>>(new Set());
+  useEffect(() => {
+    const before = was.current;
+    was.current = text;
+    if (before === null || before.length !== text.length || before === text) return;
+    const rows = new Set<number>();
+    for (let k = 0; k <= top; k++) {
+      const row = (t: string): string => (k ? t.slice(2 * k - 2, 2 * k - 1) : '') + t.slice(2 * k + 1, 2 * k + 2);
+      if (row(before) !== row(text)) rows.add(k);
+    }
+    setChanged(rows);
+  }, [text, top]);
   const rows = Array.from({ length: top + 1 }, (_, i) => top - i);
   return (
     <div className="hy-stack" data-testid="hy-stack">
@@ -199,18 +168,23 @@ export function NestedStack({ texts, text, forgotten, colour, onChoose, leaf }: 
             <li key={k}>
               <button
                 type="button"
-                className={`hy-row${gone ? ' is-forgotten' : ''}${k === forgotten ? ' is-base' : ''}`}
+                className={`hy-row${gone ? ' is-forgotten' : ''}${k === forgotten ? ' is-base' : ''}${k < fixed ? ' is-fixed' : ''}${changed.has(k) ? ' is-changed' : ''}${k === reach ? ' is-reach' : ''}`}
                 aria-pressed={k === open}
                 disabled={!here}
                 onClick={() => setOpen(k)}
                 data-testid={`hy-row-${k}`}
                 data-forgotten={gone}
                 data-type={typeAt(k)}
+                data-changed={changed.has(k)}
+                data-fixed={k < fixed}
+                data-reach={k === reach}
               >
                 <span className="hy-row__level">L{k}</span>
                 {colour && <span className="hy-row__dot" style={{ background: tileColor(typeAt(k)) }} />}
                 <b>{typeAt(k)}</b>
                 {here && <span className="hy-row__slot">in slot {here.slot}</span>}
+                {k < fixed && <span className="hy-row__mark">always</span>}
+                {k === reach && <span className="hy-row__mark is-reach">decides</span>}
               </button>
             </li>
           );
