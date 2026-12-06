@@ -6,16 +6,16 @@
  * one or two levels up. Each thing that comes out is shown once with how
  * many hierarchies give it. A strand that leaves the top supertile is not
  * known at that height and is counted apart, next to the way one level up.
- * One hierarchy is drawn, chosen by level, on the nested supertiles or by
- * place in the list (`hierarchies/Choosers.tsx`), and drawn small with its
- * level-1 and level-2 supertiles outlined.
+ * One hierarchy is drawn in three columns: the circuit on its tiles, the
+ * stack of its address from the tile up (`hierarchies/Choosers.tsx`), and
+ * the circuit the same stack makes with its bottom one or two levels
+ * dropped, the level-1 or level-2 supertile as the tile (`shiftedOf`).
  * The search fixes the circuit's first tile, so a circuit that turns onto
  * itself is found from several of its tiles (`startTiles`): counts are shown
  * as placements, the hierarchies over that number.
- * The ancestor stacks of the hierarchies worked out are drawn as on the
- * Circuit walker (`walker/AncestorFlow.tsx`), each coloured by the circuit
- * it gives, with the hierarchy shown marked; a line or a dot clicked shows
- * a hierarchy through it.
+ * Below, folded away, the ancestor stacks of the hierarchies worked out
+ * are drawn as on the Circuit walker (`walker/AncestorFlow.tsx`), with the
+ * hierarchy shown marked; a line or a dot clicked shows a hierarchy through it.
  * The address holds the circuit, the height, the hierarchy and the view
  * (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=1`);
  * choosing another circuit adds an entry to the browser's history.
@@ -27,11 +27,11 @@ import { navHref, navItem } from '../lib/siteNav';
 import type { Box } from '../lib/viewport';
 import { strandFrom, walkerOf, type Walker } from './breakdowns/lift';
 import { placedIn, startTiles, supertilesOf } from './breakdowns/starts';
-import { LevelPicker, NestedStack, Stepper, spelt } from './hierarchies/Choosers';
-import { circuitThumb, detailOf, glanceOf, originalOf, passingOf, ringOf, type Glance, type Original, type Passing, type Ring } from './hierarchies/drawing';
+import { NestedStack, Stepper, spelt } from './hierarchies/Choosers';
+import { circuitThumb, originalOf, passingOf, ringOf, shiftedOf, type Original, type Passing, type Ring, type Shifted } from './hierarchies/drawing';
 import type { Place, Reply, Request, Row, Thing } from './hierarchies/job';
 import { CAP, remove, ringKey, type Removed, type WalkProgress } from './hierarchies/outcomes';
-import { CHOOSERS, MOST_ABOVE, readState, span, stackOf, through, writeState, type Chooser, type PageState } from './hierarchies/stacks';
+import { MOST_ABOVE, readState, span, stackOf, through, writeState, type PageState } from './hierarchies/stacks';
 import { addressHref } from './repeats/addressMachine';
 import { MACHINE_LABEL } from './repeats/machine';
 import { run } from './repeats/repeatsJob';
@@ -45,7 +45,6 @@ const LEVELS = [2, 3, 4, 5, 6, 7];
 const SAMPLE = 3000;
 /** Tiles walked along the strands through the ring of the hierarchy drawn. */
 const BUDGET = 600000;
-const CHOOSER_NAME: Record<Chooser, string> = { levels: 'by level', nested: 'nested' };
 
 const count = (n: number): string => n.toLocaleString('en-US');
 const plural = (n: number, one: string, many = `${one}s`): string => `${count(n)} ${n === 1 ? one : many}`;
@@ -173,7 +172,6 @@ function havingOf(rows: ReadonlyMap<number, Row>, layers: 1 | 2, key: string): n
 }
 
 const boxView = (b: Box): string => `${b.min.x} ${b.min.y} ${b.max.x - b.min.x} ${b.max.y - b.min.y}`;
-const union = (a: Box, b: Box): Box => ({ min: { x: Math.min(a.min.x, b.min.x), y: Math.min(a.min.y, b.min.y) }, max: { x: Math.max(a.max.x, b.max.x), y: Math.max(a.max.y, b.max.y) } });
 
 function RingThumb({ ring }: { ring: Ring }): JSX.Element {
   return (
@@ -250,7 +248,7 @@ function OriginalPicture({ original, fitKey, colour }: { original: Original; fit
         return (
           <svg data-testid="hy-picture" style={{ ['--hy-strand' as string]: Math.min(0.5, Math.max(0.2, 2.2 / k)), ['--hy-edge' as string]: Math.max(0.09, 1.6 / k) }}>
             <g transform={`translate(${api.camera.x} ${api.camera.y}) scale(${k})`}>
-              {original.supertiles.map((s, i) => <path key={i} d={s.d} className={`hy-tiles${s.tone === null || !colour ? ' is-muted' : ''}`} style={s.tone === null || !colour ? undefined : ({ '--tone': circuitHueColor(s.tone) } as CSSProperties)} />)}
+              {original.supertiles.map((s, i) => <path key={i} d={s.d} className={`hy-tiles${s.tone === null || !colour ? ' is-muted' : ''}${s.tone !== null && !colour ? ' is-kept' : ''}`} style={s.tone === null || !colour ? undefined : ({ '--tone': circuitHueColor(s.tone) } as CSSProperties)} />)}
               <path d={original.boundary} className="hy-boundary" />
               <path d={original.strand} className="hy-strand" />
             </g>
@@ -261,61 +259,18 @@ function OriginalPicture({ original, fitKey, colour }: { original: Original; fit
   );
 }
 
-/** The hierarchy shown, small: the circuit on its tiles, the level-1 and level-2 supertiles outlined. */
-function GlancePicture({ glance, text, forgotten }: { glance: Glance; text: string; forgotten: number }): JSX.Element {
-  const b = glance.box, side = Math.max(b.max.x - b.min.x, b.max.y - b.min.y);
+/** The circuit the stack shifted down makes, at tile scale: the supertiles the circuit ran through are tiles here, filled. */
+function ShiftedPicture({ shifted, fitKey, colour, tone }: { shifted: Shifted; fitKey: string; colour: boolean; tone: string }): JSX.Element {
   return (
-    <svg className="hy-glance" viewBox={boxView(b)} data-testid="hy-glance" data-text={text} style={{ ['--w' as string]: side / 200 }} role="img" aria-label="The circuit in this hierarchy, its level-1 and level-2 supertiles outlined">
-      <path d={glance.tiles} className="hy-glance__tiles" />
-      <path d={glance.one} className={`hy-glance__one${forgotten >= 2 ? ' is-forgotten' : ''}`} data-testid="hy-glance-1" data-forgotten={forgotten >= 2} />
-      <path d={glance.two} className="hy-glance__two" data-testid="hy-glance-2" />
-      <path d={glance.strand} className="hy-glance__strand" />
-    </svg>
-  );
-}
-
-/** A long strand is drawn tile centre to tile centre until a tile is this many pixels wide, and curved through each tile in view from there. */
-const FINE_FROM = 5;
-
-/**
- * The strands of one kind through the ring. The runs too long to draw curved
- * as a whole are drawn curved where they are in `view` once `fine`, from a
- * path worked out for a box around the view and kept until the view leaves it.
- */
-function PassingPath({ p, subset, view, fine, className, stroke }: { p: Passing; subset: readonly number[]; view: Box; fine: boolean; className: string; stroke: string }): JSX.Element {
-  const kept = useRef<{ p: Passing; box: Box; d: string } | null>(null);
-  let long = p.coarse;
-  if (fine && p.long.length) {
-    const k = kept.current;
-    if (!k || k.p !== p || view.min.x < k.box.min.x || view.min.y < k.box.min.y || view.max.x > k.box.max.x || view.max.y > k.box.max.y) {
-      const mx = (view.max.x - view.min.x) / 2, my = (view.max.y - view.min.y) / 2;
-      const box = { min: { x: view.min.x - mx, y: view.min.y - my }, max: { x: view.max.x + mx, y: view.max.y + my } };
-      kept.current = { p, box, d: detailOf(p, subset, box) };
-    }
-    long = kept.current!.d;
-  }
-  return <path d={p.d + long} className={className} style={{ stroke }} data-testid="hy-passing" data-key={p.key} data-fine={fine || !p.long.length} />;
-}
-
-/** The supertiles left as tiles and the strand `shown` of the tiling above that runs through them; fitted to the strand picked, or to the supertiles. */
-function LeftPicture({ ring, passing, picked, shown, fitKey, tone, subset, colour }: { ring: Ring; passing: readonly Passing[]; picked: string | null; shown: string | null; fitKey: string; tone(key: string): string; subset: readonly number[]; colour: boolean }): JSX.Element {
-  const focus = passing.find((p) => p.key === picked);
-  const box = focus ? union(ring.box, focus.box) : ring.box;
-  const cx = (ring.box.min.x + ring.box.max.x) / 2, cy = (ring.box.min.y + ring.box.max.y) / 2;
-  const radius = Math.hypot(ring.box.max.x - ring.box.min.x, ring.box.max.y - ring.box.min.y) / 2;
-  return (
-    <PanZoom className="hy-picture" fitBounds={box} fitKey={`${fitKey}/${focus ? focus.key : ''}`} padding={0.04} maxScale={400} showControls ariaLabel="What is left: wheel or pinch to zoom, drag to pan">
+    <PanZoom className="hy-picture" fitBounds={shifted.box} fitKey={`${fitKey}/${shifted.key}`} padding={0.02} maxScale={200} showControls ariaLabel="The circuit made with the bottom dropped: wheel or pinch to zoom, drag to pan">
       {(api) => {
         const k = api.camera.scale || 1;
-        const view = { min: { x: -api.camera.x / k, y: -api.camera.y / k }, max: { x: (api.size.width - api.camera.x) / k, y: (api.size.height - api.camera.y) / k } };
-        const fine = k * ring.size * Math.sqrt(3) >= FINE_FROM;
         return (
-          <svg data-testid="hy-left" data-scale={k} data-tile={ring.size * Math.sqrt(3)} data-focus={focus?.key ?? ''} style={{ ['--u' as string]: ring.size, ['--hy-thin' as string]: Math.max(ring.size * 0.05, 1.3 / k), ['--hy-thick' as string]: Math.max(ring.size * 0.13, 2.8 / k), ['--hy-edge' as string]: Math.max(ring.size * 0.04, 1 / k) }}>
+          <svg data-testid="hy-shifted" data-key={shifted.key} data-tiles={shifted.tiles} style={{ ['--hy-strand' as string]: Math.min(0.5, Math.max(0.2, 2.2 / k)), ['--hy-edge' as string]: Math.max(0.09, 1.6 / k), ['--tone' as string]: tone }}>
             <g transform={`translate(${api.camera.x} ${api.camera.y}) scale(${k})`}>
-              {ring.hexes.map((h, i) => <path key={i} d={h.d} className={`hy-super${h.tone === null || !colour ? ' is-muted' : ''}`} style={h.tone === null || !colour ? undefined : ({ '--tone': circuitHueColor(h.tone) } as CSSProperties)} />)}
-              {focus && <path d={focus.tiles} className="hy-under" />}
-              {passing.filter((p) => p.key === shown).map((p) => <PassingPath key={p.key} p={p} subset={subset} view={view} fine={fine} className={`hy-passing${p.key === picked ? ' is-picked' : ''}${p.end === 'circuit' ? '' : ' is-loose'}`} stroke={tone(p.key)} />)}
-              {radius * k < 60 && <circle cx={cx} cy={cy} r={Math.max(radius, 22 / k)} className="hy-halo" data-testid="hy-halo" />}
+              <path d={shifted.outlines} className="hy-shifted__tiles" />
+              {shifted.base.map((b, i) => <path key={i} d={b.d} className={`hy-base${b.tone === null || !colour ? ' is-muted' : ''}`} style={b.tone === null || !colour ? undefined : ({ '--tone': circuitHueColor(b.tone) } as CSSProperties)} data-testid="hy-shifted-base" />)}
+              <path d={shifted.strand} className="hy-strand hy-shifted__strand" />
             </g>
           </svg>
         );
@@ -331,10 +286,10 @@ export default function HierarchiesPage(): JSX.Element {
   const [height, setHeight] = useState<number | null>(first.height);
   const [sel, setSel] = useState(first.stack);
   const [layers, setLayers] = useState<1 | 2>(first.layers);
-  const [chooser, setChooser] = useState<Chooser>(first.chooser);
   const [pick, setPick] = useState<string | null>(first.pick);
   const [colour, setColour] = useState(first.colour);
   const [all, setAll] = useState(first.all);
+  const [flowOpen, setFlowOpen] = useState(first.all);
   const [found, setFound] = useState<{ of: ComboChoice | null; lengths: number[]; done: boolean }>({ of: null, lengths: [], done: false });
   /** Set when the combination or its level was changed here: the circuit is then taken from the list once it is whole. */
   const choosing = useRef(false);
@@ -386,21 +341,21 @@ export default function HierarchiesPage(): JSX.Element {
   const popped = useRef(false);
   useEffect(() => {
     if (!asked) return;
-    const state: PageState = { rule: asked.subset.join(''), combo: asked.combo, level: asked.level, tiles: asked.tiles, height, stack: text ?? sel, layers, chooser, pick, colour, all };
+    const state: PageState = { rule: asked.subset.join(''), combo: asked.combo, level: asked.level, tiles: asked.tiles, height, stack: text ?? sel, layers, pick, colour, all };
     const circuit = `${state.rule} ${state.combo} ${state.tiles}`;
     const url = `${location.pathname}?${writeState(state)}`;
     if (written.current !== null && written.current !== circuit && !popped.current) history.pushState(null, '', url);
     else history.replaceState(null, '', url);
     written.current = circuit;
     popped.current = false;
-  }, [asked, height, text, sel, layers, chooser, pick, colour, all]);
+  }, [asked, height, text, sel, layers, pick, colour, all]);
   useEffect(() => {
     const back = (): void => {
       const s = readState(location.search);
       popped.current = true;
       choosing.current = false;
       setChoice((was) => { const c = { subset: [...s.rule].map(Number), combo: s.combo, level: s.level }; return sameCombo(was, c) && was.level === c.level ? was : c; });
-      setTiles(s.tiles); setHeight(s.height); setSel(s.stack); setLayers(s.layers); setChooser(s.chooser); setPick(s.pick); setColour(s.colour); setAll(s.all);
+      setTiles(s.tiles); setHeight(s.height); setSel(s.stack); setLayers(s.layers); setPick(s.pick); setColour(s.colour); setAll(s.all);
     };
     window.addEventListener('popstate', back);
     return () => window.removeEventListener('popstate', back);
@@ -416,7 +371,6 @@ export default function HierarchiesPage(): JSX.Element {
     [walker, asked, circuit, text, layers],
   );
   const part = shown?.part ?? null;
-  const glance = useMemo(() => (walker && shown ? glanceOf(walker, shown.states) : null), [walker, shown]);
   /** The circuit as it was found: its picture, and the tiles of it the search finds it from. */
   const own = useMemo(() => {
     if (!walker || !asked || !circuit) return null;
@@ -437,6 +391,9 @@ export default function HierarchiesPage(): JSX.Element {
     if (key === 'open' || key === 'cap') return 'var(--muted)';
     return !pick ? 'var(--text)' : key === pick ? 'var(--accent)' : 'var(--muted)';
   }, [colour, hue, pick]);
+  /** The circuit drawn on the right: the one picked, where the hierarchy shown gives it, or else the circuit it gives. */
+  const shiftedKey = part && pick && part.passing.some((p) => p.key === pick && p.end === 'circuit') ? pick : part?.passing.find((p) => p.end === 'circuit')?.key ?? null;
+  const shifted = useMemo(() => (walker && part && shiftedKey ? shiftedOf(walker, part.removed, shiftedKey) : null), [walker, part, shiftedKey]);
 
   /** The hierarchies worked out, each coloured by the circuit it gives with `layers` forgotten (grey for none), strong when it gives the thing picked; redrawn when the worker rests. */
   const resting = job.phase === 'working' ? -1 : job.version;
@@ -576,27 +533,6 @@ export default function HierarchiesPage(): JSX.Element {
               </div>
               {tally.multi > 0 && <span className="shapes-note" data-testid="hy-overlap" data-hierarchies={tally.multi} data-extra={Math.round(tally.extra / starts)}>{plural(Math.round(tally.multi / starts), 'placement')} give more than one circuit, counted on each</span>}
             </div>
-            {flow && circuit && (
-              <div className="hy-group" data-testid="hy-flow-group">
-                <span className="hy-group__name">
-                  ancestor stacks{all && tally.worked < total ? ` of the ${count(tally.worked)} worked out` : ''}
-                  <label className="hy-check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="hy-all" /> all</label>
-                </span>
-                <StackFlow
-                  start={circuit.leaf}
-                  stacks={flow.stacks}
-                  groups={flow.groups}
-                  groupOf={flow.groupOf}
-                  path={text !== null ? stackOf(text) : null}
-                  onLine={(k, from, to) => goThrough(new Map([[k, from], [k + 1, to]]))}
-                  onDot={(k, t) => goThrough(new Map([[k, t]]))}
-                  forgotten={layers}
-                  of={job.rows.size}
-                  dotFill={colour ? undefined : () => 'var(--panel-2)'}
-                  testId="hy-flow"
-                />
-              </div>
-            )}
           </div>
           {tally.open > 0 && (
             <div className={`hy-unknown${pick === 'open' ? ' is-on' : ''}`} data-testid="hy-unknown" data-hierarchies={tally.open} data-placements={Math.round(tally.open / starts)}>
@@ -621,40 +557,58 @@ export default function HierarchiesPage(): JSX.Element {
           <div className="hy-bar">
             <h2 data-testid="hy-which">Hierarchy {count(at + 1)} of {count(total)}</h2>
             <Stepper id="all" label="hierarchy" at={at} list={everyone} onAt={(i) => setSel(texts[i])} />
-            <span className="hy-switch" role="group" aria-label="Choose">
-              {CHOOSERS.map((c) => <button key={c} type="button" aria-pressed={c === chooser} onClick={() => setChooser(c)} data-testid={`hy-by-${c}`}>{CHOOSER_NAME[c]}</button>)}
-            </span>
-          </div>
-          <div className="hy-choose">
-            {chooser === 'levels' && <LevelPicker texts={texts} text={text} forgotten={layers} onChoose={setSel} />}
-            {chooser === 'nested' && <NestedStack texts={texts} text={text} forgotten={layers} onChoose={setSel} leaf={circuit.leaf} />}
-            {glance && <GlancePicture glance={glance} text={text} forgotten={layers} />}
-          </div>
-          <div className="hy-bar">
             <span className="hy-spelt" data-testid="hy-spelt">{spelt(circuit.leaf, text)}</span>
-            <a href={repeatsHref(asked, asked.level, asked.tiles)} data-testid="hy-repeats-own">repeats</a>
-            {shown && <MachineLink subset={asked.subset} combo={asked.combo} place={shown.place} tiles={asked.tiles} />}
           </div>
-
           {shown && (
-            <div className="hy-pictures">
-              <div className="hy-panel">
-                <span className="hy-panel__name">{plural(asked.tiles, 'tile')}{part ? `, level-${layers} supertiles outlined` : ''}</span>
+            <div className="hy-three">
+              <div className="hy-panel" data-testid="hy-full">
+                <span className="hy-panel__name">from L0: {plural(asked.tiles, 'tile')}</span>
                 {part ? <OriginalPicture original={part.original} fitKey={fitKey} colour={colour} /> : <span className="hy-none">this hierarchy has {plural(text.length / 2, 'level')}</span>}
+                <span className="hy-links">
+                  <a href={repeatsHref(asked, asked.level, asked.tiles)} data-testid="hy-repeats-own">repeats</a>
+                  <MachineLink subset={asked.subset} combo={asked.combo} place={shown.place} tiles={asked.tiles} />
+                </span>
+              </div>
+              <div className="hy-panel hy-middle">
+                <span className="hy-panel__name">the stack</span>
+                <NestedStack texts={texts} text={text} forgotten={layers} colour={colour} onChoose={setSel} leaf={circuit.leaf} />
               </div>
               <div className="hy-panel" data-testid="hy-removed">
-                <span className="hy-panel__name">{layers === 1 ? 'bottom layer forgotten' : 'bottom 2 layers forgotten'}{part?.ring ? `: ${nameOf('ring', part.removed.visits.length, part.removed.supertiles)}` : ''}</span>
-                {part?.ring ? <LeftPicture ring={part.ring} passing={part.passing} picked={pick} shown={pick && part.passing.some((p) => p.key === pick) ? pick : part.passing.find((p) => p.end !== 'open')?.key ?? null} fitKey={fitKey} tone={tone} subset={asked.subset} colour={colour} /> : <span className="hy-none" data-testid="hy-none">{part ? 'inside one supertile' : `this hierarchy has ${plural(text.length / 2, 'level')}`}</span>}
-                <span className="hy-through" data-testid="hy-through">
-                  {part?.passing.map((p) => (
-                    <button key={p.key} type="button" className="hy-chip" aria-pressed={pick === p.key} style={{ ['--tone' as string]: tone(p.key) }} onClick={() => toggle(p.key)} data-key={p.key}>
-                      <i />{nameOf(p.end, p.length)}, through {count(p.on)} of {count(part.removed.supertiles)}
-                    </button>
-                  ))}
-                </span>
+                <span className="hy-panel__name" data-testid="hy-removed-name">from L{layers}, L{layers} as the tile{shifted ? `: ${plural(shifted.tiles, 'tile')}` : ''}</span>
+                {shifted ? <ShiftedPicture shifted={shifted} fitKey={fitKey} colour={colour} tone={tone(shifted.key)} /> : <span className="hy-none" data-testid="hy-none">{!part ? `this hierarchy has ${plural(text.length / 2, 'level')}` : !part.ring ? 'inside one supertile' : part.passing.some((p) => p.end === 'cap') ? `over ${count(CAP)} tiles` : 'the strand leaves the top supertile'}</span>}
+                {part && part.passing.length > 1 && (
+                  <span className="hy-through" data-testid="hy-through">
+                    {part.passing.map((p) => (
+                      <button key={p.key} type="button" className="hy-chip" aria-pressed={pick === p.key} style={{ ['--tone' as string]: tone(p.key) }} onClick={() => toggle(p.key)} data-key={p.key}>
+                        <i />{nameOf(p.end, p.length)}
+                      </button>
+                    ))}
+                  </span>
+                )}
               </div>
             </div>
           )}
+            {flow && circuit && (
+              <details className="hy-flow" data-testid="hy-flow-group" open={flowOpen} onToggle={(e) => setFlowOpen((e.target as HTMLDetailsElement).open)}>
+                <summary>
+                  ancestor stacks{all && tally.worked < total ? ` of the ${count(tally.worked)} worked out` : ''}
+                  <label className="hy-check"><input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} data-testid="hy-all" /> all</label>
+                </summary>
+                <StackFlow
+                  start={circuit.leaf}
+                  stacks={flow.stacks}
+                  groups={flow.groups}
+                  groupOf={flow.groupOf}
+                  path={text !== null ? stackOf(text) : null}
+                  onLine={(k, from, to) => goThrough(new Map([[k, from], [k + 1, to]]))}
+                  onDot={(k, t) => goThrough(new Map([[k, t]]))}
+                  forgotten={layers}
+                  of={job.rows.size}
+                  dotFill={colour ? undefined : () => 'var(--panel-2)'}
+                  testId="hy-flow"
+                />
+              </details>
+            )}
         </section>
       )}
     </div>

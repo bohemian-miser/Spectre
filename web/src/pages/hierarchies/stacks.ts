@@ -151,8 +151,6 @@ export function stepIn(list: readonly number[], at: number, by: number): number 
   return list[(((i + by) % list.length) + list.length) % list.length];
 }
 
-export type Chooser = 'levels' | 'nested';
-export const CHOOSERS: readonly Chooser[] = ['nested', 'levels'];
 
 /** What the page's address holds. */
 export interface PageState {
@@ -167,7 +165,6 @@ export interface PageState {
   readonly stack: string;
   /** The layers forgotten. */
   readonly layers: 1 | 2;
-  readonly chooser: Chooser;
   /** The key of the outcome picked; null for none. */
   readonly pick: string | null;
   /** Whether circuits and tile types are drawn in their colours, and whether the ancestor stacks show every hierarchy. */
@@ -178,15 +175,14 @@ export interface PageState {
 /** The most levels above the lowest that the page lists. */
 export const MOST_ABOVE = 2;
 
-export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, chooser: 'nested', pick: null, colour: false, all: false };
+export const DEFAULT_STATE: PageState = { rule: '023468', combo: '140000001', level: 5, tiles: 57, height: null, stack: '', layers: 1, pick: null, colour: false, all: false };
 
-/** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=2&by=nested&only=57.1a2b`). */
+/** The state a query string names (`?rule=023468&combo=140000001&level=5&tiles=57&height=6&h=8381…&layers=2&only=57.1a2b&colour=1&all=1`). */
 export function readState(search: string): PageState {
   const q = new URLSearchParams(search);
   const num = (k: string, d: number, lo: number, hi: number): number => { const v = Number(q.get(k)); return q.has(k) && Number.isInteger(v) && v >= lo && v <= hi ? v : d; };
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
   const named = /^[0-8]+$/.test(rule) && /^[0-9a-z]{9}$/.test(combo);
-  const by = q.get('by') as Chooser | null;
   const only = q.get('only') ?? '';
   const h = q.get('h') ?? '';
   const height = num('height', 0, 1, 16);
@@ -198,7 +194,6 @@ export function readState(search: string): PageState {
     height: height || null,
     stack: stackOf(h) ? h : '',
     layers: num('layers', 1, 1, 2) as 1 | 2,
-    chooser: by && CHOOSERS.includes(by) ? by : DEFAULT_STATE.chooser,
     pick: /^[a-z0-9.]{1,40}$/.test(only) ? only : null,
     colour: q.get('colour') === '1',
     all: q.get('all') === '1',
@@ -210,7 +205,6 @@ export function writeState(s: PageState): string {
   if (s.height !== null) q.set('height', String(s.height));
   if (s.stack) q.set('h', s.stack);
   q.set('layers', String(s.layers));
-  if (s.chooser !== DEFAULT_STATE.chooser) q.set('by', s.chooser);
   if (s.pick) q.set('only', s.pick);
   if (s.colour) q.set('colour', '1');
   if (s.all) q.set('all', '1');

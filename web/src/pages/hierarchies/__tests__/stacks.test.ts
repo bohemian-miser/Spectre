@@ -132,9 +132,9 @@ describe('the page address', () => {
   });
 
   it('writes a state and reads it back', () => {
-    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, height: 7, stack: '83815102', layers: 2 as const, chooser: 'levels' as const, pick: '57.1x9a', colour: true, all: true };
+    const state = { rule: '023468', combo: '120000001', level: 6, tiles: 516, height: 7, stack: '83815102', layers: 2 as const, pick: '57.1x9a', colour: true, all: true };
     expect(readState(`?${writeState(state)}`)).toEqual(state);
-    expect(readState(writeState({ ...state, pick: null, chooser: 'nested', stack: '', height: null, colour: false, all: false }))).toEqual({ ...state, pick: null, chooser: 'nested', stack: '', height: null, colour: false, all: false });
+    expect(readState(writeState({ ...state, pick: null, stack: '', height: null, colour: false, all: false }))).toEqual({ ...state, pick: null, stack: '', height: null, colour: false, all: false });
     expect(readState(writeState({ ...state, pick: 'open' })).pick).toBe('open');
   });
 

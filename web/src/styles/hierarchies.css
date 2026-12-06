@@ -163,22 +163,7 @@
   font-size: 14px;
 }
 .hy-own .hy-thumb { width: 44px; height: 44px; flex: none; --tone: var(--text); }
-.hy-choose {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 16px;
-}
-.hy-choose > :first-child { min-width: 0; max-width: 100%; flex: 0 1 auto; }
-.hy-group .wk-flow { width: 400px; max-width: 100%; height: auto; }
-.hy-glance { width: 200px; height: 200px; flex: none; display: block; }
-.hy-glance__tiles { fill: var(--muted); fill-opacity: 0.1; stroke: var(--muted); stroke-opacity: 0.45; stroke-width: calc(var(--w) * 0.5); }
-.hy-glance__one,
-.hy-glance__two,
-.hy-glance__strand { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
-.hy-glance__one { stroke-width: calc(var(--w) * 0.9); stroke-opacity: 0.6; }
-.hy-glance__two { stroke-width: calc(var(--w) * 2.2); }
-.hy-glance__strand { stroke-width: calc(var(--w) * 1.8); }
+.hy-flow .wk-flow { width: 400px; max-width: 100%; height: auto; }
 
 .hy-bar { gap: 6px 16px; }
 .hy-bar h2 { font-variant-numeric: tabular-nums; }
@@ -196,33 +181,6 @@
 .hy-glyph__tile { fill: var(--type); fill-opacity: 0.3; stroke: var(--muted); stroke-width: 0.05; }
 .hy-glyph__slot { fill: var(--type); stroke: var(--text); stroke-width: 0.1; }
 .hy-glyph__none { stroke: var(--muted); stroke-width: 0.06; }
-
-.hy-picker {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 4px;
-}
-.hy-level {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  flex: none;
-}
-.hy-level__name { font-size: 12px; color: var(--muted); }
-.hy-level select { max-width: 11.5em; }
-.hy-level__step {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-.hy-level__step button { min-width: 2em; }
 
 .hy-stack {
   display: grid;
@@ -285,12 +243,6 @@
 }
 .hy-option[aria-pressed='true'] .shapes-note { color: inherit; }
 
-.hy-pictures {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
-}
 .hy-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0; }
 .hy-panel__name { font-size: 13px; color: var(--muted); }
 .hy-none {
@@ -392,7 +344,6 @@
 .hy-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--tone); }
 
 @media (max-width: 900px) {
-  .hy-pictures,
   .hy-stack { grid-template-columns: minmax(0, 1fr); }
   .hy .hy-picture { height: 62vh; }
   .hy-count { white-space: normal; }
@@ -400,10 +351,8 @@
 }
 
 /* Levels below the layers forgotten: kept in view, plainly left out. */
-.hy-level.is-forgotten,
 .hy-row.is-forgotten { opacity: 0.45; border-style: dashed; filter: grayscale(1); }
 .hy-nested__region.is-forgotten { fill: var(--muted); fill-opacity: 0.5; }
-.hy-glance__one.is-forgotten { stroke: var(--muted); stroke-dasharray: calc(var(--w) * 3) calc(var(--w) * 3); }
 
 .hy-check {
   display: inline-flex;
@@ -415,3 +364,27 @@
   margin-left: 8px;
   cursor: pointer;
 }
+
+/* The hierarchy shown: the full stack, the stack itself, and the stack with its bottom dropped. */
+.hy-three {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 260px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.hy-middle .hy-stack { grid-template-columns: minmax(0, 1fr); }
+.hy-middle .hy-nested svg { max-height: 200px; }
+.hy-row.is-base { border-color: var(--text); }
+.hy-row__level { min-width: 2em; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hy-row__slot { color: var(--muted); }
+.hy-links { display: flex; gap: 12px; font-size: 12px; }
+.hy-base { fill: var(--tone); fill-opacity: 0.45; stroke: var(--text); stroke-width: var(--hy-edge); }
+.hy-base.is-muted { fill: var(--text); fill-opacity: 0.18; }
+.hy-shifted__strand { stroke: var(--tone); }
+.hy-flow > summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+@media (max-width: 900px) {
+  .hy-three { grid-template-columns: minmax(0, 1fr); }
+}
+.hy-row:disabled { opacity: 1; cursor: default; color: inherit; }
+.hy-shifted__tiles { fill: var(--muted); fill-opacity: 0.08; stroke: var(--muted); stroke-opacity: 0.4; stroke-width: 0.03; }
+.hy-tiles.is-muted.is-kept { fill: var(--text); fill-opacity: 0.18; }

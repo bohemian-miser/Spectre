@@ -49,12 +49,8 @@ async function countsAgree(page: Page): Promise<void> {
   await expect(page.getByTestId('hy-which')).toHaveText(new RegExp(`^Hierarchy [\\d,]+ of ${total.toLocaleString('en-US')}$`));
   // every hierarchy has as many levels as the height says
   expect((await text(page)).length).toBe(2 * height);
-  // the choices of level 1 are the whole list
-  if (await page.getByTestId('hy-picker').count()) {
-    await expect(page.locator('[data-testid^="hy-level-"][data-testid$="-at"]')).toHaveCount(height);
-    const options = await page.getByTestId('hy-level-1').locator('option').allTextContents();
-    expect(options.map((o) => num(/\(([\d,]+)\)/.exec(o)![1])).reduce((a, b) => a + b, 0)).toBe(total);
-  }
+  // a row per level of the stack, from the tile up
+  await expect(page.getByTestId('hy-stack').locator('.hy-row')).toHaveCount(height + 1);
   const worked = num(await attr(page.getByTestId('hy-worked'), 'data-worked'));
   expect(worked).toBeLessThanOrEqual(total);
   expect(num(await attr(page.getByTestId('hy-outcomes'), 'data-worked'))).toBe(worked);
@@ -160,8 +156,6 @@ test('one height at a time: a level up lists more hierarchies, all of that heigh
   // the hierarchy shown is the one shown before, one level taller
   expect(await text(page)).toHaveLength(12);
   expect(await text(page)).toContain(before);
-  await page.getByTestId('hy-by-levels').click();
-  await expect(page.getByTestId('hy-picker')).not.toContainText('ends');
   await expect(page.getByTestId('hy-worked')).toHaveText('results from 1,000 of 2,096');
   await countsAgree(page);
 
@@ -193,20 +187,18 @@ test('only the layer control changes the layers forgotten', async ({ page }) => 
     ['the next hierarchy', () => page.getByTestId('hy-next-all').click()],
     ['a nested row', () => page.getByTestId('hy-row-2').click()],
     ['a nested option', () => page.getByTestId('hy-options').locator('button[aria-pressed="false"]').first().click()],
-    ['the chooser by level', () => page.getByTestId('hy-by-levels').click()],
-    ['level 3 of the picker', () => page.getByLabel('Level 3: next').click()],
-    ['the nested chooser', () => page.getByTestId('hy-by-nested').click()],
+    ['another nested row', () => page.getByTestId('hy-row-4').click()],
     ['the strands not known', () => page.getByTestId('hy-unknown-pick').click()],
   ];
   for (const [name, step] of steps) {
     await step();
     expect(await layersShown(page), `after ${name}`).toBe('1');
     await expect(page.getByTestId('hy-layers-1'), `after ${name}`).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('hy-removed'), `after ${name}`).toContainText('bottom layer forgotten');
+    await expect(page.getByTestId('hy-removed-name'), `after ${name}`).toContainText('L1 as the tile');
   }
   await page.getByTestId('hy-layers-2').click();
   expect(await layersShown(page)).toBe('2');
-  await expect(page.getByTestId('hy-removed')).toContainText('bottom 2 layers forgotten');
+  await expect(page.getByTestId('hy-removed-name')).toContainText('L2 as the tile');
   // what was picked belonged to the other layer
   await expect(page.getByTestId('hy-picked')).toHaveCount(0);
   await expect(page).not.toHaveURL(/only=/);
@@ -216,39 +208,17 @@ test('only the layer control changes the layers forgotten', async ({ page }) => 
   }
 });
 
-/**
- * The longest straight piece of any passing strand, in screen pixels. A strand
- * curves through every tile; it may be drawn tile centre to tile centre only
- * while a tile is too small on screen for that to show.
- */
-async function longestStraight(page: Page): Promise<number> {
-  return page.getByTestId('hy-left').evaluate((svg) => {
-    const scale = Number(svg.getAttribute('data-scale'));
-    let longest = 0;
-    for (const path of svg.querySelectorAll('[data-testid="hy-passing"]')) {
-      for (const sub of (path.getAttribute('d') ?? '').split('M')) {
-        if (!sub.includes('L')) continue;
-        const n = (sub.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
-        for (let i = 2; i + 1 < n.length; i += 2) longest = Math.max(longest, Math.hypot(n[i] - n[i - 2], n[i + 1] - n[i - 1]) * scale);
-      }
-    }
-    return longest;
-  });
-}
 /** A straight piece longer than this shows as one. */
 const STRAIGHT = 6;
 
-/** Whether box `inner` lies inside box `outer`, give or take `slack` pixels. */
-function inside(inner: { x: number; y: number; width: number; height: number }, outer: { x: number; y: number; width: number; height: number }, slack = 3): boolean {
-  return inner.x >= outer.x - slack && inner.y >= outer.y - slack && inner.x + inner.width <= outer.x + outer.width + slack && inner.y + inner.height <= outer.y + outer.height + slack;
-}
 
-test('a picked card is visibly picked, shows its strand whole over the ring, and unpicks on a second click', async ({ page }) => {
+test('a picked card is visibly picked, is drawn on the right at tile scale, and unpicks on a second click', async ({ page }) => {
   await page.goto(`${THE_57}&height=6`);
   await settled(page);
   const cards = strandCards(page);
   const n = await cards.count();
   expect(n).toBeGreaterThan(1);
+  const right = page.getByTestId('hy-shifted');
   for (let i = 0; i < n; i++) {
     const card = cards.nth(i);
     const key = await attr(card, 'data-key');
@@ -261,37 +231,23 @@ test('a picked card is visibly picked, shows its strand whole over the ring, and
     await expect(bar).toContainText(`${name}: ${(await attr(card, 'data-placements')).replace(/\B(?=(\d{3})+$)/g, ',')} placements (${(await attr(card, 'data-hierarchies')).replace(/\B(?=(\d{3})+$)/g, ',')} hierarchies)`);
     await expect(bar).toHaveAttribute('data-here', 'true');
     await expect(page).toHaveURL(new RegExp(`only=${key}`));
-    // the strand is drawn whole, at a size that can be read, with the ring's supertiles in the picture
-    const left = page.getByTestId('hy-left');
-    await expect(left).toHaveAttribute('data-focus', key);
-    const strand = left.locator('.hy-passing.is-picked');
-    await expect(strand).toHaveCount(1);
-    await expect(async () => {
-      const frame = (await left.boundingBox())!;
-      const box = (await strand.boundingBox())!;
-      expect(inside(box, frame)).toBe(true);
-      expect(Math.max(box.width / frame.width, box.height / frame.height)).toBeGreaterThan(0.5);
-      for (const hex of await left.locator('.hy-super').all()) expect(inside((await hex.boundingBox())!, frame)).toBe(true);
-    }).toPass({ timeout: 10_000 });
-    expect(await left.locator('.hy-super').count()).toBeGreaterThan(0);
-    expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
-    // only the picked strand is drawn, and no loop through the supertiles' centres
-    await expect(left.getByTestId('hy-passing')).toHaveCount(1);
-    await expect(left.locator('.hy-ring__strand')).toHaveCount(0);
+    // the right is the card's circuit: as many tiles as the card says, the supertiles the 57 ran through among them
+    await expect(right).toHaveAttribute('data-key', key);
+    await expect(right).toHaveAttribute('data-tiles', String(num(name.split(' ')[0])));
+    await expect(page.getByTestId('hy-removed-name')).toHaveText(`from L1, L1 as the tile: ${name}`);
+    expect(await right.getByTestId('hy-shifted-base').count()).toBeGreaterThan(0);
     // a second click unpicks
     await card.locator('button').click();
     await expect(card.locator('button')).toHaveAttribute('aria-pressed', 'false');
     await expect(bar).toHaveCount(0);
-    await expect(left).toHaveAttribute('data-focus', '');
     await expect(page).not.toHaveURL(/only=/);
   }
   // the picture pans and zooms
-  const left = page.getByTestId('hy-left');
-  const hex = left.locator('.hy-super').first();
+  const hex = right.getByTestId('hy-shifted-base').first();
   const was = (await hex.boundingBox())!;
   await page.getByTestId('hy-removed').getByRole('button', { name: /zoom in/i }).click();
   await expect.poll(async () => (await hex.boundingBox())!.width).toBeGreaterThan(was.width * 1.1);
-  const frame = (await left.boundingBox())!;
+  const frame = (await right.boundingBox())!;
   const zoomed = (await hex.boundingBox())!;
   await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
   await page.mouse.down();
@@ -309,7 +265,6 @@ test('a picked card is visibly picked, shows its strand whole over the ring, and
   await expect(bar).toContainText('this is number 2');
   await page.getByTestId('hy-prev-picked').click();
   await expect.poll(() => place(page)).toBe(first);
-  // a hierarchy chosen elsewhere may not have it, and the page says so
   await page.getByTestId('hy-clear').click();
   await expect(bar).toHaveCount(0);
   await expect(cards.locator('button[aria-pressed="true"]')).toHaveCount(0);
@@ -324,67 +279,30 @@ test('the strands not known can be shown, and are one click from a level up', as
   await expect(page.getByTestId('hy-unknown-pick')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByTestId('hy-picked')).toContainText(`leaves the top supertile: ${Math.round(many / 3)} placements (${many} hierarchies)`);
   await expect(page.getByTestId('hy-picked')).toHaveAttribute('data-here', 'true');
-  await expect(page.getByTestId('hy-left')).toHaveAttribute('data-focus', 'open');
   await page.getByTestId('hy-unknown-pick').click();
   await expect(page.getByTestId('hy-picked')).toHaveCount(0);
 });
 
-test('the level picker keeps the levels below, and the levels above where a hierarchy still has them', async ({ page }) => {
-  await page.goto(`${THE_57}&height=6&by=levels`);
-  const total = await settled(page);
-  await page.getByTestId('hy-place-all').fill('2600');
-  await expect.poll(() => place(page)).toBe(2601);
-  for (const level of [2, 3, 4, 5, 6, 3, 2]) {
-    const before = cells(await text(page));
-    const control = page.getByTestId(`hy-level-${level}`);
-    const choices = await control.locator('option').count();
-    const next = page.getByLabel(`Level ${level}: next`);
-    if (choices < 2) { await expect(next).toBeDisabled(); continue; }
-    await next.click();
-    await expect.poll(async () => cells(await text(page))[level - 1]).not.toBe(before[level - 1]);
-    const after = cells(await text(page));
-    expect(after).toHaveLength(6);
-    expect(after.slice(0, level - 1), `levels below ${level}`).toEqual(before.slice(0, level - 1));
-    for (let above = level + 1; above <= 6; above++) {
-      if (after[above - 1] === before[above - 1]) continue;
-      // a level above changed only if the hierarchy could not keep it
-      const offered = await page.getByTestId(`hy-level-${above}`).locator('option').evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-      expect(offered, `level ${above} after stepping level ${level}`).not.toContain(before[above - 1]);
-      break;
-    }
-    await expect(page.getByTestId('hy-which')).toHaveText(new RegExp(`of ${total.toLocaleString('en-US')}$`));
-    await expect(page.getByTestId(`hy-level-${level}`).locator('select')).toHaveValue(after[level - 1]);
-  }
-  // back a step
-  const at3 = cells(await text(page))[2];
-  await page.getByLabel('Level 3: next').click();
-  await expect.poll(async () => cells(await text(page))[2]).not.toBe(at3);
-  await page.getByLabel('Level 3: previous').click();
-  await expect.poll(async () => cells(await text(page))[2]).toBe(at3);
-  // the list of a level
-  const select = page.getByTestId('hy-level-3').locator('select');
-  const values = await select.locator('option').evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-  const other = values.find((v) => v !== at3)!;
-  const below = cells(await text(page)).slice(0, 2);
-  await select.selectOption(other);
-  await expect.poll(async () => cells(await text(page))[2]).toBe(other);
-  expect(cells(await text(page)).slice(0, 2)).toEqual(below);
-  await expect(select).toHaveValue(other);
-  await countsAgree(page);
-});
 
-test('the nested chooser opens a level from its row or its supertile and takes a choice', async ({ page }) => {
-  await page.goto(`${THE_57}&height=6&by=nested`);
+test('the stack lists the levels from the tile up, opens a level from its row or its supertile, and takes a choice', async ({ page }) => {
+  await page.goto(`${THE_57}&height=6`);
   await settled(page);
   const options = page.getByTestId('hy-options');
-  for (const level of [3, 6, 1]) {
-    await page.getByTestId(`hy-row-${level}`).click();
-    await expect(options).toHaveAttribute('data-level', String(level));
-    await expect(page.getByTestId(`hy-row-${level}`)).toHaveAttribute('aria-pressed', 'true');
+  // a row per level, L0 the tile's type and its slot in L1, up to L6 with no slot
+  await expect(page.getByTestId('hy-stack').locator('.hy-row')).toHaveCount(7);
+  expect(await spelledTypes(page)).toBe(await page.getByTestId('hy-stack').locator('.hy-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')).reverse().join(' ')));
+  await expect(page.getByTestId('hy-row-6')).toBeDisabled();
+  // the open row is the lowest one kept, then any row clicked
+  await expect(page.getByTestId('hy-row-1')).toHaveAttribute('aria-pressed', 'true');
+  for (const row of [3, 5, 0]) {
+    await page.getByTestId(`hy-row-${row}`).click();
+    await expect(options).toHaveAttribute('data-level', String(row + 1));
+    await expect(page.getByTestId(`hy-row-${row}`)).toHaveAttribute('aria-pressed', 'true');
     await expect(options.locator('button[aria-pressed="true"]')).toHaveCount(1);
   }
   await page.locator('.hy-nested__region[data-level="2"]').click({ force: true });
-  await expect(options).toHaveAttribute('data-level', '2');
+  await expect(options).toHaveAttribute('data-level', '3');
+  await page.getByTestId('hy-row-1').click();
   const before = cells(await text(page));
   const other = options.locator('button[aria-pressed="false"]').first();
   const cell = await attr(other, 'data-cell');
@@ -392,8 +310,6 @@ test('the nested chooser opens a level from its row or its supertile and takes a
   await expect.poll(async () => cells(await text(page))[1]).toBe(cell);
   expect(cells(await text(page))[0]).toBe(before[0]);
   await expect(options.locator(`[data-cell="${cell}"]`)).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByTestId('hy-row-2')).toContainText(/level 2/);
-  await expect(page.getByTestId('hy-stack').locator('.hy-row:not(.is-tile)')).toHaveCount(6);
 });
 
 test('the list is stepped by place: before, after, by the slider and any one', async ({ page }) => {
@@ -421,15 +337,14 @@ test('a reload, a pasted address and a broken address', async ({ page }) => {
   await page.getByTestId('hy-layers-2').click();
   await strandCards(page).first().locator('button').click();
   await page.getByTestId('hy-next-picked').click();
-  await page.getByTestId('hy-by-levels').click();
   const state = { text: await text(page), key: await attr(page.getByTestId('hy-picked'), 'data-key'), url: page.url() };
-  expect(state.url).toMatch(/height=6.*layers=2.*by=levels.*only=/);
+  expect(state.url).toMatch(/height=6.*layers=2.*only=/);
 
   await page.reload();
   await settled(page);
   expect(await text(page)).toBe(state.text);
   expect(await layersShown(page)).toBe('2');
-  await expect(page.getByTestId('hy-picker')).toBeVisible();
+  await expect(page.getByTestId('hy-stack')).toBeVisible();
   await expect(page.getByTestId('hy-picked')).toHaveAttribute('data-key', state.key);
   await expect(page.getByTestId('hy-picked')).toHaveAttribute('data-here', 'true');
   await expect(page.locator(`[data-testid="hy-card"][data-key="${state.key}"] button`)).toHaveAttribute('aria-pressed', 'true');
@@ -451,8 +366,10 @@ test('where harmonics are exact, the path left runs through the circuit two leve
   await page.goto('hierarchies.html?rule=023468&combo=000000000&level=4&tiles=513&layers=2');
   await settled(page);
   await countsAgree(page);
-  await expect(page.getByTestId('hy-removed')).toContainText('bottom 2 layers forgotten: path of 27 steps over 24 supertiles');
+  // dropping the bottom two levels of the 513's stack makes the 27
   await expect(strandCards(page).filter({ hasText: /^27 tiles/ })).toHaveCount(1);
+  await expect(page.getByTestId('hy-removed-name')).toHaveText('from L2, L2 as the tile: 27 tiles');
+  await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-tiles', '27');
   // the 27 itself fits in one level-2 supertile
   await page.getByTestId('hy-found').locator('[data-tiles="27"]').click();
   await settled(page);
@@ -510,9 +427,8 @@ test('a phone-wide window has no sideways scroll, and the dark theme draws', asy
   const wide = (): Promise<number> => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(await wide()).toBeLessThanOrEqual(0);
   await strandCards(page).first().locator('button').click();
-  await page.getByTestId('hy-by-nested').click();
+  await page.getByTestId('hy-row-3').click();
   expect(await wide()).toBeLessThanOrEqual(0);
-  await page.getByTestId('hy-by-levels').click();
   await page.getByTestId('hy-layers-2').click();
   expect(await wide()).toBeLessThanOrEqual(0);
   // dark: the page is darker than its text
@@ -522,39 +438,15 @@ test('a phone-wide window has no sideways scroll, and the dark theme draws', asy
   await countsAgree(page);
 });
 
-test('a long strand is drawn curved through the tiles wherever a tile is big enough to see', async ({ page }) => {
-  // the 57 seven levels high, in a hierarchy with the 14,679 through two of the ring's three supertiles
+test('a long strand is drawn curved through its tiles on the right, and on the cards', async ({ page }) => {
+  // the 57 seven levels high, in a hierarchy with the 14,679 through two of the three supertiles
   await page.goto(`${THE_57}&height=7&h=75560037660407`);
   await settled(page);
-  const left = page.getByTestId('hy-left');
-  const long = left.locator('[data-testid="hy-passing"][data-key^="14679."]');
-  await expect(long).toHaveCount(1);
-  // nothing picked: the ring fills the picture, and the strand crosses its supertiles as a strand
-  const tile = async (): Promise<number> => Number(await left.getAttribute('data-scale')) * Number(await left.getAttribute('data-tile'));
-  expect(await tile()).toBeGreaterThan(40);
-  await expect(long).toHaveAttribute('data-fine', 'true');
-  expect(await long.getAttribute('d')).toContain('C');
-  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
-  // picked: the whole of it, with tiles too small for a curve to show
   await page.getByTestId('hy-through').locator('[data-key^="14679."]').click();
-  await expect(left).toHaveAttribute('data-focus', /^14679\./);
-  await expect.poll(tile).toBeLessThan(5);
-  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
-  // zoomed in on the picked strand, and panned: curved again, in whatever part is in view
-  const zoom = page.getByTestId('hy-removed').getByRole('button', { name: /zoom in/i });
-  for (let i = 0; i < 12; i++) await zoom.click();
-  await expect.poll(tile).toBeGreaterThan(20);
-  await expect(long).toHaveAttribute('data-fine', 'true');
-  expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
-  const frame = (await left.boundingBox())!;
-  for (let i = 0; i < 3; i++) {
-    await page.mouse.move(frame.x + frame.width * 0.8, frame.y + frame.height * 0.8);
-    await page.mouse.down();
-    await page.mouse.move(frame.x + frame.width * 0.2, frame.y + frame.height * 0.2, { steps: 5 });
-    await page.mouse.up();
-    expect(await longestStraight(page)).toBeLessThan(STRAIGHT);
-    expect(await long.getAttribute('d')).toContain('C');
-  }
+  const right = page.getByTestId('hy-shifted');
+  await expect(right).toHaveAttribute('data-key', /^14679\./);
+  await expect(right).toHaveAttribute('data-tiles', '14679');
+  expect(await right.locator('.hy-shifted__strand').getAttribute('d')).toContain('C');
   // the cards' small pictures: a straight piece there is under a pixel or two
   const thumbs = await page.locator('.hy-card .hy-thumb').evaluateAll((els) => els.map((svg) => {
     const path = svg.querySelector('path');
@@ -579,13 +471,21 @@ const flowLines = (page: Page): Promise<{ tone: string; strong: boolean; stacks:
 /** The types of the hierarchy shown, from the tile up, as the line under the chooser spells them. */
 const spelledTypes = async (page: Page): Promise<string> => ((await page.getByTestId('hy-spelt').textContent()) ?? '').split(' in ').map((c) => c.split('·')[0]).join(' ');
 const pathTypes = (page: Page): Promise<string> => attr(page.getByTestId('hy-flow-path'), 'data-types');
+/** Unfolds the ancestor stacks. */
+async function openFlow(page: Page): Promise<void> {
+  const flow = page.getByTestId('hy-flow-group');
+  if (!(await flow.evaluate((d) => (d as HTMLDetailsElement).open))) await flow.locator('summary').click({ position: { x: 5, y: 5 } });
+  await expect(page.getByTestId('hy-all')).toBeVisible();
+}
 
 test('the ancestor stacks: lines in the cards\' colours or grey, a picked card\'s stacks strong, the hierarchy shown marked', async ({ page }) => {
   for (const [address, layers] of [[THE_57, 1], [`${THE_57}&height=6`, 1], [`${THE_57}&height=6&layers=2`, 2], ['hierarchies.html?rule=023468&combo=120000001&level=5&tiles=516', 1]] as const) {
     await page.goto(address);
     await settled(page);
     expect(await layersShown(page)).toBe(String(layers));
-    // only the path until every stack is asked for
+    // folded away, and only the path until every stack is asked for
+    await expect(page.getByTestId('hy-flow')).toBeHidden();
+    await openFlow(page);
     await expect(page.getByTestId('hy-flow').locator('.wk-flow__line')).toHaveCount(0);
     await page.getByTestId('hy-all').check();
     const worked = num(await attr(page.getByTestId('hy-worked'), 'data-worked'));
@@ -620,28 +520,23 @@ test('the ancestor stacks: lines in the cards\' colours or grey, a picked card\'
 });
 
 test('the marked path moves with the chooser, and a line or dot clicked chooses a hierarchy through it', async ({ page }) => {
-  await page.goto(`${THE_57}&height=6&by=levels&all=1`);
+  await page.goto(`${THE_57}&height=6&all=1`);
   await settled(page);
-  const glance = page.getByTestId('hy-glance');
-  /** Steps the first level from `from` up (then down) that has another choice. */
-  const stepLevel = (from: number) => async (): Promise<void> => {
+  /** Takes another place for the first row from `from` up that has one. */
+  const stepRow = (from: number) => async (): Promise<void> => {
     const height = (await text(page)).length / 2;
-    for (const level of [...Array.from({ length: height - from + 1 }, (_, i) => from + i), ...Array.from({ length: from - 1 }, (_, i) => from - 1 - i)]) {
-      const next = page.getByTestId(`hy-level-${level}`).getByRole('button', { name: /next/ });
-      if (await next.isEnabled()) { await next.click(); return; }
+    for (let row = from; row < height; row++) {
+      await page.getByTestId(`hy-row-${row}`).click();
+      const other = page.getByTestId('hy-options').locator('button[aria-pressed="false"]');
+      if (await other.count()) { await other.first().click(); return; }
     }
     throw new Error('no level has a choice');
   };
-  for (const step of [() => page.getByTestId('hy-next-all').click(), stepLevel(1), stepLevel(4), stepLevel(6), () => page.getByTestId('hy-any-all').click()]) {
-    const was = { text: await text(page), glance: await glance.innerHTML() };
+  for (const step of [() => page.getByTestId('hy-next-all').click(), stepRow(1), stepRow(3), stepRow(5), () => page.getByTestId('hy-any-all').click()]) {
+    const was = await text(page);
     await step();
-    await expect.poll(() => text(page)).not.toBe(was.text);
+    await expect.poll(() => text(page)).not.toBe(was);
     expect(await pathTypes(page)).toBe(await spelledTypes(page));
-    // the little picture follows, outlining the level-1 and level-2 supertiles; it changes with them
-    await expect(glance).toHaveAttribute('data-text', await text(page));
-    if (cells(await text(page)).slice(0, 2).join('') !== cells(was.text).slice(0, 2).join('')) await expect.poll(() => glance.innerHTML()).not.toBe(was.glance);
-    expect((await attr(page.getByTestId('hy-glance-1'), 'd')).length).toBeGreaterThan(0);
-    expect((await attr(page.getByTestId('hy-glance-2'), 'd')).length).toBeGreaterThan(0);
   }
   // a line off the path: the hierarchy shown goes through it
   const path = (await pathTypes(page)).split(' ');
@@ -703,6 +598,8 @@ test('each circuit card picked moves the chooser, the path and the pictures to a
       const card = cards.nth(i);
       const key = await attr(card, 'data-key');
       const was = await text(page);
+      const views = async (): Promise<string[]> => [await page.getByTestId('hy-picture').innerHTML(), await page.getByTestId('hy-stack').innerHTML(), await page.getByTestId('hy-removed').innerHTML()];
+      const before = await views();
       await card.locator('button').click();
       await expect(card.locator('button')).toHaveAttribute('aria-pressed', 'true');
       // the hierarchy shown gives the circuit picked, and every view follows it
@@ -712,10 +609,13 @@ test('each circuit card picked moves the chooser, the path and the pictures to a
       seen.add(now);
       if (i > 0) expect(now).not.toBe(was);
       expect(await pathTypes(page)).toBe(await spelledTypes(page));
-      await expect(page.getByTestId('hy-glance')).toHaveAttribute('data-text', now);
-      await expect(page.getByTestId('hy-left')).toHaveAttribute('data-focus', key);
-      await expect(page.getByTestId('hy-left').getByTestId('hy-passing')).toHaveAttribute('data-key', key);
-      await expect(page.getByTestId('hy-nested')).toBeVisible();
+      await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-key', key);
+      await expect(page.getByTestId('hy-shifted')).toHaveAttribute('data-tiles', String(num((await card.locator('.hy-card__name').textContent())!.split(' ')[0])));
+      // left, middle and right all change together
+      if (now !== was) {
+        const after = await views();
+        for (const [j, side] of ['left', 'middle', 'right'].entries()) expect(after[j], `${side} after card ${i}`).not.toBe(before[j]);
+      }
     }
   }
 });
@@ -727,7 +627,7 @@ test('colour is off unless asked for: grey tiles, ink circuits, the picked one i
   const cardTones = (): Promise<string[]> => strandCards(page).evaluateAll((els) => els.map((e) => (e as HTMLElement).style.getPropertyValue('--tone')));
   expect(new Set(await cardTones())).toEqual(new Set(['var(--text)']));
   await expect(page.getByTestId('hy-picture').locator('.hy-tiles:not(.is-muted)')).toHaveCount(0);
-  await expect(page.getByTestId('hy-left').locator('.hy-super:not(.is-muted)')).toHaveCount(0);
+  await expect(page.getByTestId('hy-shifted').locator('.hy-base:not(.is-muted)')).toHaveCount(0);
   for (const fill of await page.getByTestId('hy-flow').locator('.wk-flow__dot').evaluateAll((els) => els.map((e) => e.getAttribute('fill')))) expect(fill).toBe('var(--panel-2)');
   await strandCards(page).nth(1).locator('button').click();
   expect(await cardTones()).toEqual(['var(--muted)', 'var(--accent)', ...Array((await strandCards(page).count()) - 2).fill('var(--muted)')]);
@@ -744,18 +644,17 @@ test('colour is off unless asked for: grey tiles, ink circuits, the picked one i
   await expect(page).not.toHaveURL(/colour=/);
 });
 
-test('the layers forgotten are greyed in the chooser, the path and the small picture, and follow Forget', async ({ page }) => {
+test('forgetting greys the bottom of the stack: the tile, then L1 too, and the next type up is the tile', async ({ page }) => {
   await page.goto(`${THE_57}&height=6`);
   await settled(page);
   for (const layers of [1, 2]) {
     await page.getByTestId(`hy-layers-${layers}`).click();
-    for (const level of [0, 1, 2, 3]) await expect(page.getByTestId(`hy-row-${level}`)).toHaveAttribute('data-forgotten', String(level <= layers));
+    for (const row of [0, 1, 2, 3]) await expect(page.getByTestId(`hy-row-${row}`)).toHaveAttribute('data-forgotten', String(row < layers));
+    await expect(page.getByTestId(`hy-row-${layers}`)).toHaveClass(/is-base/);
+    // the type of the first row kept is the tile on the right
+    await expect(page.getByTestId('hy-removed-name')).toContainText(`L${layers} as the tile`);
     const greyed = await page.getByTestId('hy-flow-path').locator('circle').evaluateAll((els) => els.map((e) => e.classList.contains('is-forgotten')));
     expect(greyed).toEqual(greyed.map((_, k) => k < layers));
-    await expect(page.getByTestId('hy-glance-1')).toHaveAttribute('data-forgotten', String(layers >= 2));
-    await page.getByTestId('hy-by-levels').click();
-    for (const level of [1, 2, 3]) await expect(page.getByTestId(`hy-level-${level}`)).toHaveAttribute('data-forgotten', String(level <= layers));
-    await page.getByTestId('hy-by-nested').click();
   }
 });
 
@@ -768,14 +667,11 @@ test('every view of the hierarchy reaches its top level, at each height and with
       for (const layers of ['1', '2']) {
         await page.getByTestId(`hy-layers-${layers}`).click();
         expect((await text(page)).length / 2).toBe(height);
-        // the nested picture, its rows, the ancestor stacks path and the chooser by level all go up to the height
+        // the nested picture, its rows and the ancestor stacks path all go up to the height
         await expect(page.getByTestId('hy-nested')).toHaveAttribute('data-top', String(height));
         await expect(page.getByTestId(`hy-row-${height}`)).toBeVisible();
+        await expect(page.getByTestId(`hy-row-${height + 1}`)).toHaveCount(0);
         expect((await pathTypes(page)).split(' ')).toHaveLength(height + 1);
-        await page.getByTestId('hy-by-levels').click();
-        await expect(page.getByTestId(`hy-level-${height}`)).toBeVisible();
-        await expect(page.getByTestId(`hy-level-${height + 1}`)).toHaveCount(0);
-        await page.getByTestId('hy-by-nested').click();
       }
     }
   }
