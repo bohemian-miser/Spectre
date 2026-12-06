@@ -48,7 +48,7 @@ checked against the build that missed).
 | short | 4 | 6 | 6 | 3 | 0 | 0 |
 | not forecast | 3 | 0 | 0 | 0 | 0 | 0 |
 | unexplained monster | 2 | 2 | 0 | 3 | 0 | 0 |
-| missed | 12 | 0 | 0 | 7 | 0 | 0 |
+| missed | 12 | 0 | 1 | 7 | 0 | 0 |
 
 (023468 at level 9, the others at level 8.)
 
