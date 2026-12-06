@@ -23,7 +23,7 @@
 .sh-vec-row { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 8px; align-items: center; }
 .sh-vec-label { font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .sh-vec { display: flex; flex-wrap: wrap; gap: 1px; }
-.sh-vec span { min-width: 22px; height: 20px; padding: 0 2px; display: inline-grid; place-items: center; font-size: 0.68rem; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 3px; }
+.sh-vec span { color: #111; min-width: 22px; height: 20px; padding: 0 2px; display: inline-grid; place-items: center; font-size: 0.68rem; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: 3px; }
 .sh-vec span.is-bad { outline: 2px solid var(--danger); outline-offset: -2px; }
 .sh-table { border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
 .sh-table th, .sh-table td { border-bottom: 1px solid var(--line); padding: 4px 10px; text-align: right; }
