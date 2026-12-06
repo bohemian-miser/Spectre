@@ -27,25 +27,34 @@ its number of families is finite.
   out a finite-state route. The routing of strands on crossing addresses
   looks like a finite machine: about 120 distinct residuals per level in
   140000001 through level 10, against pieces that grow 4.24 times a level
-  (§4.3), and §4.4 gives the combinations scanned so far. §4.5 proves that such a
-  machine, once it repeats, makes everything above repeat. What is missing
-  is a proof that the machine is closed under one substitution step (§4.6).
-  That is a finite computation in principle. It is not done here, and §4.6
-  says why it is not routine.
+  (§4.3); §4.4 gives the combinations scanned so far. §4.5 proves that such
+  a machine, once it repeats, makes everything above repeat.
+- **What is missing.** A proof that the machine is closed under one
+  substitution step. §4.7 makes that a finite check, through a fixed-point
+  equation for where strands leave a supertile (Proposition 5), and runs it.
+  The check does not pass on the classes read off the build. Those classes
+  are deterministic and repeat every two levels at the top in 140000001.
+  But they do not fix the exact routing: maps with the same structure down
+  to level 3 still differ at levels 1 and 2. The machine, if it exists, has
+  states hidden at the bottom, which a build to level 9 does not fix. In
+  120000001 even the top has not settled by level 9.
 
 Each statement below is marked **proved** (a proof is written here),
 **computed** (an exact computation to a stated level, with the script that
 runs it), or **observed** (a regularity of the computed levels, not
 proved).
 
-Module: [`machineClasses.ts`](../web/src/pages/foundations/machineClasses.ts)
-(tests: [`machineClasses.test.ts`](../web/src/pages/foundations/__tests__/machineClasses.test.ts)).
+Modules: [`machineClasses.ts`](../web/src/pages/foundations/machineClasses.ts),
+[`routeStore.ts`](../web/src/pages/foundations/routeStore.ts),
+[`machineClosure.ts`](../web/src/pages/foundations/machineClosure.ts)
+(tests in `src/pages/foundations/__tests__/`).
 Scripts: [`no-monsters-table.ts`](../web/circuit-classes/no-monsters-table.ts)
 (the family table),
 [`no-monsters-machine.ts`](../web/circuit-classes/no-monsters-machine.ts)
 (the residual scan),
 [`edge-machine.ts`](../web/circuit-classes/edge-machine.ts) (residuals,
-refinement). Data: [`families.json`](../web/public/data/foundations/hex-023468/families.json),
+refinement), [`no-monsters-closure.ts`](../web/circuit-classes/no-monsters-closure.ts)
+(the closure check). Data: [`families.json`](../web/public/data/foundations/hex-023468/families.json),
 `web/circuit-classes/data/no-monsters/machine-K9.jsonl`.
 
 ---
@@ -377,7 +386,15 @@ see.
 of about 98 states from level 4 up. Levels 1 to 3 are transient: the
 classes reaching them split further. This is evidence, not proof. A class
 could split at a depth the build does not reach, and level 10 leaves only
-two or three levels to compare.
+two or three levels to compare. §4.7 shows that these classes are the
+machine's skeleton: they do not fix the exact routing.
+
+Read off a level-8 build (levels below 4 ignored, depth 3), they form a
+deterministic machine (`no-monsters-build-machine.ts`). Checked against a
+level-9 build it has not seen, it gives each level-9 residual's moves
+correctly: 258 residuals with a row are classes of the machine with the same
+moves. The 56 that are not all lie at level 8, one below the new build's
+top, where the level-8 build has only its top.
 
 ### 4.4 Every combination at level 9
 
@@ -489,28 +506,158 @@ The check is finite in principle:
 - deciding whether a composite state equals a state of Q is a
   bisimulation on finite graphs.
 
-It is not routine, and it is not done here. The composition includes the
-seam runs, which iterate two involutions until the strand leaves the weld,
-an unbounded number of times. Computing the iterate as a machine is an
-induction of the Rauzy type, as for interval exchanges: the run's first
-return to a piece is renormalised level by level. Whether that induction
-closes up is the content of the conjecture. The data say it does, for every
-combination checked, after three or four levels.
+The composition includes the seam runs, which iterate two involutions until
+the strand leaves the weld, an unbounded number of times. §4.7 turns that
+iteration into a fixed-point equation, which makes the closure a finite
+check, and runs the check.
 
 A self-similar seam meander of this kind is exactly where algebraic growth
 rates outside the tiling's field come from: the eigenvalues of a periodic
 Rauzy-type path. That fits the cubic of 140000001.
 
+### 4.7 The closure check, built and run
+
+**Exit maps.** Inside a level-(K + 1) supertile of type T, let E(s.e → s2.e2)
+send each crossing of child s's edge e to the crossing of child s2's border
+edge e2 by which the strand entering child s there leaves T. Let M_s be child
+s's own routing and rev the reversal across a weld. Then
+
+    E(s.e → s2.e2) = M_s(e → e2)                         if s2 = s and e2 is on T's border
+                   ∪ ⋃_f  M_s(e → f) ; rev ; E(s3.f3 → s2.e2)    over edges f of s welded to s3.f3
+
+**Proposition 5 (proved).** The exit maps are the only solution of this
+system on every crossing that lies on a route. The parent's own routing one
+level down is E between the child edges its edges are made of.
+
+*Proof.* Follow a route back from its exit. At the last crossing the
+equation's first term fixes E. At each earlier crossing the second term
+gives the value at the next one. Crossings on circuits are on no route and
+take no part. The second statement is the definition of the parent's
+border (`period.ts`). ∎
+
+The seam runs are inside the equation, as the E on its right-hand side:
+nothing is iterated.
+
+**The finite check.** Name every map by its depth-d class. Fix a base
+height hb, and suppose two things.
+
+1. The classes form a deterministic machine above hb: each class has one
+   row of moves, and one exact map at hb.
+2. For every equation, the two sides unfold through the rows with the same
+   moves at every depth, and their exact maps at hb agree, checked
+   coinductively over pairs of sets of terms.
+
+Then, by induction on height from hb, the equations hold at every height.
+By Proposition 5, children that are the machine's unfoldings of a top tuple
+give a parent that is again one. With the top tuple's period, that is (M)
+and (Φ) for every level.
+
+`checkClosure` in
+[`machineClosure.ts`](../web/src/pages/foundations/machineClosure.ts) runs
+the check (tests in `machineClosure.test.ts`).
+[`no-monsters-closure.ts`](../web/circuit-classes/no-monsters-closure.ts)
+does the rest:
+
+- it builds the routing to level 9;
+- it builds the exit maps of the level-8 and level-9 supertiles (one of each
+  parity);
+- it interns every map with its sub-maps
+  ([`routeStore.ts`](../web/src/pages/foundations/routeStore.ts),
+  [`exit-maps.ts`](../web/circuit-classes/exit-maps.ts)).
+
+The parent's routing one level down came out as the very exit-map nodes, as
+Proposition 5 says: 58 of 58 at level 7.
+
+**Computed: the check does not pass, and why.** 140000001, depth d = 3,
+base height hb = 7, routing to level 9:
+
+| | |
+|---|---|
+| top tuple, level 9 against level 7 | 188 of 188 routings in the same class |
+| classes with rows | 152; 2 classes with two different rows |
+| classes reachable from the top tuple | 102, of which 4 have no row |
+| classes with two different exact maps at hb | 90 |
+| equations | 3,160 |
+| pairs explored | 218 |
+| move mismatches | 65 |
+| exact-map mismatches | 66 |
+
+So the classes of §4.3, about 98 from level 4, are deterministic and
+periodic at the top. They are not the machine the routing is an unfolding
+of. A class read to depth d does not fix the exact map at a given height.
+For each height h and depth d, the table below shows the classes, the maps,
+and how many maps share a class with a different map (routing and exit maps
+of the level-8 and level-9 supertiles together):
+
+| depth d | h = 5 | h = 6 | h = 7 | h = 8 |
+|---|---|---|---|---|
+| 1 | 88 / 437 (349) | 92 / 341 (249) | 172 / 287 (115) | 140 / 167 (27) |
+| 3 | 350 / 437 (87) | 113 / 341 (228) | 197 / 287 (90) | 152 / 167 (15) |
+| 4 | 437 / 437 | 289 / 341 (52) | 199 / 287 (88) | 154 / 167 (13) |
+| 5 | 437 / 437 | 341 / 341 | 272 / 287 (15) | 154 / 167 (13) |
+| 6 | 437 / 437 | 341 / 341 | 287 / 287 | 167 / 167 |
+
+At every height the class fixes the map only once it reads down to level
+2 or 1. Two maps with the same structure in every level above that still
+differ in how their sub-pieces at the lowest levels connect.
+
+This is not a contradiction with a finite machine. A machine can have two
+states whose moves look alike at every depth and that differ only in what
+they put out at the bottom. Such states are invisible to classes read from
+above, and finitely many levels do not fix them: the smallest machine
+consistent with a build is underdetermined. What the check shows is that
+the classes of §4.3 are a projection of the machine, its skeleton. They
+cannot stand in for it in a proof, and the hidden part sits exactly at the
+bottom levels.
+
+**120000001.** On the same run:
+
+| | |
+|---|---|
+| exact-map mismatches | 27 |
+| classes reachable from the top tuple without a row | 124 |
+| top tuple, level 9 against level 7 | 0 of 184 routings in the same class |
+
+The top tuple is not yet periodic by level 9. With the classes of §4.3
+(`no-monsters-top.ts`, levels below 4 ignored), the top routings of levels
+7 and 9 agree to depth 2 at most (100 of 184), levels 6 and 9 (a period of 3) to depth 1 or 2 for 53, and levels 7 and 8 to depth 1 for only 32.
+140000001's agree to depth 3. This is the combination whose last family
+appears at level 7 (§2) and where the crossing map φ of
+[`HARMONIC_PROOF.md`](https://github.com/bohemian-miser/Spectre/blob/harmonic-proof/docs/HARMONIC_PROOF.md)
+fails. Its routing is still settling at the top of the build.
+
+**φ and the residual classes.**
+
+- **What φ is.** φ is a map on the crossings of level-f edges. Its symbols
+  are a level-f arc with its radius-6 patch, a bottom-local object.
+- **What the residual classes are.** They are read from the top: one
+  residual is everything the strands do between two pieces of a supertile's
+  edges, a whole meander included.
+- **Neither refines the other.** The classes forget the bottom, which the
+  table above shows is where the routing's hidden state is. The symbols
+  forget the top, which is where 120000001's meanders round a corner need a
+  whole run as one unit.
+- **What a finite description would be.** On this evidence, the product of
+  the two: a residual class at the top, carrying a φ-like state for the
+  bottom levels. The closure check of this section would run unchanged on
+  such a product machine. Building the product, a skeleton class split by
+  its bottom behaviour, is the next step. It is not done.
+
 ---
 
 ## 5. Open
 
-1. **Closure of the machine under F** (§4.6), for any one combination. With
-   it, (M) and (Φ) hold, §4.5 applies, and the family count and the last
-   new level are computed rather than observed. The first candidate is
-   000000000, whose distinct residuals alternate exactly
-   (81, 102, 81, 102 at levels 3 to 6) and whose harmonics are exact
-   address shifts (`2026-12-05` note).
+1. **A machine that passes the closure check of §4.7**, for any one
+   combination. The classes read from above are its skeleton. The states
+   have to be split further by what they do at the bottom two levels:
+   their exact maps there, or a φ-like state. Then `checkClosure` decides
+   closure as it stands. With closure, (M) and (Φ) hold, §4.5 applies, and
+   the family count and the last new level are computed rather than
+   observed. The first candidates:
+   - 140000001, whose top already repeats;
+   - 000000000, whose distinct residuals alternate exactly (81, 102, 81,
+     102 at levels 3 to 6) and whose harmonics are exact address shifts
+     (`2026-12-05` note).
 2. **The return-map recursion** of §4.5, turned from a sketch into a
    statement about the repository's harmonics. The machine's notion of
    "the same circuit p levels up" has to be shown to agree with the
@@ -525,7 +672,9 @@ Rauzy-type path. That fits the cubic of 140000001.
    the machine. It is not shown.
 5. **The constants of Proposition 4**, which would turn "a late monster is
    large" into a number of tiles.
-6. **More levels** for the residual scan. Level 10 for one combination takes
+6. **120000001**, whose top tuple has not settled by level 9 (§4.7): a
+   build to 11 or 12 would show whether it settles, and with what period.
+7. **More levels** for the residual scan. Level 10 for one combination takes
    about 20 minutes and 2 GB here; level 12 needs about 16 times the memory
    (a CPU machine with 64 GB, no GPU).
 
@@ -539,7 +688,9 @@ node_modules/.bin/vite-node circuit-classes/no-monsters-table.ts -- 023468
 NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-machine.ts -- 9 3 all
 node_modules/.bin/vite-node circuit-classes/no-monsters-machine-summary.ts
 NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-top.ts -- 140000001 7 2 4
-npx vitest run src/pages/foundations/__tests__/machineClasses.test.ts
+NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-closure.ts -- 140000001 8 3 7
+NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/no-monsters-exits.ts -- 140000001 7 3
+npx vitest run src/pages/foundations/__tests__/machineClasses.test.ts src/pages/foundations/__tests__/machineClosure.test.ts
 ```
 
 The table takes seconds, from the sweep's committed output. The scan at
