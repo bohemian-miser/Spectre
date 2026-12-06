@@ -53,6 +53,7 @@ export default defineConfig({
         pieces: resolve(__dirname, 'pieces.html'),
         breakdowns: resolve(__dirname, 'breakdowns.html'),
         hierarchies: resolve(__dirname, 'hierarchies.html'),
+        ancestry: resolve(__dirname, 'ancestry.html'),
         legacy: resolve(__dirname, 'legacy.html'),
         widgets: resolve(__dirname, 'widgets.html'),
       },
