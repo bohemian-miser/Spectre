@@ -20,12 +20,12 @@ export interface Pick { readonly level: number; readonly length: number; readonl
 
 export interface Setup { readonly states: readonly State[]; readonly u: Unfolder; readonly circuits: readonly Pick[] }
 
-export function setup(combo: string): Setup {
-  const states = run(RULE, [...combo].map(Number), TOP).states;
+export function setup(combo: string, rule: readonly number[] = RULE, top = TOP): Setup {
+  const states = run([...rule], [...combo].map(Number), top).states;
   const u = new Unfolder(states);
   const seen = new Set<string>();
   const circuits: Pick[] = [];
-  for (let level = 2; level <= TOP; level++) {
+  for (let level = 2; level <= top; level++) {
     for (const c of u.circuits(level, 'Delta')) {
       const length = u.length(level, 'Delta', c);
       const k = `${length}`;
