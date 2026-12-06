@@ -275,6 +275,14 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Every stack of supertiles a circuit can sit in, and what is left when one or two layers are removed from the bottom.',
   },
   {
+    id: 'ancestry',
+    label: 'Ancestry',
+    short: 'Ancestry',
+    entry: 'ancestry.html',
+    status: 'ready',
+    blurb: 'A circuit\'s tiles coloured by how many distinct short addresses each has over the hierarchies the circuit sits in.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
