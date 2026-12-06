@@ -9,11 +9,12 @@ are never seen that way:
    of a supertile at every level, so that no finite supertile holds it;
 2. an **infinite strand**, which never closes.
 
-This document classifies the infinite seams, checks every circuit across
-them in every combination, and says what is known about infinite strands.
+This document classifies the infinite seams, checks the circuits across
+them in level-5 patches of every combination, and says what is known
+about infinite strands.
 Each statement is marked **proved** (a proof is written here or cited),
-**computed** (an exact computation, with the script that does it),
-**sampled**, or **observed** (a regularity of the computed levels, not
+**computed** (an exact computation, with the script that does it), or
+**observed** (a regularity of the computed levels, not
 proved).
 
 ## The answer
@@ -25,7 +26,7 @@ proved).
 | Seam configurations a tiling can have | none, one bi-infinite wall, or one star with three walls | proved, given the limit shape (§2.4) |
 | Share of tilings with an infinite seam | 0 | proved |
 | Straddling circuits outside the born words | none | proved (§3.1); checked in all 320 combinations (§3.3) |
-| Straddling circuits outside the sweep's families | none outside a family; 1,248 straddling closings in 92 combinations are words the sweep merges into another circuit's place | computed (§3.3, §3.4) |
+| Straddling circuits outside the sweep's families | none outside a family; 96 of the 1,870 straddling words (92 combinations) are words the sweep merges into another word's place | computed (§3.3, §3.4) |
 | Share of chords on infinite strands | lim tails(L), at most tails(10) = 0.024 to 0.762 | proved (bound), computed (numbers) |
 | That share is 0 | not proved for any combination | open |
 | Infinite strands exist at all | not proved for any combination | open |
@@ -224,8 +225,9 @@ words.
   patch;
 - every one is born inside a single supertile by level 8: there is no
   straddling word outside the born words;
-- every one closes in a place the sweep classified, so every one is counted
-  in a family of the sweep's table. 35 combinations meet 2 families along
+- every one closes in a place the sweep classified, so the sweep counts
+  every one in a family of its table (a merged word, §3.4, in the family
+  of the word its place is read as). 35 combinations meet 2 families along
   their seams, 158 meet 3, 43 meet 4, 78 meet 5 and 6 meet 6 (671 chains and
   471 nuggets in all);
 - the largest is the 21,705-tile harmonic of the 447 in 140000001 (Psi³
@@ -240,7 +242,7 @@ each).
 
 No straddling circuit is a monster: none is outside the born words, and
 none is outside the families of the sweep, with the proviso of §3.4 that
-1,248 of them are words the sweep does not list on their own.
+96 of them are words the sweep does not list on their own.
 
 ### 3.4 The sweep merges words that close in one place
 
@@ -272,11 +274,11 @@ tiles):
 
 The merged words are small and early: 6 tiles at level 4 (80
 combinations), 3 tiles at level 1 (36), 6 at 1 (18), 15 at 4 (10), 12 at 3
-(10), and five more of 42 to 114 tiles at levels 4 and 5. Of the
-straddling closings, 1,248 in 92 combinations are merged words: the 6-tile
-word at level 4 (1,040) and the 15-tile word at level 4 (130) account for
-most. Each is listed per combination in `seams-tails.json` (`merged`, with
-the sweep circuit it is read as).
+(10), and 8 more of 42 to 114 tiles at levels 4 and 5. Of the 1,870
+straddling words, 96 (in 92 combinations) are merged words: the 6-tile
+word at level 4 in 80 combinations, the 15-tile word at level 4 in 10, and
+6 of 60 to 114 tiles at level 5. Each is listed per combination in
+`seams-tails.json` (`merged`, with the sweep circuit it is read as).
 
 The family table of [`NO_MONSTERS.md`](NO_MONSTERS.md) counts places'
 names, so it can under-count distinct circuits where words are merged. A
@@ -396,7 +398,8 @@ combination. Its share is 0 whatever it is (Proposition 5).
   every length occur, compactness of the hull gives a tiling whose origin
   strand is longer than any bound in both directions, so infinite. That
   circuits of every length occur is the chain going on for ever, observed
-  to level 9 (12 in two combinations on the GPU), not proved. No
+  to level 9 in every combination (to 12 in 140000001, to 15 in 110000001
+  and 111000001 on the GPU), not proved. No
   certificate here or in [`TAIL_FATES.md`](TAIL_FATES.md) is a proof.
 - **That there are finitely many kinds of infinite strand.** It would
   follow from the machine of [`NO_MONSTERS.md`](NO_MONSTERS.md) §4.5.
