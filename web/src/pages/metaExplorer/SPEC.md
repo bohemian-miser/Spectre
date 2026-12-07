@@ -314,7 +314,11 @@ at that.
 ## Drawing resolution
 
 Lines are curves. `MetaTiling.samples` sets how many segments each child
-line is drawn with. A strand of K child lines has K × samples segments at
+line is drawn with: one number for all, or a rule per line (`Samples` in
+`cluster.ts`). The page uses `lineSamples(unit)` (`view/engine.ts`): as many
+segments as keep the polyline within 0.2 px of the cubic at both ends of the
+morph, so a short U-turn takes one or two and a line across a hexagon about
+twenty-five. `MorphLine.starts` says where each child line begins. A strand of K child lines has K × samples segments at
 the end of its morph and `samples` at the start of the next, so the two
 polylines of one curve differ by their sampling error at a level switch.
 The tests compare points on the curves.

@@ -17,7 +17,7 @@
 import type { HexType } from '../../core';
 import type { Chain } from './address';
 import type { Borders, End } from './borders';
-import { buildCluster, type MorphCell, type MorphCluster } from './cluster';
+import { buildCluster, type MorphCell, type MorphCluster, type Samples } from './cluster';
 import { lineShape, sidesApart, type LineShape } from './curves';
 import { Layout, type Placed } from './layout';
 import { crossingOn, edgeEnds, fineKey, fx, fy, inwardNormal, type Motion } from './lattice';
@@ -112,8 +112,8 @@ export class MetaTiling {
   private readonly layouts = new Map<number, Layout>();
   private readonly morphs = new Map<number, MorphLevel>();
 
-  /** `samples`: segments each child line is drawn with. */
-  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples = 12) {}
+  /** `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`). */
+  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12) {}
 
   layout(level: number): Layout {
     let l = this.layouts.get(level);

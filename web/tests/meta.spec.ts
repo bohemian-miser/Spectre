@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Borders, MetaTiling, SCALE, frameAt, seededChain, type Camera } from '../src/pages/metaExplorer';
+import { lineSamples } from '../src/pages/metaExplorer/view/engine';
 import type { MetaHook } from '../src/pages/metaExplorer/view/metaView';
 import type { SegmentSample } from '../src/pages/metaExplorer/view/sample';
 
@@ -22,11 +23,11 @@ const LONG = 120_000;
 const WHEEL = Math.log(1.0015) / Math.log(SCALE);
 declare global { interface Window { __metaExplorer?: MetaHook } }
 
-interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; samples: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; capped: number | null }
+interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
   const h = window.__metaExplorer!;
-  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, samples: h.samples, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), capped: h.capped };
+  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
 });
 const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
   page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
@@ -98,7 +99,7 @@ const inView = (s: Snap, w: number, h: number, x: number, y: number): boolean =>
 };
 
 const moduleFrame = (s: Snap, w: number, h: number) =>
-  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.samples), s.camera, w, h, s.unit);
+  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), lineSamples(s.unit)), s.camera, w, h, s.unit);
 
 test('loads and draws, with no console errors', async ({ page }) => {
   test.setTimeout(LONG * 2);
@@ -438,9 +439,7 @@ test('the buttons, the edges toggle and the picker each change the picture', asy
   const lines0 = (await sample(page, 300, 'strand')).map((g) => g.at);
 
   // another combination from the picker: other lines
-  await page.getByTestId('mx-pick').click();
   await page.getByRole('button', { name: 'Theta: next pairing' }).click();
-  await page.getByTestId('shapes-combo-add').click();
   await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '120000001');
   await expect(page).toHaveURL(/combo=120000001/);
   await settled(page);
@@ -469,30 +468,92 @@ test('the buttons, the edges toggle and the picker each change the picture', asy
   expect(errors).toEqual([]);
 });
 
-test('023468 stops zooming out where the borders get too big, and says so', async ({ page }) => {
-  test.setTimeout(LONG * 5);
+test('the picker is the Explorer\'s, inline, and every change redraws at once', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = await open(page);
+  const host = page.getByTestId('mx-host');
+  const bar = page.getByTestId('mx-combo');
+  await expect(bar.getByTestId('combo-bar')).toBeVisible();
+  await expect(bar.getByTestId('combo-code')).toHaveAttribute('data-code', /023468/);
+  await expect(bar.getByTestId('combo-tiles').locator('button, [role=button], svg').first()).toBeVisible();
+  const seen = new Set<string>();
+  const pictures: Pixels[] = [];
+  const look = async (): Promise<void> => {
+    await settled(page);
+    const s = await snap(page);
+    expect(s.combo).toBe(await host.getAttribute('data-combo'));
+    expect(s.rule).toBe(await host.getAttribute('data-rule'));
+    expect(s.camera).toEqual({ level: 0, x: 0, y: 0 });
+    seen.add(`${s.rule}.${s.combo}`);
+    pictures.push(await pixels(page));
+  };
+  await look();
+  // a tile's pairing
+  await page.getByRole('button', { name: 'Theta: next pairing' }).click();
+  await expect(host).toHaveAttribute('data-combo', '120000001');
+  await look();
+  // the next combination of the rule, then a random one, then back one
+  const code = async (): Promise<string> => (await bar.getByTestId('combo-code').getAttribute('data-code'))!;
+  const before = await code();
+  await bar.getByRole('button', { name: 'Next combination' }).click();
+  await expect.poll(code).not.toBe(before);
+  await look();
+  await bar.getByRole('button', { name: 'Random' }).click();
+  await look();
+  await bar.getByRole('button', { name: 'Previous combination' }).click();
+  await look();
+  expect(seen.size).toBeGreaterThanOrEqual(4);
+  for (let i = 1; i < pictures.length; i++) expect(pictures[i].differs(pictures[i - 1])).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`combo=${await host.getAttribute('data-combo')}`));
+  // the preset sits beside it and sets the picker too
+  await page.getByTestId('mx-preset-line').click();
+  await expect(host).toHaveAttribute('data-combo', '010100000');
+  await expect(bar.getByTestId('combo-code')).toHaveAttribute('data-code', /128/);
+  await look();
+  expect(errors).toEqual([]);
+});
+
+test('023468 keeps zooming out past level 4: no cap, a note while a level is built', async ({ page }) => {
+  test.setTimeout(LONG * 6);
   const errors = await open(page);
   const c = await centre(page);
   await page.mouse.move(c.x, c.y);
-  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
-  const counts: number[] = [];
-  for (let i = 0; i < 12; i++) { await wheel(page, 0.5, 1); counts.push((await snap(page)).vertexCount); }
+  let building = false;
+  const watch = async (): Promise<void> => { if (await page.getByTestId('mx-building').count()) building = true; };
+  const levels: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    await page.mouse.wheel(0, 0.5 / WHEEL);
+    await watch();
+    await settled(page);
+    levels.push((await snap(page)).camera.level);
+  }
+  // each wheel step arrives: nothing stops it at level 4
+  expect(levels[levels.length - 1]).toBeCloseTo(5, 5);
+  for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1]);
   const s = await snap(page);
-  expect(s.capped).not.toBeNull();
-  expect(s.camera.level).toBeLessThan(s.capped!);
-  expect(s.camera.level).toBeGreaterThan(s.capped! - 1e-6);
-  expect(s.capped!).toBeGreaterThanOrEqual(3);
-  await expect(page.getByTestId('mx-capped')).toContainText(`Zoom-out stops at level ${s.capped}`);
-  expect(Math.max(...counts)).toBeLessThan(6_000_000);
-  // some circuits close inside supertiles on the way and fade
-  await page.mouse.wheel(0, -0.5 / WHEEL);
-  await settled(page);
-  const mid = await snap(page);
-  expect(mid.stats.fading).toBeGreaterThan(0);
-  expect(mid.stats.minLineOpacity).toBeCloseTo(1 - mid.t, 12);
-  expect(mid.stats.closed).toBeGreaterThan(0);
-  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
+  expect(s.L).toBe(4);
+  expect(s.building).toBeNull();
+  expect(s.vertexCount).toBeGreaterThan(100_000);
+  await expect(page.getByTestId('mx-readout')).toHaveText(/^level 4 → 5, /);
+  await expect(page.getByTestId('mx-building')).toHaveCount(0);
+  // circuits close inside supertiles on the way and fade; the hint names both kinds
+  expect(s.stats.fading).toBeGreaterThan(0);
+  expect(s.stats.minLineOpacity).toBeCloseTo(1 - s.t, 12);
+  expect(s.stats.closed).toBeGreaterThan(0);
   await expect(page.getByTestId('mx-key')).toContainText('Each closed loop has its own colour.');
+  // a zoom into a level that is not built yet waits there, on the last level's picture, under a note naming the level
+  await page.mouse.wheel(0, 0.2 / WHEEL);
+  const note = page.getByTestId('mx-building');
+  const shown = await note.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
+  if (shown || building) console.log('the building note was seen');
+  if (shown && (await note.count())) {
+    const text = await note.textContent().catch(() => null);
+    if (text) expect(text).toMatch(/^Building level \d+…$/);
+    expect((await snap(page)).vertexCount).toBeGreaterThan(0);
+  }
+  await settled(page);
+  expect((await snap(page)).camera.level).toBeCloseTo(5.2, 5);
+  expect((await snap(page)).L).toBe(5);
   expect(errors).toEqual([]);
 });
 

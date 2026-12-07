@@ -31,10 +31,27 @@ import { lineShape, linePoint, sidesApart, type LineShape } from './curves';
 import { compose, crossingOn, edgeEnds, fineKey, fx, fy, inGap, inwardNormal, type Fine, type Motion } from './lattice';
 import { clusterShape, simApply, type Sim } from './shape';
 
+/**
+ * How many segments a child line is drawn with: one number for every line,
+ * or a rule given the child line (in the level-L frame), the supertile's
+ * line it is part of (in the supertile's own frame; null for a circuit
+ * closed inside) and the share of that line's length this child line makes.
+ */
+export type Samples = number | ((from: LineShape, to: LineShape | null, share: number) => number);
+
+const countOf = (s: Samples, from: LineShape, to: LineShape | null, share: number): number =>
+  (typeof s === 'number' ? s : Math.max(1, Math.floor(s(from, to, share))));
+
+/** A line's length, roughly: between its chord and its control polygon. */
+const roughLength = (l: LineShape): number =>
+  (Math.hypot(l.qx - l.px, l.qy - l.py) + Math.hypot(l.c[0] - l.px, l.c[1] - l.py) + Math.hypot(l.c[2] - l.c[0], l.c[3] - l.c[1]) + Math.hypot(l.qx - l.c[2], l.qy - l.c[3])) / 2;
+
 export interface MorphLine {
   /** x, y per point; the same number of points in both. */
   readonly from: Float64Array;
   readonly to: Float64Array;
+  /** The point each child line starts at, and last the final point: piece k is points starts[k] to starts[k + 1]. */
+  readonly starts: Int32Array;
   /** For a strand: per point, the parameter of the supertile's line it goes to (0 at the first end, 1 at the second). */
   readonly along: Float64Array | null;
   /** The child lines in order: slot, type and the border positions entered and left by. */
@@ -119,7 +136,7 @@ export interface ClusterInput {
   /** From the level-(L + 1) frame to the level-L frame. */
   readonly sim: Sim;
   /** Segments per child line. */
-  readonly samples: number;
+  readonly samples: Samples;
 }
 
 export function buildCluster(borders: Borders, input: ClusterInput): MorphCluster {
@@ -301,9 +318,6 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
   const oHi = offsets(hi[type]);
   for (const r of comp.routes) {
     const pieces = piecesOf(r.enters);
-    const K = pieces.length;
-    const n = K * samples + 1;
-    const lf = new Float64Array(2 * n), lt = new Float64Array(2 * n);
     const a = edgeOfPos(oHi, r.from), b = edgeOfPos(oHi, r.to);
     const va = crossings[a.j][a.i], vb = crossings[b.j][b.i];
     // the supertile's own line, in its own frame
@@ -313,9 +327,16 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
     crossingOn(sb.start, sb.end, b.i, hi[type].perEdge[b.j], pb, 0);
     const na = inwardNormal(sa.start, sa.end, at), nb = inwardNormal(sb.start, sb.end, at);
     const big = lineShape(pa[0], pa[1], pb[0], pb[1], na.x, na.y, nb.x, nb.y, sidesApart(a.j, b.j));
-    pieces.forEach((piece, k) => {
-      const small = childLine(piece.slot, piece.type, piece.p, piece.q);
-      for (let i = k === 0 ? 0 : 1; i <= samples; i++) linePoint(small, i / samples, lf, 2 * (k * samples + i));
+    const smalls = pieces.map((piece) => childLine(piece.slot, piece.type, piece.p, piece.q));
+    const lengths = typeof samples === 'number' ? null : smalls.map(roughLength);
+    const whole = lengths ? lengths.reduce((x, y) => x + y, 0) : 1;
+    const starts = new Int32Array(pieces.length + 1);
+    smalls.forEach((small, k) => { starts[k + 1] = starts[k] + countOf(samples, small, big, lengths && whole > 0 ? lengths[k] / whole : 1); });
+    const n = starts[pieces.length] + 1;
+    const lf = new Float64Array(2 * n), lt = new Float64Array(2 * n);
+    smalls.forEach((small, k) => {
+      const count = starts[k + 1] - starts[k];
+      for (let i = k === 0 ? 0 : 1; i <= count; i++) linePoint(small, i / count, lf, 2 * (starts[k] + i));
     });
     // point i of the chain goes to the point of the supertile's line the same share of the way along, by length
     const ls = alongByLength(lf, n, big);
@@ -326,27 +347,30 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
     // the ends are the border's own points, bit for bit
     lf[0] = F[2 * va]; lf[1] = F[2 * va + 1]; lt[0] = T[2 * va]; lt[1] = T[2 * va + 1];
     lf[2 * n - 2] = F[2 * vb]; lf[2 * n - 1] = F[2 * vb + 1]; lt[2 * n - 2] = T[2 * vb]; lt[2 * n - 1] = T[2 * vb + 1];
-    strands.push({ from: lf, to: lt, along: ls, pieces, ends: { p: r.from, q: r.to } });
+    strands.push({ from: lf, to: lt, starts, along: ls, pieces, ends: { p: r.from, q: r.to } });
   }
 
   const cellOfSlot = new Map(cells.map((c) => [c.slot, c]));
   const loops: MorphLine[] = [];
   for (const walk of comp.circuits) {
     const pieces = piecesOf(walk);
-    const K = pieces.length;
-    const n = K * samples + 1;
+    const smalls = pieces.map((piece) => childLine(piece.slot, piece.type, piece.p, piece.q));
+    const starts = new Int32Array(pieces.length + 1);
+    smalls.forEach((small, k) => { starts[k + 1] = starts[k] + countOf(samples, small, null, 1); });
+    const n = starts[pieces.length] + 1;
     const lf = new Float64Array(2 * n), lt = new Float64Array(2 * n);
     pieces.forEach((piece, k) => {
-      const small = childLine(piece.slot, piece.type, piece.p, piece.q);
+      const small = smalls[k];
       const cell = cellOfSlot.get(piece.slot)!;
-      for (let i = k === 0 ? 0 : 1; i <= samples; i++) {
-        const at2 = 2 * (k * samples + i);
-        linePoint(small, i / samples, lf, at2);
+      const count = starts[k + 1] - starts[k];
+      for (let i = k === 0 ? 0 : 1; i <= count; i++) {
+        const at2 = 2 * (starts[k] + i);
+        linePoint(small, i / count, lf, at2);
         carry(F, T, cell, lf[at2], lf[at2 + 1], lt, at2);
       }
     });
     lt[2 * n - 2] = lt[0]; lt[2 * n - 1] = lt[1];
-    loops.push({ from: lf, to: lt, along: null, pieces, ends: null });
+    loops.push({ from: lf, to: lt, starts, along: null, pieces, ends: null });
   }
 
   return { key: input.key, node: input.node, type, at, hand, from: F, to: T, tris: Uint32Array.from(tris), corners, sides, crossings, cells, inner: Uint32Array.from(inner), strands, loops };

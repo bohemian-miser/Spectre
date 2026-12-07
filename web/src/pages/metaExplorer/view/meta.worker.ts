@@ -32,7 +32,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   forget(L);
   post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
   for (const l of [L, L + 1, L - 1]) {
-    if (!e.drawable(l)) continue;
+    if (l < 0) continue;
     // a newer view replaces the work for the levels either side
     if (l !== L && next) return;
     let placed;
@@ -86,7 +86,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'init') {
-      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, samples: m.samples });
+      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit });
       meshes.clear(); held.clear(); next = null; anchor = 0;
       post({ type: 'tracks', anchor, ok: true, tracks: engine.tracks() });
     } else if (!engine) {

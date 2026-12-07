@@ -6,7 +6,7 @@ import { linePoint } from '../../curves';
 import { frameAt, type Camera } from '../../scene';
 import { SCALE } from '../../shape';
 import { MetaTiling } from '../../tiling';
-import { DRAW_BUDGET, MetaEngine, type Instance, type PackedMesh } from '../engine';
+import { MetaEngine, type Instance, type PackedMesh } from '../engine';
 import { localCluster } from '../local';
 import { sampleSegment } from '../sample';
 import { resolveTrack } from '../track';
@@ -122,12 +122,10 @@ describe('the camera on the page is the module\'s camera', () => {
       const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 6 });
       const anchor = { x: -200, y: 90 };
       expect(engine.reanchor(0.5, { x: 0, y: 0 }, anchor)).toBe(true);
-      for (let L = 0; L < 5; L++) {
+      for (let L = 0; L < 4; L++) {
         engine.setLevel(L);
         const tracks = engine.tracks().entries;
-        const a = tracks.find((e) => e.level === L)!, b = tracks.find((e) => e.level === L + 1);
-        // 023468 is not drawn past level 4
-        if (!b) { expect(L).toBeGreaterThanOrEqual(3); break; }
+        const a = tracks.find((e) => e.level === L)!, b = tracks.find((e) => e.level === L + 1)!;
         // the frames are turned against each other; were the view not turned too, the picture would jump
         expect(Math.abs(Math.sin(b.turn - a.turn))).toBeGreaterThan(0.05);
         const end = resolveTrack(a, L + 1 - 1e-12, anchor, UNIT), start = resolveTrack(b, L + 1, anchor, UNIT);
@@ -205,11 +203,13 @@ describe('a whole level is the plain metatile view', () => {
 });
 
 describe('limits', () => {
-  it('the line is drawn at any level', () => {
-    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT, samples: 6 });
-    for (let L = 0; L <= 40; L++) expect(engine.drawable(L)).toBe(true);
-    engine.setLevel(30);
-    expect(engine.tracks().cap).toBeNull();
+  it('the line is drawn at any level, at full resolution', () => {
+    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });
+    for (const L of [0, 1, 9, 30]) {
+      engine.setLevel(L);
+      expect(engine.tracks().entries.map((e) => e.level)).toEqual([L - 1, L, L + 1].filter((l) => l >= 0));
+      expect(engine.climbAt(L)).toBe(6);
+    }
   }, SLOW);
 
   it('the cache lists one mesh per type and level and finds which are the same', () => {
@@ -251,19 +251,33 @@ describe('limits', () => {
     }
   }, SLOW);
 
-  it('023468 stops where a border passes the budget, and says where', () => {
-    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, samples: 6 });
-    let L = 0;
-    while (engine.drawable(L + 1)) L++;
-    expect(L).toBeGreaterThanOrEqual(3);
-    expect(L).toBeLessThan(8);
-    expect(engine.crossings(L + 1)).toBeLessThanOrEqual(DRAW_BUDGET);
-    expect(engine.crossings(L + 2)).toBeGreaterThan(DRAW_BUDGET);
-    engine.setLevel(L);
-    const tr = engine.tracks();
-    expect(tr.cap).toBe(L + 1);
-    expect(tr.entries.map((e) => e.level)).toEqual([L - 1, L]);
-    expect(engine.climbAt(L)).toBeGreaterThanOrEqual(1);
+  it('023468 is never refused: where its borders grow the curves get coarser and strands are followed less far', () => {
+    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT });
+    const perLine: number[] = [], climbs: number[] = [], segments: number[] = [];
+    for (let L = 0; L <= 4; L++) {
+      engine.setLevel(L);
+      const tr = engine.tracks();
+      // the level above is always offered
+      expect(tr.entries.map((e) => e.level)).toEqual([L - 1, L, L + 1].filter((l) => l >= 0));
+      expect(tr.openAt).toBe(L + 1 + engine.climbAt(L));
+      climbs.push(engine.climbAt(L));
+      const mesh = engine.mesh(L, 'Delta');
+      segments.push(mesh.index.length / 6);
+      // segments per child line: the lines get shorter as the borders fill up, and need fewer
+      let pieces = 0;
+      for (let i = mesh.strands.start; i < mesh.strands.start + mesh.strands.count; i++) {
+        if (i === mesh.strands.start || mesh.piece[i] !== mesh.piece[i - 1] || mesh.verts[i * 4 * 11 + 10] !== mesh.verts[(i - 1) * 4 * 11 + 10]) pieces++;
+      }
+      perLine.push(mesh.strands.count / pieces);
+    }
+    expect(perLine[0]).toBeGreaterThan(8);
+    expect(perLine[4]).toBeLessThan(perLine[0] / 2);
+    expect(climbs[0]).toBe(6);
+    expect(climbs[4]).toBeGreaterThanOrEqual(1);
+    expect(climbs[4]).toBeLessThan(climbs[0]);
+    // a mesh grows with the border, but less than the number of its lines does
+    expect(segments[4] / segments[3]).toBeLessThan(engine.crossings(5) / engine.crossings(4));
+    expect(engine.crossings(5)).toBeGreaterThan(1000);
   }, SLOW);
 });
 
@@ -302,7 +316,7 @@ describe('cost', () => {
   it('reports build times and counts', () => {
     for (const [name, rule, combo, top] of [['line', LINE_RULE, LINE_COMBO, 4], ['023468 110000001', RULE, '110000001', 4]] as const) {
       const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 8 });
-      for (let L = 0; L <= top && engine.drawable(L); L++) {
+      for (let L = 0; L <= top; L++) {
         let ms = 0, segs = 0;
         const t0 = performance.now();
         engine.setLevel(L);
