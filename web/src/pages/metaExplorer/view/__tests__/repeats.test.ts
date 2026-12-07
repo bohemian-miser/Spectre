@@ -41,6 +41,7 @@ describe('levels that repeat', () => {
     expect(r).not.toBeNull();
     expect(r!.period).toBe(2);
     expect(r!.from).toBeLessThanOrEqual(4);
+    expect(r!.showTo).toBe(r!.from + 2);
     const grows = new MetaEngine({ rule: [0, 2, 3, 4, 6, 8], combo: '110000001', unit: 150, samples: 4 });
     for (let L = 0; L <= 3; L++) for (const T of HEX_TYPES) grows.mesh(L, T);
     expect(findRepeat(grows.cached())).toBeNull();

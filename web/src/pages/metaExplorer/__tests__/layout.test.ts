@@ -3,7 +3,7 @@ import { HEX_TYPES, buildSystem, det, flatten, transPt, type HexType } from '../
 import { HEX_CENTRE, HEX_OUTLINE } from '../../../lib/hexBoard';
 import { metaEdge } from '../../strongHarmonics/metaEdge';
 import { across, chainFrom, childOf, chainNode, nodeKey, periodicChain, seededChain, type Link } from '../address';
-import { Layout, PIN_REACH } from '../layout';
+import { Layout } from '../layout';
 import { STEP, facing, fineKey, fx, fy, sameMotion } from '../lattice';
 import { INFLATION, SCALE, clusterShape, handAt } from '../shape';
 import { signedArea } from './helpers';
@@ -160,7 +160,7 @@ describe('layout', () => {
       expect((((ang - want) % 60) + 60) % 60 < 1e-9 || (((ang - want) % 60) + 60) % 60 > 60 - 1e-9).toBe(true);
       // each supertile's hexagon against the mean of its children's centres, from the level below
       lo.ensure(0, 0, 60);
-      let worst = 0, sx = 0, sy = 0, near = 0;
+      let worst = 0;
       for (const p of hi.within(0, 0, 16)) {
         let cx = 0, cy = 0, m = 0, all = true;
         for (let s = 0; s < 8; s++) {
@@ -173,14 +173,10 @@ describe('layout', () => {
         if (!all) continue;
         const x = sim.re * fx(p.at) - sim.im * fy(p.at) + sim.cx, y = sim.im * fx(p.at) + sim.re * fy(p.at) + sim.cy;
         worst = Math.max(worst, Math.hypot(x - cx / m, y - cy / m));
-        if (Math.hypot(fx(p.at), fy(p.at)) <= PIN_REACH * Math.sqrt(3) + 0.01) { sx += x - cx / m; sy += y - cy / m; near++; }
       }
-      // the shift: zero on average over the chain's supertile and the two rings round it
-      expect(near).toBe(19);
-      expect(Math.hypot(sx, sy) / near).toBeLessThan(1e-12);
-      // and no supertile's hexagon is far from its children: the layouts never drift apart
+      // no supertile's hexagon is far from its children, at any distance (CANONICAL.md, and canonical.test.ts for the shift)
       worstEver = Math.max(worstEver, worst);
-      expect(worst).toBeLessThan(1.6);
+      expect(worst).toBeLessThan(1.134);
     }
   });
 

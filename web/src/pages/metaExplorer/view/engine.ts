@@ -248,9 +248,10 @@ export class MetaEngine {
 
   /**
    * Move the root to the supertile under the camera, one level below the
-   * one shown (so that zooming in starts near it too). Every frame from
-   * there up is the old one moved by a lattice motion, and what is drawn
-   * does not move. False if the camera is already on the root.
+   * one shown (so that zooming in starts near it too). The frames are laid
+   * over each other the same way whatever the root (`canonical.ts`), so
+   * each is the old one moved by a lattice motion and what is drawn does
+   * not move. False if the camera is already on the root.
    */
   reroot(L: number, cam: Camera): boolean {
     const level = Math.max(0, L - 1);
@@ -277,7 +278,7 @@ export class MetaEngine {
     }
     this.names.clear();
     this.chain = r.chain;
-    this.tiling = new MetaTiling(r.chain, this.borders, 1, r.sims);
+    this.tiling = new MetaTiling(r.chain, this.borders, 1);
     this.placed.clear();
     this.tracked = null;
     this.roots++;

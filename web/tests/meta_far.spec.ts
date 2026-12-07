@@ -154,3 +154,70 @@ for (const [name, query, deepest] of [['the infinite line', '?rule=128&combo=010
     expect(errors).toEqual([]);
   });
 }
+
+/** The ends of every line segment and hexagon edge on the canvas, in pixels. */
+const dots = (page: Page): Promise<{ roots: number; xy: number[] }> => page.evaluate((scaleBase) => {
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const h = (window as any).__metaExplorer;
+  const box = (document.querySelector('[data-testid=mx-canvas]') as HTMLElement).getBoundingClientRect();
+  const cam = h.camera, turn: number = h.turn ?? 0, scale = h.unit * Math.pow(scaleBase, -h.t);
+  const xy: number[] = [];
+  for (const g of h.sample(Infinity)) {
+    if (g.opacity < 0.05) continue;
+    const dx = (g.at[0] - cam.x) * scale, dy = (g.at[1] - cam.y) * scale;
+    const x = box.width / 2 + Math.cos(turn) * dx - Math.sin(turn) * dy, y = box.height / 2 - (Math.sin(turn) * dx + Math.cos(turn) * dy);
+    if (x > -400 && y > -400 && x < box.width + 400 && y < box.height + 400) xy.push(x, y);
+  }
+  return { roots: h.roots ?? 0, xy };
+}, SCALE);
+
+for (const [name, query] of [['the infinite line', '?rule=128&combo=010100000'], ['023468 · 110000001', '?rule=023468&combo=110000001']] as const) {
+  test(`a long drag across several moves of the root: nothing jumps: ${name}`, async ({ page }) => {
+    test.setTimeout(LONG * 6);
+    await page.goto(`meta.html${query}`);
+    await settled(page);
+    const box = (await page.getByTestId('mx-canvas').boundingBox())!;
+    const x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.wheel(0, 1.5 / WHEEL);
+    await settled(page);
+    const STEP = [-310, 140] as const;
+    let before = await dots(page);
+    let moves = 0, worst = 0, compared = 0, lost = 0;
+    for (let i = 0; i < 70 && moves < 3; i++) {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + STEP[0], y + STEP[1], { steps: 2 });
+      await page.mouse.up();
+      await settled(page);
+      const after = await dots(page);
+      if (after.roots !== before.roots) {
+        moves++;
+        // across a move of the root, everything is where the drag alone would put it
+        const grid = new Map<string, number[]>();
+        for (let k = 0; k < after.xy.length; k += 2) {
+          const key = `${Math.floor(after.xy[k])},${Math.floor(after.xy[k + 1])}`;
+          const list = grid.get(key);
+          if (list) list.push(after.xy[k], after.xy[k + 1]); else grid.set(key, [after.xy[k], after.xy[k + 1]]);
+        }
+        for (let k = 0; k < before.xy.length; k += 2) {
+          const px = before.xy[k] + STEP[0], py = before.xy[k + 1] + STEP[1];
+          if (px < 40 || py < 60 || px > box.width - 40 || py > box.height - 80) continue;
+          compared++;
+          let best = Infinity;
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) {
+            const list = grid.get(`${Math.floor(px) + a},${Math.floor(py) + b}`);
+            if (list) for (let m = 0; m < list.length; m += 2) best = Math.min(best, Math.hypot(list[m] - px, list[m + 1] - py));
+          }
+          if (best > 0.5) lost++; else worst = Math.max(worst, best);
+        }
+      }
+      before = after;
+    }
+    console.log(`${name}: ${moves} moves of the root during the drag; ${compared} points compared across them, ${lost} moved more than half a pixel, the rest at most ${worst.toFixed(4)} px`);
+    expect(moves).toBe(3);
+    expect(compared).toBeGreaterThan(1000);
+    expect(lost).toBe(0);
+    expect(worst).toBeLessThan(0.05);
+  });
+}

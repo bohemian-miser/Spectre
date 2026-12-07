@@ -1,6 +1,7 @@
 /** The Meta Explorer's geometry: see SPEC.md. */
 export * from './address';
 export * from './borders';
+export * from './canonical';
 export * from './check';
 export * from './cluster';
 export * from './curves';

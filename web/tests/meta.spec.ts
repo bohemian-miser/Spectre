@@ -156,28 +156,37 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
     expect(s.stats.closed).toBe(0);
     expect(s.stats.fading).toBe(0);
     expect(s.stats.minLineOpacity).toBe(1);
-    const strands = await sample(page, -1, 'strand');
-    expect(strands.every((g) => g.open && g.opacity === 1)).toBe(true);
-    expect(await sample(page, -1, 'loop')).toEqual([]);
+    // worked out in the page, from every strand segment drawn: all open and at full opacity, no circuit closed inside
+    // a supertile, and inside the view every end of a strand piece meets exactly one other end
+    const line = await page.evaluate((scaleBase) => {
+      const h = window.__metaExplorer!, cam = h.camera!, turn = h.turn, scale = h.unit * Math.pow(scaleBase, -h.t);
+      const box = (document.querySelector('[data-testid=mx-canvas]') as HTMLElement).getBoundingClientRect();
+      const strands = h.sample(Infinity, 'strand');
+      const first = new Map<string, typeof strands[number]>(), last = new Map<string, typeof strands[number]>();
+      for (const g of strands) { const k = `${g.cluster}|${g.line}`; if (!first.has(k)) first.set(k, g); last.set(k, g); }
+      const pts: [number, number][] = [];
+      for (const g of first.values()) pts.push([g.at[0], g.at[1]]);
+      for (const g of last.values()) pts.push([g.at[2], g.at[3]]);
+      const ends = new Map<string, number>();
+      const key = (x: number, y: number): string => `${Math.round(x * 5e3)},${Math.round(y * 5e3)}`;
+      for (const [x, y] of pts) ends.set(key(x, y), (ends.get(key(x, y)) ?? 0) + 1);
+      let seen = 0, joined = 0;
+      for (const [x, y] of pts) {
+        const dx = (x - cam.x) * scale, dy = (y - cam.y) * scale;
+        const sx = box.width / 2 + Math.cos(turn) * dx - Math.sin(turn) * dy, sy = box.height / 2 - (Math.sin(turn) * dx + Math.cos(turn) * dy);
+        if (sx < 0 || sy < 0 || sx > box.width || sy > box.height) continue;
+        seen++;
+        let n = 0;
+        for (const ex of [-1, 0, 1]) for (const ey of [-1, 0, 1]) n += ends.get(`${Math.round(x * 5e3) + ex},${Math.round(y * 5e3) + ey}`) ?? 0;
+        if (n === 2) joined++;
+      }
+      return { segments: strands.length, allOpen: strands.every((g) => g.open && g.opacity === 1), loops: h.sample(Infinity, 'loop').length, seen, joined };
+    }, SCALE);
+    expect(line.segments).toBeGreaterThan(500);
+    expect(line.allOpen).toBe(true);
+    expect(line.loops).toBe(0);
     counts.push(s.vertexCount); instances.push(s.instanceCount);
-
-    // one line: inside the view, every end of a strand piece meets exactly one other end
-    const ends = new Map<string, number>();
-    const first = new Map<string, SegmentSample>(), lastOf = new Map<string, SegmentSample>();
-    for (const g of strands) { const k = `${g.cluster}|${g.line}`; if (!first.has(k)) first.set(k, g); lastOf.set(k, g); }
-    const key = (x: number, y: number): string => `${Math.round(x * 5e3)},${Math.round(y * 5e3)}`;
-    const pts: [number, number][] = [];
-    for (const g of first.values()) pts.push([g.at[0], g.at[1]]);
-    for (const g of lastOf.values()) pts.push([g.at[2], g.at[3]]);
-    for (const [x, y] of pts) ends.set(key(x, y), (ends.get(key(x, y)) ?? 0) + 1);
-    let seen = 0, joined = 0;
-    for (const [x, y] of pts) {
-      if (!inView(s, c.w, c.h, x, y)) continue;
-      seen++;
-      let n = 0;
-      for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) n += ends.get(`${Math.round(x * 5e3) + dx},${Math.round(y * 5e3) + dy}`) ?? 0;
-      if (n === 2) joined++;
-    }
+    const seen = line.seen, joined = line.joined;
     expect(seen).toBeGreaterThan(4);
     expect(joined).toBe(seen);
   }
@@ -573,13 +582,14 @@ test('the cache panel compares every cached metatile with every other', async ({
   expect(levelCount).toBeGreaterThanOrEqual(7);
   const period = Number(await panel.getAttribute('data-period')), from = Number(await panel.getAttribute('data-repeats-from'));
   expect(period).toBe(2);
-  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period);
+  // columns L0 to L(from + period): one whole repetition after the first, and one more
+  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period + 1);
   expect(from + period).toBeLessThanOrEqual(6);
-  expect(await tiles.count()).toBe(9 * (from + period));
-  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`L${from} onwards repeats L${from - 2}–L${from - 1} (every 2 levels). ${levelCount - from - period} more level`);
+  expect(await tiles.count()).toBe(9 * (from + period + 1));
+  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`Repeats from L${from} every 2 levels; settled. ${levelCount - from - period - 1} more level`);
   await page.getByTestId('mx-cache-all').check();
   await expect(panel).toHaveAttribute('data-columns', String(levelCount));
-  const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
+  const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, original: e.getAttribute('data-original')!, mirrorOf: e.getAttribute('data-mirror-of')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
   expect(list.length).toBe(Number(await panel.getAttribute('data-count')));
   const by = new Map(list.map((t) => [t.key, t]));
   let matches = 0;
@@ -589,7 +599,10 @@ test('the cache panel compares every cached metatile with every other', async ({
     const two = by.get(`${t.level - 3}.${t.type}`)!;
     expect(t.sameAs).toBe(two.sameAs || two.key);
     expect(by.get(t.sameAs)!.pairs).toBe(t.pairs);
-    expect(t.text).toContain(`same as ${t.type} L${by.get(t.sameAs)!.level}`);
+    expect(t.text).toContain(`same as L${by.get(t.sameAs)!.level}`);
+    // labelled with the earliest of its kind, which is marked as the original
+    expect(by.get(t.sameAs)!.level).toBeLessThanOrEqual(3);
+    expect(by.get(t.sameAs)!.original).toBe('yes');
     expect((t.level - by.get(t.sameAs)!.level) % 2).toBe(0);
     matches++;
   }
@@ -602,8 +615,11 @@ test('the cache panel compares every cached metatile with every other', async ({
   await wheel(page, 4.5, 9);
   await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count + 27);
   // ten levels out and more: the same few columns, the rest counted in the note
-  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period);
-  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`${Number(await panel.getAttribute('data-levels')) - from - period} more levels hidden.`);
+  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period + 1);
+  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`${Number(await panel.getAttribute('data-levels')) - from - period - 1} more levels hidden.`);
+  // mirror images are marked as such, apart from the copies
+  expect(Number(await panel.getAttribute('data-mirrors'))).toBeGreaterThan(0);
+  await expect(page.locator('[data-testid=mx-cached][data-kind=mirror]').first()).toContainText('mirror of L');
 
   // 023468 · 110000001: whatever the comparison finds
   await page.getByTestId('mx-preset-start').click();

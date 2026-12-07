@@ -51,3 +51,38 @@ test('the picker is the same size at level 12 as at level 0, with the cache pane
   expect.soft(after.canvas, 'the canvas\'s size').toEqual(before.canvas);
   expect.soft(after.doc, 'the page\'s width').toBe(before.doc);
 });
+
+test('the picker folds to one line, the canvas takes the space, and the choice is remembered', async ({ page }) => {
+  test.setTimeout(LONG * 2);
+  await page.goto('meta.html');
+  await settled(page);
+  const toggle = page.getByTestId('mx-tiles-toggle');
+  await expect(toggle).toHaveText('Hide tiles');
+  await expect(page.getByTestId('combo-tiles')).toBeVisible();
+  const open = { bar: await size(page, 'mx-combo'), canvas: await size(page, 'mx-canvas') };
+  await toggle.click();
+  await expect(toggle).toHaveText('Show tiles');
+  await expect(page.getByTestId('combo-tiles')).toHaveCount(0);
+  // one line is left: the code and the steppers
+  await expect(page.getByTestId('combo-code')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Next combination' })).toBeVisible();
+  await settled(page);
+  const folded = { bar: await size(page, 'mx-combo'), canvas: await size(page, 'mx-canvas') };
+  expect(folded.bar.h).toBeLessThan(70);
+  expect(open.bar.h - folded.bar.h).toBeGreaterThan(100);
+  // the canvas gets what the picker gave up
+  expect(Math.abs((folded.canvas.h - open.canvas.h) - (open.bar.h - folded.bar.h))).toBeLessThanOrEqual(2);
+  // stepping still works folded, and redraws
+  const host = page.getByTestId('mx-host');
+  const before = await host.getAttribute('data-combo');
+  await page.getByRole('button', { name: 'Next combination' }).click();
+  await expect.poll(async () => host.getAttribute('data-combo')).not.toBe(before);
+  // remembered across a reload
+  await page.reload();
+  await settled(page);
+  await expect(page.getByTestId('mx-tiles-toggle')).toHaveText('Show tiles');
+  await expect(page.getByTestId('combo-tiles')).toHaveCount(0);
+  await page.getByTestId('mx-tiles-toggle').click();
+  await expect(page.getByTestId('combo-tiles')).toBeVisible();
+  expect((await size(page, 'mx-canvas')).h).toBe(open.canvas.h);
+});
