@@ -357,6 +357,31 @@ The view cannot follow past the reach of the layouts (§6, Reach): the pan
 stops there, and the walk with it once its head's supertile is not laid
 out.
 
+## Opening the view in the Explorer
+
+`explorerLink.ts` builds the Explorer's link for a view. The Explorer's
+infinite view takes its world as a tile and that tile's first ancestors
+(`wc=`), with the tile at the origin, where its view opens; so the link's
+world is a tile of this tiling and the 32 links above it, read off the
+chain (`worldChainOf`).
+
+- **Which tile.** The one under the middle of the view: the view's centre
+  as a material point, taken down level by level (`materialDown`) to level 0
+  (`MetaEngine.tileUnder`). Each level down is SCALE times further from the
+  first tile; past `TILE_REACH` sides the descent stops and the link opens
+  on a tile of the lowest supertile found.
+- **Which zoom.** The Explorer's link has whole zoom levels, level n
+  fitting 7.87^n tiles in the window. The link takes the level nearest the
+  number of tiles in view (`explorerZoomLevel`).
+- **A traced strand.** The trail's start, taken down to a line of a tile
+  (`Trail.startAt(0)`), opens as the Explorer's trace seed (`ts=`): the
+  world is that tile, and the seed is a point of the chord between the
+  midpoints of the two edges, nearer the edge the line leaves by, then the
+  midpoint of the edge it entered by (`traceSeedOf`).
+
+Above 32 levels the Explorer draws its own ancestors, so the two tilings are
+the same only inside that supertile.
+
 ## Drawing resolution
 
 Lines are curves. `MetaTiling.samples` sets how many segments each child
@@ -385,6 +410,7 @@ The tests compare points on the curves.
 | `scene.ts` | `Camera`, `split`, `scaleAt`, `fadeAt`, `frameAt`, `fromMaterial`, `toMaterial`, `zoomTo`, `pan`; `AnchoredCamera` with `anchored`, `resolve`, `zoomAnchored`, `panAnchored`, `reanchor` |
 | `strandId.ts` | `strandId`: the circuit a line belongs to, or open |
 | `follow.ts` | `next`, `up`, `down`, `seat`, `posAt`; `Trail`: `advance`, `headAt`, `litIn`, `hold`, `status` |
+| `explorerLink.ts` | `worldChainOf`, `explorerZoomLevel`, `traceSeedOf`, `metaExplorerHref`: the view as a link to the Explorer |
 | `check.ts` | `leastArea`, `leastMeshArea`, `outlineAt`, `inside` |
 | `line.ts` | the infinite line's rule, combination and a chain |
 | `debug/frames.ts` | writes SVG frames |

@@ -81,7 +81,7 @@ export function explorerLink(base: string, choice: { rule: string; combo: string
   const L = Math.floor(place.level);
   const where = place.trace ? 'Opens on the tile you tapped and traces the strand from it.'
     : place.view?.exact ? 'Opens on the tile in the middle of this view.' : `Opens on a tile of the level-${L} supertile in the middle of this view.`;
-  return { href, title: `${where} Explorer zoom level ${level}: the whole level nearest ${readout(L, place.level - L)}.` };
+  return { href, title: `${where} Explorer zoom level ${level}, the nearest to this view (${readout(L, place.level - L)}).` };
 }
 
 /** Outline colours for groups of cached metatiles that are the same. */

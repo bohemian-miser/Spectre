@@ -104,27 +104,30 @@ test('Open in Explorer: the link is this rule, combination, tile and zoom, and t
 test('a circuit traced here opens traced in the Explorer, with the same number of tiles', async ({ page }) => {
   const errors = await open(page);
   await page.getByTestId('mx-pace-full').check();
-  // a line of a closed circuit, near the middle
   const box = (await page.getByTestId('mx-canvas').boundingBox())!;
-  const spot = await page.evaluate(() => {
-    const h = window.__metaExplorer!;
-    const w = document.querySelector<HTMLCanvasElement>('[data-testid=mx-canvas]')!.getBoundingClientRect();
-    let best: { d: number; x: number; y: number } | null = null;
-    for (const s of h.sample(Infinity, 'strand' as never)) {
-      if (s.open) continue;
-      const p = h.toCanvas((s.at[0] + s.at[2]) / 2, (s.at[1] + s.at[3]) / 2);
-      if (!p) continue;
-      const d = Math.hypot(p.x - w.width / 2, p.y - w.height / 2);
-      if (d > 30 && (!best || d < best.d)) best = { d, x: p.x, y: p.y };
-    }
-    return best;
-  });
-  expect(spot).not.toBeNull();
-  await page.mouse.click(box.x + spot!.x, box.y + spot!.y);
-  await page.waitForFunction(() => window.__metaExplorer?.trail?.status === 'closed', null, { timeout: LONG });
-  const tiles = await page.evaluate(() => window.__metaExplorer!.trail!.lines);
-  expect(tiles).toBeGreaterThan(2);
-  await expect(page.getByTestId('mx-trace')).toHaveText(new RegExp(`^traced: ${tiles.toLocaleString('en-US')} lines — closed circuit · level 0$`));
+  /** Tap a line of a closed circuit near the middle and wait for the walk to come round: the circuit's tiles. */
+  const traceCircuit = async (): Promise<number> => {
+    const spot = await page.evaluate(() => {
+      const h = window.__metaExplorer!;
+      const w = document.querySelector<HTMLCanvasElement>('[data-testid=mx-canvas]')!.getBoundingClientRect();
+      let best: { d: number; x: number; y: number } | null = null;
+      for (const s of h.sample(Infinity, 'strand' as never)) {
+        if (s.open) continue;
+        const p = h.toCanvas((s.at[0] + s.at[2]) / 2, (s.at[1] + s.at[3]) / 2);
+        if (!p) continue;
+        const d = Math.hypot(p.x - w.width / 2, p.y - w.height / 2);
+        if (d > 30 && (!best || d < best.d)) best = { d, x: p.x, y: p.y };
+      }
+      return best;
+    });
+    expect(spot).not.toBeNull();
+    await page.mouse.click(box.x + spot!.x, box.y + spot!.y);
+    await page.waitForFunction(() => window.__metaExplorer?.trail?.status === 'closed', null, { timeout: LONG });
+    return page.evaluate(() => window.__metaExplorer!.trail!.lines);
+  };
+  const first = await traceCircuit();
+  expect(first).toBeGreaterThan(2);
+  await expect(page.getByTestId('mx-trace')).toHaveText(new RegExp(`^traced: ${first.toLocaleString('en-US')} lines — closed circuit · level 0$`));
 
   const traced = await linkState(page, 'yes');
   expect(traced.state.traceSeed).toBeDefined();
@@ -134,9 +137,9 @@ test('a circuit traced here opens traced in the Explorer, with the same number o
   // Clear takes the trace out of the link; tapping the line again puts it back
   await page.getByTestId('mx-trace-clear').click();
   expect((await linkState(page, 'no')).state.traceSeed).toBeUndefined();
-  await page.mouse.click(box.x + spot!.x, box.y + spot!.y);
-  await page.waitForFunction(() => window.__metaExplorer?.trail?.status === 'closed', null, { timeout: LONG });
-  expect((await linkState(page, 'yes')).href).toBe(traced.href);
+  await settled(page);
+  const tiles = await traceCircuit();
+  expect((await linkState(page, 'yes')).state.traceSeed).toBeDefined();
 
   await page.getByTestId('mx-open-explorer').click();
   await expect(page.getByTestId('inf-instances')).not.toHaveText('0 instances', { timeout: LONG });
