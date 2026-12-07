@@ -146,6 +146,19 @@ export interface MetaHook {
   trailSegments(): { at: [number, number, number, number]; tau: [number, number] }[];
 }
 
+/** Where the view is, for a link to the Explorer (`explorerLink.ts`): the level and size of the view, and the worker's answer. */
+export interface Place {
+  readonly level: number;
+  readonly width: number;
+  readonly height: number;
+  /** Pixels to a side of a hexagon at a whole level, as drawn: a plain zoom changes it. */
+  readonly unit: number;
+  readonly view: Extract<FromWorker, { type: 'where' }>['view'];
+  readonly trace: Extract<FromWorker, { type: 'where' }>['trace'];
+}
+/** The least time between two requests for the place, in milliseconds. */
+const PLACE_MS = 300;
+
 /** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
 export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
 
@@ -219,6 +232,13 @@ export class MetaView {
   /** The head's place in the last frame drawn, in pixels from the centre, y up. */
   private headShown: Pt | null = null;
   private tap: { id: number; x: number; y: number; at: number } | null = null;
+  private onPlace: ((p: Place | null) => void) | null = null;
+  /** The place last asked for, what was asked, and when. */
+  private placeKey = '';
+  private placeAsked: { id: number; level: number; width: number; height: number; unit: number } | null = null;
+  private placeId = 0;
+  private placeAt = 0;
+  private placeTimer = 0;
   private readonly observer: ResizeObserver;
   private readonly stop: (() => void)[] = [];
 
@@ -265,6 +285,8 @@ export class MetaView {
     this.anchor = 0; this.asked = 0; this.sent = null; this.far = false; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
+    this.placeKey = ''; this.placeAsked = null;
+    this.onPlace?.(null);
     this.onCache([]);
     const w = new Worker(new URL('./meta.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
@@ -296,6 +318,24 @@ export class MetaView {
   setHold(lines: number): void { this.hold = Math.max(0, Math.floor(lines)); this.invalidate(); }
   setDamping(damping: number): void { this.damping = Math.max(0.05, damping); }
   clearTrail(): void { this.send({ type: 'clearTrail' }); }
+  /** Hear where the view is, each time it has changed: null while it is not known. */
+  setPlaceListener(fn: ((p: Place | null) => void) | null): void { this.onPlace = fn; }
+
+  /** Ask the worker where the view is, if it has changed since the last answer; not more often than `PLACE_MS`. */
+  private askPlace(): void {
+    if (!this.onPlace || !this.camera || this.pending || this.placeAsked) return;
+    const key = `${this.level}|${this.offset.x}|${this.offset.y}|${this.anchor}|${this.width}|${this.height}|${this.size}|${this.trail?.id ?? 0}`;
+    if (key === this.placeKey) return;
+    const wait = this.placeAt + PLACE_MS - performance.now();
+    if (wait > 0) {
+      if (!this.placeTimer) this.placeTimer = window.setTimeout(() => { this.placeTimer = 0; this.askPlace(); }, wait);
+      return;
+    }
+    this.placeKey = key;
+    this.placeAt = performance.now();
+    this.placeAsked = { id: ++this.placeId, level: this.level, width: this.width, height: this.height, unit: this.size };
+    this.send({ type: 'where', id: this.placeId, level: this.level, offset: this.offset, unit: this.size });
+  }
 
   private send(m: ToWorker): void { this.worker?.postMessage(m); }
 
@@ -339,6 +379,12 @@ export class MetaView {
       this.onCache(m.items);
     } else if (m.type === 'idle') {
       this.idleSeq = m.seq;
+    } else if (m.type === 'where') {
+      const asked = this.placeAsked;
+      if (asked && asked.id === m.id) {
+        this.placeAsked = null;
+        this.onPlace?.({ level: asked.level, width: asked.width, height: asked.height, unit: asked.unit, view: m.view, trace: m.trace });
+      }
     } else if (m.type === 'trail') {
       this.walkDone = Math.max(this.walkDone, m.walk);
       if (m.id === 0) {
@@ -650,6 +696,7 @@ export class MetaView {
     if (moved) { this.cpu.push(performance.now() - started); if (this.cpu.length > 2000) this.cpu.shift(); }
     this.moving = moved;
     this.lastFrame = now;
+    this.askPlace();
     this.emit(waiting);
     if (following || this.glide || (this.want !== this.level && !waiting && !this.pending) || (this.zoomWant !== this.zoom && !this.pending)) this.invalidate();
   }
@@ -790,6 +837,7 @@ export class MetaView {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.placeTimer);
     window.clearTimeout(this.later);
     this.observer.disconnect();
     for (const s of this.stop) s();

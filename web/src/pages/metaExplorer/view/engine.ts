@@ -17,10 +17,11 @@
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
-import { seededChain, type Chain } from '../address';
+import { childOf, seededChain, type Chain, type Node } from '../address';
 import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
 import type { LineShape } from '../curves';
+import { fx, fy } from '../lattice';
 import type { Placed } from '../layout';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
@@ -54,6 +55,8 @@ export function lineSamples(unit: number): Exclude<Samples, number> {
   return (from, to, share) => Math.min(1024, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
 }
 
+/** `tileUnder` goes down a level only while the point is within this many sides of the first supertile of that level. */
+export const TILE_REACH = 4000;
 /**
  * The size curves are sampled for when the picture is drawn at `unit`
  * pixels a side: `base`, or the next power of two times it (up to 1,024)
@@ -364,6 +367,45 @@ export class MetaEngine {
   camera(level: number, screen: Pt, unit = this.options.unit): Camera {
     const offset = frameOffset(this.turn(Math.floor(level)), screen);
     return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, unit);
+  }
+
+  /**
+   * A tile under a point of the screen (pixels from the centre, y up) at a
+   * level, and whether it is the tile under the point. Layouts are built out
+   * from the first tile, a level's distances SCALE times the level above's;
+   * past `TILE_REACH` the descent stops and the answer is a tile of the
+   * lowest supertile found under the point. Null if the point is out of reach.
+   */
+  tileUnder(level: number, screen: Pt, unit = this.options.unit): { node: Node; exact: boolean } | null {
+    try {
+      const L = Math.floor(level);
+      let at = anchored(this.tiling, this.camera(level, screen, unit), unit);
+      let l = L;
+      while (l > 0) {
+        const p = at.anchor[0];
+        if (Math.hypot(p.x, p.y) * SCALE > TILE_REACH) break;
+        at = zoomAnchored(this.tiling, at, l - 1);
+        l--;
+      }
+      const p = at.anchor[0];
+      let best: Placed | null = null, d = Infinity;
+      for (const q of this.tiling.layout(l).within(p.x, p.y, 1.05)) {
+        const e = Math.hypot(fx(q.at) - p.x, fy(q.at) - p.y);
+        if (e < d) { d = e; best = q; }
+      }
+      if (!best) return null;
+      let node = best.node;
+      for (let k = l; k > 0; k--) {
+        let child: Node | null = null;
+        for (let slot = 0; slot < 8 && !child; slot++) child = childOf(this.chain, k, node, slot);
+        node = child!;
+      }
+      return { node, exact: l === 0 };
+    } catch {
+      return null;
+    } finally {
+      this.tiling.keep(Math.max(0, Math.floor(this.cam.level) - 2), Math.floor(this.cam.level) + 2);
+    }
   }
 
   /** Move the camera's level; what is kept follows it. */

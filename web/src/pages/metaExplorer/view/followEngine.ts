@@ -9,7 +9,7 @@
  * of that end instead of a line index; the page colours by it.
  */
 import { nodeKey } from '../address';
-import { Trail, posAt, reversed, seat, type Lit, type StrandSource, type TrailStatus } from '../follow';
+import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, type TrailStatus } from '../follow';
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
 import { VERTEX_FLOATS, type MetaEngine } from './engine';
@@ -74,6 +74,12 @@ export class Follower {
   }
 
   clear(): void { this.trail = null; }
+
+  /** The line of a tile the trail starts on, walked the way the trail goes; null with no trail. */
+  startLine(): Line | null {
+    const s = this.trail?.startAt(0);
+    return s ? { level: 0, node: s.node, a: s.a, b: s.b } : null;
+  }
 
   /** Walk the head on by `amount` lines of a level; `hold` as `Trail.hold`. */
   walk(level: number, amount: number, hold: number | null): void {

@@ -10,7 +10,8 @@ import { ComboBar } from '../components/controls/ComboBar';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import type { Look, Rgb } from './metaExplorer/view/glRenderer';
-import { DEFAULT_PACE, MIN_PACE, MetaView, type TrailView, type ViewState } from './metaExplorer/view/metaView';
+import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
+import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type TrailView, type ViewState } from './metaExplorer/view/metaView';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -70,6 +71,18 @@ export function traceReadout(trail: TrailView | null, follow: boolean, L: number
 }
 
 const MIN_DAMPING = 0.25, MAX_DAMPING = 30;
+
+/** The Explorer link for a place, and what it says of itself; null while the place is not known. */
+export function explorerLink(base: string, choice: { rule: string; combo: string }, place: Place | null): { href: string; title: string } | null {
+  const at = place?.trace ?? place?.view;
+  if (!place || !at) return null;
+  const level = explorerZoomLevel(place.level, place.width, place.height, place.unit);
+  const href = metaExplorerHref(base, { rule: [...choice.rule].map(Number), combo: choice.combo, chain: at.chain, level, trace: place.trace?.seed });
+  const L = Math.floor(place.level);
+  const where = place.trace ? 'Opens on the tile you tapped and traces the strand from it.'
+    : place.view?.exact ? 'Opens on the tile in the middle of this view.' : `Opens on a tile of the level-${L} supertile in the middle of this view.`;
+  return { href, title: `${where} Explorer zoom level ${level}, the nearest to this view (${readout(L, place.level - L)}).` };
+}
 
 /** Outline colours for groups of cached metatiles that are the same. */
 const GROUP_COLOURS = ['#2f7d6d', '#c2571a', '#5b5bd6', '#b0307a', '#8a7400', '#1b78b8', '#7a4fb5', '#3d8a2a', '#b83a3a'];
@@ -162,6 +175,7 @@ export default function MetaExplorerPage(): JSX.Element {
   const [hold, setHold] = useState(0);
   const [damping, setDamping] = useState(1);
   const traceRef = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   const followRef = useRef(follow);
   followRef.current = follow;
   const hostRef = useRef<HTMLDivElement>(null);
@@ -188,6 +202,7 @@ export default function MetaExplorerPage(): JSX.Element {
       last = s;
     }, setCached);
     viewRef.current = view;
+    view.setPlaceListener(setPlace);
     const scheme = window.matchMedia('(prefers-color-scheme: dark)');
     const relook = (): void => view.setLook(lookOf(host));
     scheme.addEventListener('change', relook);
@@ -213,6 +228,7 @@ export default function MetaExplorerPage(): JSX.Element {
   const drawable = picker.subset.length > 0 && TAIL_FREE.has(pickedRule) && pickedCombo !== null;
   const isLine = choice.rule === LINE.rule && choice.combo === LINE.combo;
   const isStart = choice.rule === START.rule && choice.combo === START.combo;
+  const explorer = useMemo(() => explorerLink(import.meta.env.BASE_URL, choice, place), [choice, place]);
 
   return (
     <div className="mx-page">
@@ -259,6 +275,9 @@ export default function MetaExplorerPage(): JSX.Element {
             <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
           </span>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
+          {explorer
+            ? <a className="mx-open" data-testid="mx-open-explorer" data-traced={place?.trace ? 'yes' : 'no'} href={explorer.href} title={explorer.title}>Open in Explorer</a>
+            : <span className="mx-open is-off" data-testid="mx-open-explorer" aria-disabled="true">Open in Explorer</span>}
           {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
           {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
           <div className="mx-follow" data-testid="mx-follow-row">
