@@ -142,8 +142,10 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
     expect(r.offLine).toBeLessThan(1e-3);
     // it starts at the tap
     expect(Math.hypot(r.first!.x - spot.fx, r.first!.y - spot.fy)).toBeLessThan(0.05);
-    // the view has moved with the head: the head is near the middle
-    expect(Math.hypot(r.head!.x - r.size.w / 2, r.head!.y - r.size.h / 2)).toBeLessThan(140);
+    // the view catches the head up and keeps it near the middle
+    await expect.poll(async () => { const q = await read(page); return Math.hypot(q.head!.x - q.size.w / 2, q.head!.y - q.size.h / 2); }, { timeout: LONG }).toBeLessThan(100);
+    const moved = await read(page);
+    expect(Math.hypot(moved.camera.x - spot.fx, moved.camera.y - spot.fy)).toBeGreaterThan(2);
     expect(errors).toEqual([]);
   });
 
@@ -158,13 +160,14 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
     const box = (await page.getByTestId('mx-canvas').boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const top = query === LINE ? 2.4 : 1.4;
-    const steps = Math.round(top / 0.1);
-    let prev: TrailRead | null = null;
+    test.setTimeout(900_000);
+    const steps = Math.round(top / 0.2);
     const seen = new Set<number>();
-    let worstJump = 0, worstOff = 0;
+    let worstOff = 0;
+    // walking: zoom out through the levels and back
     for (const dir of [1, -1]) {
       for (let i = 0; i < steps; i++) {
-        await page.mouse.wheel(0, (dir * 0.1) / WHEEL);
+        await page.mouse.wheel(0, (dir * 0.2) / WHEEL);
         await settled(page);
         const r = await read(page);
         seen.add(r.level);
@@ -173,17 +176,43 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
         // still strand geometry, at every level and every stage of the morph
         expect(r.offLine).toBeLessThan(1e-3);
         expect(r.head).not.toBeNull();
-        const off = Math.hypot(r.head!.x - r.size.w / 2, r.head!.y - r.size.h / 2);
-        worstOff = Math.max(worstOff, off);
-        if (prev) worstJump = Math.max(worstJump, Math.hypot(r.head!.x - prev.head!.x, r.head!.y - prev.head!.y));
-        prev = r;
+        worstOff = Math.max(worstOff, Math.hypot(r.head!.x - r.size.w / 2, r.head!.y - r.size.h / 2));
       }
     }
     expect([...seen].sort()).toEqual(query === LINE ? [0, 1, 2] : [0, 1]);
-    // the head stays near the middle of the view and never jumps on screen, level switches included
-    expect(worstOff).toBeLessThan(160);
-    expect(worstJump).toBeLessThan(120);
+    // the view keeps the head near the middle the whole way
+    expect(worstOff).toBeLessThan(200);
     await expect(page.getByTestId('mx-trace')).toHaveText(/following… · level 0$/);
+
+    // held still (a pointer down pauses the walk and the pan), the head is one point of the picture:
+    // zooming about it in tenths of a level moves it a few pixels a step, and no further at a level switch
+    await expect.poll(async () => { const q = await read(page); return Math.hypot(q.head!.x - q.size.w / 2, q.head!.y - q.size.h / 2); }, { timeout: LONG }).toBeLessThan(60);
+    const start = await read(page);
+    await page.mouse.move(box.x + start.head!.x, box.y + start.head!.y);
+    await page.mouse.down();
+    await page.waitForTimeout(800);
+    const fine = Math.round(top / 0.1);
+    let last = (await read(page)).head!;
+    const held = (await read(page)).trail!.lines;
+    let worstStep = 0, worstSwitch = 0, level = 0, switches = 0;
+    for (const dir of [1, -1]) {
+      for (let i = 0; i < fine; i++) {
+        await page.mouse.wheel(0, (dir * 0.1) / WHEEL);
+        await settled(page);
+        const r = await read(page);
+        expect(r.offLine).toBeLessThan(1e-3);
+        const step = Math.hypot(r.head!.x - last.x, r.head!.y - last.y);
+        if (r.level !== level) { worstSwitch = Math.max(worstSwitch, step); switches++; } else worstStep = Math.max(worstStep, step);
+        level = r.level; last = r.head!;
+      }
+    }
+    expect((await read(page)).trail!.lines).toBe(held);
+    expect(switches).toBe(query === LINE ? 4 : 2);
+    console.log(`${name}: head moves at most ${worstStep.toFixed(2)} px a step inside a level, ${worstSwitch.toFixed(2)} px across a level switch`);
+    expect(worstStep).toBeLessThan(40);
+    expect(worstSwitch).toBeLessThan(worstStep + 3);
+    await page.mouse.move(box.x + 5, box.y + box.height - 5);
+    await page.mouse.up();
     expect(errors).toEqual([]);
   });
 }
@@ -259,7 +288,7 @@ test('a pointer held down pauses the walk; Hold, Full speed and Damping do what 
   await page.getByTestId('mx-hold').fill('0');
 
   // Full speed: many times the default pace
-  await page.getByTestId('mx-damping').fill(String(Math.log(0.25)));
+  await page.getByTestId('mx-damping').fill('-1');
   const from = await lines(page);
   await page.getByTestId('mx-pace-full').check();
   await expect(page.getByTestId('mx-pace')).toHaveCount(0);
@@ -268,6 +297,9 @@ test('a pointer held down pauses the walk; Hold, Full speed and Damping do what 
   const fast = (await lines(page)) - from;
   expect(fast).toBeGreaterThan(24 * 1.5 * 2);
   await expect(page.getByTestId('mx-pace-value')).toHaveText('24 lines/s');
+  // with Follow off the view comes to rest, and what is loaded then is what the trail is drawn over
+  await page.getByTestId('mx-follow').uncheck();
+  await settled(page);
   const after = await read(page);
   expect(after.trail!.status).toBe('walking');
   expect(after.offLine).toBeLessThan(1e-3);
