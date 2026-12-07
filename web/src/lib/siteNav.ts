@@ -356,6 +356,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Zoom out through the hexagon tiling and watch each cluster of hexagons become one hexagon.',
   },
   {
+    id: 'repeating',
+    label: 'Repeating metatiles',
+    short: 'Repeating',
+    entry: 'repeating.html',
+    status: 'ready',
+    added: '2026-12-07',
+    blurb: 'List the combinations whose nine metatiles come back every p levels, with the period and the level it starts at.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
