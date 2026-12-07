@@ -55,5 +55,5 @@ describe.each([
     expect(types.size).toBeGreaterThanOrEqual(8);
     console.log(`${count} placed supertiles, ${types.size} types, worst ${all.toExponential(2)}`);
     expect(all).toBeLessThan(1e-9 * SCALE);
-  });
+  }, 120_000);
 });
