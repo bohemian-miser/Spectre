@@ -47,8 +47,12 @@ test('the counts, the rows, and both toggles match the data', async ({ page }) =
     const v = repeating[i].same!;
     await expect(rows.nth(i)).toHaveAttribute('data-combo', repeating[i].combo);
     await expect(rows.nth(i)).toHaveAttribute('data-p', String(v.p));
+    await expect(rows.nth(i)).toHaveAttribute('data-from', String(v.from));
+    await expect(rows.nth(i)).toHaveAttribute('data-proved', 'true');
     await expect(rows.nth(i).getByTestId('rp-entry')).toHaveAttribute('data-entry', v.entry.join(','));
-    await expect(rows.nth(i).getByTestId('rp-thumb-level')).toHaveCount(1 + v.p);
+    await expect(rows.nth(i).getByTestId('rp-back-strip')).toHaveAttribute('data-back', v.back.map((b) => b ?? '').join(','));
+    await expect(rows.nth(i).getByTestId('rp-thumb-level')).toHaveCount(v.from === 0 ? v.p : 1 + v.p);
+    await expect(rows.nth(i).getByTestId('rp-digits').locator('.rp-digit').last()).toHaveAttribute('data-type', 'Gamma');
   }
 
   // up to reflection: other periods, and the table says so
@@ -56,7 +60,10 @@ test('the counts, the rows, and both toggles match the data', async ({ page }) =
   await expect(page).toHaveURL(/cmp=mirror/);
   const mirrored = all.filter((x) => x.mirror);
   await expect(rows).toHaveCount(mirrored.length);
-  for (let i = 0; i < mirrored.length; i++) await expect(rows.nth(i)).toHaveAttribute('data-p', String(mirrored[i].mirror!.p));
+  for (let i = 0; i < mirrored.length; i++) {
+    await expect(rows.nth(i)).toHaveAttribute('data-p', String(mirrored[i].mirror!.p));
+    await expect(rows.nth(i)).toHaveAttribute('data-proved', String(mirrored[i].mirror!.proved));
+  }
 
   // filters
   await page.getByTestId('rp-only-some').click();
