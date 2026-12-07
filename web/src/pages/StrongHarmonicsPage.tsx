@@ -1,27 +1,32 @@
 /**
- * Strong harmonics: pick a circuit and test each of its tile-lines (a tile
- * type and the chord the strand takes through it). Grow the tile two levels
- * and follow the strand from the crossing matched to its entry edge: the
- * tile-line passes when the strand comes out at the crossing matched to its
- * exit edge. The page draws the circuit with the failing tiles in red, the
- * matrix of what each grown tile passes through, the circuit's counts times
- * that matrix beside the strand actually walked two levels up, and the sweep
- * over every combination (`strongHarmonics/lines.ts`, `compute.ts`).
+ * Strong harmonics: pick a circuit and test it at each base level k. Its
+ * pieces at level k are the lines of the level-k metatiles it runs through
+ * (at k = 0, a tile type and the chord the strand takes through it). Grow
+ * each two levels and follow the strand: where the type's level-(k + 2)
+ * metatile is its level-k one, crossing i stands for crossing i and the line
+ * passes when the strand comes out at its own exit; elsewhere it passes when
+ * the strand comes out at the crossing matched to its exit. Every base level
+ * is tested at once and shown as a row of chips; the first that passes is
+ * shown in detail. The page draws the circuit with the failing pieces in
+ * red, the matrix of what each grown piece passes through, the circuit's
+ * counts times that matrix beside the strand actually walked two levels up,
+ * and the sweep over every combination (`strongHarmonics/lines.ts`,
+ * `compute.ts`, `repeat.ts`).
  *
  * A strand can also be picked from the tiling (`TilingPicker`): one that
  * closes is that circuit, and one that doesn't close by the top level is an
  * open strand, of which a stretch is tested the same way (`pickStrand.ts`).
  *
- * State in the address: `?rule=023468&combo=110000001&level=5&tiles=57&n=0`,
- * or `&strand=0.0.0.0e1` for the strand entering tile 0.0.0.0 of the tiling
- * by edge 1.
+ * State in the address: `?rule=023468&combo=110000001&level=5&tiles=57`,
+ * `&n=2` for a base level picked by hand, or `&strand=0.0.0.0e1` for the
+ * strand entering tile 0.0.0.0 of the tiling by edge 1.
  */
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { transPt, type Affine } from '../core';
 import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, tileCentre, tilePoints } from '../lib/hexBoard';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { tileColor } from './certificate/Pictures';
-import { analyse, setup, tilesOf, type Pick, type Result, type Setup, type TilePass } from './strongHarmonics/compute';
+import { ALL_LINES, analyse, baseLevels, setup, testAt, tilesOf, type LevelResult, type Result, type Setup, type TilePass } from './strongHarmonics/compute';
 import { LineCounter, type Line, type Lifts } from './strongHarmonics/lines';
 import { edgeOfPos, offsets } from './harmonicProof/simulation';
 import type { State } from './period/period';
@@ -40,8 +45,8 @@ const aff = (x: readonly number[]) => x as unknown as Affine;
 const PIECES = ['tiles', 'level-1 supertiles', 'level-2 supertiles'];
 
 interface Named { readonly path: readonly number[]; readonly edge: number }
-interface PageState { rule: string; combo: string; level: number; tiles: number | null; n: number; strand: Named | null }
-const DEFAULT: PageState = { rule: '023468', combo: '110000001', level: 5, tiles: 57, n: 0, strand: null };
+interface PageState { rule: string; combo: string; level: number; tiles: number | null; n: number | null; strand: Named | null }
+const DEFAULT: PageState = { rule: '023468', combo: '110000001', level: 5, tiles: 57, n: null, strand: null };
 const strandText = (x: Named) => `${x.path.join('.')}e${x.edge}`;
 
 function readState(search: string): PageState {
@@ -54,7 +59,7 @@ function readState(search: string): PageState {
     combo: named ? combo : DEFAULT.combo,
     level: num('level', LEVELS[0], LEVELS[LEVELS.length - 1]) ?? DEFAULT.level,
     tiles: num('tiles', 1, 1e7) ?? (named ? null : DEFAULT.tiles),
-    n: num('n', 0, 2) ?? 0,
+    n: num('n', 0, 9),
     strand: ((m) => (m && named ? { path: m[1].split('.').map(Number), edge: Number(m[2]) } : null))(/^((?:[0-7]\.){3}[0-7])e([0-5])$/.exec(q.get('strand') ?? '')),
   };
 }
@@ -74,6 +79,22 @@ const HEX_PTS = tilePoints(ID);
 function onEdge(j: number, i: number, m: number) {
   const a = HEX_OUTLINE[j], b = HEX_OUTLINE[(j + 1) % 6], t = (i + 1) / (m + 1);
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+/** Matrices with more lines than this show only the circuit's lines as rows, and as columns the lines the circuit, its sum or its walk use. */
+const MATRIX_ALL = ALL_LINES;
+
+/** One line for every base level: where the pick is a strong harmonic. */
+function summaryOf(levels: readonly LevelResult[], open: boolean): string {
+  if (!levels.length) return 'No base level to test.';
+  const pass = levels.filter((r) => r.strong).map((r) => r.k);
+  const top = levels[levels.length - 1].k;
+  const what = open ? 'Open strand' : 'Strong harmonic';
+  if (!pass.length) return open ? `Open strand: some line fails at every level up to L${top}` : `Not strong at any level up to L${top}`;
+  const from = pass[0];
+  const ls = pass.map((k) => `L${k}`).join(', ');
+  if (pass.length === top - from + 1) return `${what} from level ${from}: every line lifts at ${ls}`;
+  return `${what} at ${ls}; fails at ${levels.filter((r) => !r.strong && r.k > from).map((r) => `L${r.k}`).join(', ')}`;
 }
 
 function lineName(l: Line, n: number): string {
@@ -103,9 +124,10 @@ function LineIcon({ line, n, rule, states, size = 30 }: { line: Line; n: number;
 }
 
 /** Why a line fails under a match, in plain words; null if it passes. */
-function reasonOf(states: readonly State[], lifts: Lifts, i: number): string | null {
+function reasonOf(states: readonly State[], lifts: Lifts, i: number, identity: ReadonlySet<string>): string | null {
   if (lifts.lifts[i]) return null;
   const n = lifts.n, l = lifts.lines[i];
+  if (identity.has(l.type)) return 'same metatile two levels up, but the strand comes out at another crossing';
   const a = lifts.match.get(l.type, l.from.j, l.from.i);
   if (a === undefined) return `no crossing two levels up is matched to its edge ${l.from.j}`;
   const hi = states[n + 2][l.type];
@@ -142,25 +164,29 @@ function Product({ setupStates, rule, res, hover, onHover }: { setupStates: read
   const grid = useMemo(() => rows.map((r) => { const a = new Array<number>(N).fill(0); for (const [j, c] of r ?? []) a[j] = c; return a; }), [rows, N]);
   let max = 1;
   for (const r of grid) for (const c of r) max = Math.max(max, c);
-  const reasons = useMemo(() => lines.map((_, i) => reasonOf(setupStates, vd.lifts, i)), [setupStates, vd.lifts, lines]);
+  const reasons = useMemo(() => lines.map((_, i) => reasonOf(setupStates, vd.lifts, i, vd.identity)), [setupStates, vd.lifts, vd.identity, lines]);
   const walked = res.up?.closed ? res.up.counts : null;
+  // a large matrix keeps only the lines in play
+  const shown = useMemo(() => (N <= MATRIX_ALL ? lines.map((_, i) => i) : lines.flatMap((_, i) => (vd.v[i] || vd.mv?.[i] || walked?.[i] ? [i] : []))), [N, lines, vd.v, vd.mv, walked]);
+  const rowsShown = useMemo(() => (N <= MATRIX_ALL ? shown : shown.filter((i) => vd.v[i])), [N, shown, vd.v]);
   const tilesOfVec = (w: readonly number[]) => w.reduce((a, x, i) => a + x * lines[i].tiles, 0);
   const shade = (c: number, bad: boolean): CSSProperties | undefined => (c ? { background: `color-mix(in srgb, ${bad ? 'var(--danger)' : 'var(--accent)'} ${Math.round(18 + (50 * c) / max)}%, var(--panel))` } : undefined);
   const hl = hover;
   const icon = (i: number, size?: number) => <LineIcon line={lines[i]} n={n} rule={rule} states={setupStates} size={size} />;
   return (
-    <div className="sh-mm-wrap" data-testid="sh-matrix" data-lines={N} data-failing={lifts.filter((x) => !x).length} onMouseLeave={() => onHover(null)}>
+    <div className="sh-mm-wrap" data-testid="sh-matrix" data-lines={N} data-shown={shown.length} data-rows={rowsShown.length} data-failing={lifts.filter((x) => !x).length} onMouseLeave={() => onHover(null)}>
       <table className="sh-mm">
         <thead>
           <tr>
             <th className="sh-mm__vh" title="How many times the circuit uses each tile-line">in circuit</th>
             <th />
             <th />
-            {lines.map((l, j) => <th key={j} className={`sh-mm__col${hl === j ? ' is-on' : ''}`} title={lineName(l, n)}>{icon(j, 26)}</th>)}
+            {shown.map((j) => <th key={j} className={`sh-mm__col${hl === j ? ' is-on' : ''}`} title={lineName(lines[j], n)}>{icon(j, 26)}</th>)}
           </tr>
         </thead>
         <tbody>
-          {lines.map((l, i) => {
+          {rowsShown.map((i) => {
+            const l = lines[i];
             const bad = !lifts[i];
             const why = reasons[i];
             const title = `${lineName(l, n)}${why ? `: ${why}` : ''}`;
@@ -169,7 +195,7 @@ function Product({ setupStates, rule, res, hover, onHover }: { setupStates: read
                 <td className="sh-mm__v" data-testid={`sh-v-${i}`}>{vd.v[i] || ''}</td>
                 <td className="sh-mm__op">{vd.v[i] ? '×' : ''}</td>
                 <th className="sh-mm__row">{icon(i)}</th>
-                {grid[i].map((c, j) => <td key={j} className={`sh-mm__c${hl === j ? ' is-col' : ''}`} style={shade(c, bad)}>{c || ''}</td>)}
+                {shown.map((j) => { const c = grid[i][j]; return <td key={j} className={`sh-mm__c${hl === j ? ' is-col' : ''}`} style={shade(c, bad)}>{c || ''}</td>; })}
               </tr>
             );
           })}
@@ -177,11 +203,11 @@ function Product({ setupStates, rule, res, hover, onHover }: { setupStates: read
         <tfoot>
           <tr className="sh-mm__sum" data-testid="sh-mv" data-sum={vd.mv ? vd.mv.reduce((a, x) => a + x, 0) : ''}>
             <th colSpan={3}>= sum <span className="sh-mm__tiles">{vd.mv ? `${nf(tilesOfVec(vd.mv))} tiles` : ''}</span></th>
-            {lines.map((_, j) => <td key={j} className={hl === j ? 'is-col' : ''}>{vd.mv ? vd.mv[j] || '' : '–'}</td>)}
+            {shown.map((j) => <td key={j} className={hl === j ? 'is-col' : ''}>{vd.mv ? vd.mv[j] || '' : '–'}</td>)}
           </tr>
           <tr className="sh-mm__walk" data-testid="sh-up" data-sum={walked ? walked.reduce((a, x) => a + x, 0) : ''} data-mismatches={walked && vd.mv ? walked.filter((x, j) => x !== vd.mv![j]).length : ''}>
             <th colSpan={3}>walked <span className="sh-mm__tiles">{walked ? `${nf(res.up!.length)} tiles` : res.up ? 'did not close' : ''}</span></th>
-            {lines.map((_, j) => {
+            {shown.map((j) => {
               const x = walked ? walked[j] : null;
               const off = x !== null && vd.mv !== null && x !== vd.mv[j];
               return <td key={j} className={`${off ? 'is-off' : ''}${hl === j ? ' is-col' : ''}`} title={off ? `walked ${x}, sum ${vd.mv![j]}` : undefined}>{x === null ? '' : x || ''}</td>;
@@ -219,7 +245,8 @@ export default function StrongHarmonicsPage(): JSX.Element {
   const first = useMemo(() => readState(window.location.search), []);
   const [choice, setChoice] = useState<ComboChoice>({ subset: [...first.rule].map(Number), combo: first.combo, level: first.level });
   const [tiles, setTiles] = useState<number | null>(first.tiles);
-  const [n, setN] = useState(first.n);
+  // a base level picked by hand, for the pick it was picked on (null: the one the page opened on)
+  const [chosen, setChosen] = useState<{ key: string | null; k: number } | null>(first.n === null ? null : { key: null, k: first.n });
   const [hover, setHover] = useState<number | null>(null);
   // a strand picked from the tiling, and whether the tiling is open
   const [named, setNamed] = useState<Named | null>(first.strand);
@@ -235,7 +262,6 @@ export default function StrongHarmonicsPage(): JSX.Element {
     try { return { s: setup(choice.combo, choice.subset, choice.level), error: null }; } catch (e) { return { s: null, error: String((e as Error).message ?? e) }; }
   }, [choice]);
   const s = made.s;
-  const usable = (c: Pick) => c.level >= n + 2;
   const picked = useMemo((): { strand: PickedStrand | null; error: string | null } => {
     if (!s || !named) return { strand: null, error: null };
     try { return { strand: pickStrand(s, named.path, TILING_LEVEL, named.edge), error: null }; } catch (e) { return { strand: null, error: String((e as Error).message ?? e) }; }
@@ -244,7 +270,14 @@ export default function StrongHarmonicsPage(): JSX.Element {
   // a strand that closes as one of the circuits offered is that circuit
   const chipOf = (x: PickedStrand) => (x.closed ? s?.circuits.find((c) => c.length === x.pick.length) : undefined);
   const own = strand && !chipOf(strand) ? strand.pick : undefined;
-  const pick = own ? (usable(own) ? own : undefined) : s ? s.circuits.find((c) => c.length === tiles && usable(c)) ?? s.circuits.find(usable) : undefined;
+  const pick = own ?? (s ? s.circuits.find((c) => c.length === tiles) ?? s.circuits[0] : undefined);
+  // every base level the pick can be tested at, each tested
+  const levels = useMemo((): LevelResult[] => (s && pick ? baseLevels(s, pick).map((k) => testAt(s, pick, k)) : []), [s, pick]);
+  const pickKey = pick ? `${ruleText}.${choice.combo}.${pick.level}.${pick.length}.${pick.open ? 'open' : ''}` : '';
+  const firstKey = useRef<string | null>(null);
+  if (firstKey.current === null && pickKey) firstKey.current = pickKey;
+  const handK = chosen && (chosen.key ?? firstKey.current) === pickKey && levels.some((r) => r.k === chosen.k) ? chosen.k : null;
+  const n = handK ?? levels.find((r) => r.strong)?.k ?? 0;
   const pickFrom = (path: readonly number[], edge: number) => {
     if (!s) return;
     const x = pickStrand(s, path, TILING_LEVEL, edge);
@@ -270,18 +303,20 @@ export default function StrongHarmonicsPage(): JSX.Element {
   useEffect(() => {
     const q = new URLSearchParams({ rule: ruleText, combo: choice.combo, level: String(choice.level) });
     if (pick) q.set('tiles', String(pick.length));
-    if (n) q.set('n', String(n));
+    if (handK !== null) q.set('n', String(handK));
     if (named) q.set('strand', strandText(named));
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
-  }, [ruleText, choice, pick, n, named]);
+  }, [ruleText, choice, pick, handK, named]);
   useEffect(() => setHover(null), [pick, n, choice]);
 
   const vd = res?.verdict;
   const lines = vd?.lifts.lines ?? [];
   const failing = new Set(vd?.failing ?? []);
   const usedCount = vd?.used ?? 0;
-  const hoverReason = res && hover !== null ? reasonOf(s!.states, res.verdict.lifts, hover) : null;
-  const unit = n === 0 ? 'tile-line' : 'line';
+  const hoverReason = res && hover !== null ? reasonOf(s!.u.states, res.verdict.lifts, hover, res.verdict.identity) : null;
+  const unit = n === 0 ? 'tile-line' : `L${n} line`;
+  const summary = summaryOf(levels, !!pick?.open);
+  const firstPass = levels.find((r) => r.strong)?.k ?? null;
 
   return (
     <div className="bu-page sh-page" data-testid="strong-page">
@@ -296,14 +331,14 @@ export default function StrongHarmonicsPage(): JSX.Element {
         {s && (
           <div className="sh-circuits" data-testid="sh-circuits" data-combo={choice.combo} data-count={s.circuits.length}>
             {s.circuits.map((c) => (
-              <button key={c.length} type="button" className={`sh-cchip${c === pick ? ' is-active' : ''}`} aria-pressed={c === pick} disabled={!usable(c)} data-tiles={c.length} onClick={() => { setTiles(c.length); setNamed(null); }} title={usable(c) ? `${nf(c.length)} tiles, closes at level ${c.level}` : `closes at level ${c.level}: too low for these pieces`}>
+              <button key={c.length} type="button" className={`sh-cchip${c === pick ? ' is-active' : ''}`} aria-pressed={c === pick} data-tiles={c.length} onClick={() => { setTiles(c.length); setNamed(null); }} title={`${nf(c.length)} tiles, closes at level ${c.level}`}>
                 <Thumb tiles={thumbs.get(c.length) ?? []} />
                 <span>{nf(c.length)}</span>
               </button>
             ))}
             {!s.circuits.length && <span className="bu-muted">No circuits up to level {choice.level}.</span>}
             {own && (
-              <button type="button" className={`sh-cchip${own === pick ? ' is-active' : ''}`} aria-pressed={own === pick} disabled={!usable(own)} data-tiles={own.length} data-testid="sh-own-chip" onClick={() => setTiling(true)} title={strand!.closed ? `${nf(own.length)} tiles, closes in a level-${own.level} ${own.type}` : `open strand: ${nf(own.length)} tiles walked`}>
+              <button type="button" className={`sh-cchip${own === pick ? ' is-active' : ''}`} aria-pressed={own === pick} data-tiles={own.length} data-testid="sh-own-chip" onClick={() => setTiling(true)} title={strand!.closed ? `${nf(own.length)} tiles, closes in a level-${own.level} ${own.type}` : `open strand: ${nf(own.length)} tiles walked`}>
                 <Thumb tiles={ownThumb} />
                 <span>{strand!.closed ? nf(own.length) : 'open'}</span>
               </button>
@@ -320,7 +355,20 @@ export default function StrongHarmonicsPage(): JSX.Element {
         )}
         {picked.error && <p className="error" data-testid="sh-strand-error">{picked.error}</p>}
         {tiling && s && <TilingPicker states={s.states} rule={rule} label={`A level-${TILING_LEVEL} supertile of ${ruleText} · ${choice.combo}`} strand={strand?.patch ?? null} onPick={pickFrom} onClose={() => setTiling(false)} />}
-        {s && !pick && (s.circuits.length > 0 || own) && <p className="bu-muted">No circuit here closes high enough for {PIECES[n]}.</p>}
+        {pick && (
+          <div className="sh-levels" data-testid="sh-levels" data-first-pass={firstPass ?? ''} data-shown={n}>
+            <p className="sh-summary" data-testid="sh-summary">{summary}</p>
+            <div className="sh-chips sh-kchips" role="group" aria-label="Base level">
+              {levels.map((r) => (
+                <button key={r.k} type="button" aria-pressed={r.k === n} className={`${r.k === n ? 'is-active' : ''} ${r.strong ? 'is-pass' : 'is-fail'}`} data-testid={`sh-k-${r.k}`} data-strong={r.strong ? 'yes' : 'no'} data-failing={r.failing} data-used={r.used} data-same={r.identity.size}
+                  onClick={() => setChosen({ key: pickKey, k: r.k })}
+                  title={`${r.strong ? `all ${r.used} lines lift` : `${r.failing} of ${r.used} lines fail`}${r.identity.size ? `; ${r.identity.size === 9 ? 'every type' : [...r.identity].join(', ')}: same metatile at L${r.k + 2}` : ''}`}>
+                  L{r.k} {r.strong ? '✓' : '✗'}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {s && (
@@ -329,7 +377,7 @@ export default function StrongHarmonicsPage(): JSX.Element {
           <p className="mtg-key" data-testid="sh-meta-key">
             <span><svg width="44" height="22" viewBox="-0.3 -0.32 1.3 0.64" aria-hidden="true"><EdgeNumbers T="Delta" j={0} at={{ x: 0, y: 0 }} out={{ x: 1, y: 0 }} size={0.36} rule={[3]} /></svg> edge index 0–5, then the edge number from the picker (filled: in the rule)</span>
             <span>Thick: strands the {pick?.open ? 'open strand' : `${pick ? `${nf(pick.length)}-tile ` : ''}circuit`} runs along</span>
-            <span>Hover a metatile for its supertile</span>
+            <span>Hover a metatile for its supertile, a line for its strand</span>
           </p>
           <MetatileGrid u={s.u} rule={rule} used={used} combo={`${ruleText}.${choice.combo}`} />
         </section>
@@ -337,8 +385,8 @@ export default function StrongHarmonicsPage(): JSX.Element {
 
       {res && pick && vd && (
         <section className="sh-step" aria-labelledby="sh-tiles-h">
-          <h2 id="sh-tiles-h">The circuit&rsquo;s tiles</h2>
-          <p className="sh-line">Grow each tile of the circuit two levels: a tile passes if the strand comes out on the matching edge, and the red tiles don&rsquo;t.</p>
+          <h2 id="sh-tiles-h">The circuit&rsquo;s tiles{n ? `, by L${n} line` : ''}</h2>
+          <p className="sh-line">{n === 0 ? 'Grow each tile two levels: red tiles come out on the wrong crossing.' : `Grow each L${n} line two levels: red tiles lie on lines that come out on the wrong crossing.`}</p>
           <div className="sh-circuit-row">
             <CircuitPicture tiles={res.tiles} rule={rule} failing={failing} hover={hover} onHover={setHover} testid="sh-circuit" />
             <div className="sh-verdict" data-testid="sh-verdict" data-strong={vd.strong ? 'yes' : 'no'} data-tiles={pick.length} data-open={pick.open ? 'yes' : 'no'} data-failing={vd.failing.length} data-used={usedCount}>
@@ -352,7 +400,7 @@ export default function StrongHarmonicsPage(): JSX.Element {
               </p>
               <p className="sh-hover" data-testid="sh-hover">
                 {hover !== null && lines[hover] ? (
-                  <><LineIcon line={lines[hover]} n={n} rule={rule} states={s!.states} size={20} /> {lineName(lines[hover], n)}: {vd.v[hover] ? `${vd.v[hover]} in the circuit` : 'not in the circuit'}{hoverReason ? <>; <span className="sh-bad">{hoverReason}</span></> : '; passes'}.</>
+                  <><LineIcon line={lines[hover]} n={n} rule={rule} states={s!.u.states} size={20} /> {lineName(lines[hover], n)}: {vd.v[hover] ? `${vd.v[hover]} in the circuit` : 'not in the circuit'}{hoverReason ? <>; <span className="sh-bad">{hoverReason}</span></> : vd.identity.has(lines[hover].type) ? '; same metatile two levels up, passes' : '; passes'}.</>
                 ) : <span className="bu-muted">Hover a tile or a row of the matrix.</span>}
               </p>
             </div>
@@ -362,13 +410,9 @@ export default function StrongHarmonicsPage(): JSX.Element {
 
       {res && vd && (
         <section className="sh-step" aria-labelledby="sh-matrix-h">
-          <h2 id="sh-matrix-h">The matrix</h2>
-          <p className="sh-line">Each row: grow this tile two levels and follow the strand; the numbers count the {unit}s it passes through. Multiply each row by the circuit&rsquo;s count and add down the columns.</p>
-          <div className="sh-chips" role="group" aria-label="Pieces">
-            <span className="bu-muted">pieces:</span>
-            {PIECES.map((p, k) => <button key={k} type="button" aria-pressed={k === n} className={k === n ? 'is-active' : ''} onClick={() => setN(k)} data-testid={`sh-n-${k}`}>{p}</button>)}
-          </div>
-          <Product setupStates={s!.states} rule={rule} res={res} hover={hover} onHover={setHover} />
+          <h2 id="sh-matrix-h">The matrix, {unit}s</h2>
+          <p className="sh-line">Each row: grow this {unit} two levels and follow the strand; the numbers count the {unit}s it passes through. Multiply each row by the circuit&rsquo;s count and add down the columns.{lines.length > MATRIX_ALL ? ` Only the ${unit}s in use are shown, of ${nf(lines.length)}.` : ''}</p>
+          <Product setupStates={s!.u.states} rule={rule} res={res} hover={hover} onHover={setHover} />
           <p className="sh-note" data-testid="sh-compare">
             {!res.up ? 'No strand walked two levels up.' : !res.up.closed ? 'The strand walked two levels up did not close.'
               : vd.mv && res.up.counts.every((x, i) => x === vd.mv![i]) ? 'The sum matches the strand walked two levels up.'

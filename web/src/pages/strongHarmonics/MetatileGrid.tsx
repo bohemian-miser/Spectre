@@ -7,7 +7,9 @@
  * Hovering a metatile opens its supertile in a large view, with the same
  * strands in the same colours; the view stays while the mouse is over the
  * metatile or the view, and zooms and pans (`ZoomPan`). Hovering an edge of
- * either lights that edge in both.
+ * either lights that edge in both. Hovering a line of the metatile picks out
+ * its strand in the view, the rest faded; a short one gets a ring round each
+ * of its tiles.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { HEX_TYPES, type HexType } from '../../core';
@@ -32,11 +34,12 @@ export interface MetatileGridProps {
 
 interface Look { readonly color: string; readonly bold: boolean; readonly thin: boolean; readonly faded: boolean }
 
-/** How strand i of a level-k T is drawn: its colour, thick if the circuit runs along it, faint if it misses the hovered edge. */
-function looks(pairs: readonly EdgePair[], k: number, T: HexType, used: MetatileGridProps['used'], edge: number | null): Look[] {
+/** How strand i of a level-k T is drawn: its colour, thick if the circuit runs along it, faint if it misses the hovered edge or isn't the hovered line. */
+function looks(pairs: readonly EdgePair[], k: number, T: HexType, used: MetatileGridProps['used'], edge: number | null, line: number | null = null): Look[] {
   return pairs.map((x, i) => {
     const bold = !!used?.[k]?.has(`${T}|${x.p}`);
-    return { color: strandColor(i), bold, thin: !!used && !bold, faded: edge !== null && x.from.j !== edge && x.to.j !== edge };
+    const faded = line !== null ? i !== line : edge !== null && x.from.j !== edge && x.to.j !== edge;
+    return { color: strandColor(i), bold, thin: !!used && !bold, faded };
   });
 }
 
@@ -49,11 +52,14 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
   const [hot, setHot] = useState<{ T: HexType; k: number; el: Element } | null>(null);
   const [, setTick] = useState(0);
   const [edge, setEdge] = useState<number | null>(null);
+  // the hovered metatile line: its metatile and its index among the strands
+  const [hotLine, setLine] = useState<{ T: HexType; k: number; i: number } | null>(null);
+  const lineOf = (T: HexType, k: number) => (hotLine && hotLine.T === T && hotLine.k === k ? hotLine.i : null);
   const timers = useRef<{ show?: number; hide?: number }>({});
   const gridRef = useRef<HTMLDivElement>(null);
   const clear = () => { window.clearTimeout(timers.current.show); window.clearTimeout(timers.current.hide); };
   useEffect(() => () => clear(), []);
-  useEffect(() => { clear(); setHot(null); setEdge(null); }, [combo]);
+  useEffect(() => { clear(); setHot(null); setEdge(null); setLine(null); }, [combo]);
   useEffect(() => {
     if (!hot) return;
     // the view follows its metatile when the page scrolls
@@ -65,14 +71,14 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
 
   const enter = (T: HexType, k: number, el: Element) => {
     clear();
-    const show = () => { setHot((h) => (h && h.T === T && h.k === k ? h : { T, k, el })); setEdge(null); };
+    const show = () => { setHot((h) => (h && h.T === T && h.k === k ? h : { T, k, el })); setEdge(null); setLine(null); };
     // a view already open moves to another metatile only when the mouse rests there, so the mouse can cross metatiles on its way into the view
     if (hot && (hot.T !== T || hot.k !== k)) timers.current.show = window.setTimeout(show, SHOW_DELAY);
     else show();
   };
   const leave = () => {
     window.clearTimeout(timers.current.show);
-    timers.current.hide = window.setTimeout(() => { setHot(null); setEdge(null); }, HIDE_DELAY);
+    timers.current.hide = window.setTimeout(() => { setHot(null); setEdge(null); setLine(null); }, HIDE_DELAY);
   };
 
   const pairsOf = useMemo(() => {
@@ -99,11 +105,12 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
               {levels.map((k) => {
                 const pairs = pairsOf.get(`${k}.${T}`)!;
                 const on = hot?.T === T && hot.k === k;
-                const lk = looks(pairs, k, T, used, on ? edge : null);
+                const line = lineOf(T, k);
+                const lk = looks(pairs, k, T, used, on ? edge : null, line);
                 const lines = pairs.map((x, i): HexLine => ({ from: x.from, to: x.to, ...lk[i] }));
                 return (
                   <div key={k} className={`mtg__cell mtg__meta${on ? ' is-on' : ''}`} data-testid={`mtg-${T}-${k}`} data-bold={lk.filter((l) => l.bold).length} onMouseEnter={(e) => enter(T, k, e.currentTarget)} onMouseLeave={leave}>
-                    <Metatile T={T} k={k} perEdge={states[k][T].perEdge} lines={lines} edge={on ? edge : null} onEdge={on ? setEdge : undefined} rule={rule} testid={`mtg-meta-${T}-${k}`} />
+                    <Metatile T={T} k={k} perEdge={states[k][T].perEdge} lines={lines} edge={on ? edge : null} onEdge={on ? (j) => { setLine(null); setEdge(j); } : undefined} line={line} onLine={(i) => { setEdge(null); setLine(i === null ? null : { T, k, i }); }} rule={rule} testid={`mtg-meta-${T}-${k}`} />
                   </div>
                 );
               })}
@@ -111,18 +118,19 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
           );
         })}
       </div>
-      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} gridRight={gridRef.current?.getBoundingClientRect().right ?? 0} edge={edge} onEdge={setEdge} onEnter={clear} onLeave={leave} />}
+      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} gridRight={gridRef.current?.getBoundingClientRect().right ?? 0} edge={edge} line={lineOf(hot.T, hot.k)} onEdge={(j) => { setLine(null); setEdge(j); }} onEnter={clear} onLeave={leave} />}
     </div>
   );
 }
 
-function BigView({ u, rule, used, T, k, at, gridRight, edge, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; T: HexType; k: number; at: DOMRect; gridRight: number; edge: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
+function BigView({ u, rule, used, T, k, at, gridRight, edge, line, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; T: HexType; k: number; at: DOMRect; gridRight: number; edge: number | null; line: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
   const st = supertileStrands(u, k, T);
-  const lk = looks(st.pairs, k, T, used, edge);
+  const lk = looks(st.pairs, k, T, used, edge, line);
   const strands: DrawnStrand[] = [
-    ...st.inside.map((x): DrawnStrand => ({ steps: [x], color: 'var(--muted)', thin: true, faded: edge !== null })),
-    ...st.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, ...lk[i] })),
+    ...st.inside.map((x): DrawnStrand => ({ steps: [x], color: 'var(--muted)', thin: true, faded: edge !== null || line !== null })),
+    ...st.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, ...lk[i], hot: i === line })),
   ];
+  const picked = line === null ? null : st.pairs[line];
   // beside the grid, where it covers no metatile; on a narrow screen, beside the metatile
   const room = window.innerWidth - gridRight - 20;
   const W = room >= 360 ? Math.min(560, room) : Math.min(560, window.innerWidth - 24);
@@ -130,9 +138,11 @@ function BigView({ u, rule, used, T, k, at, gridRight, edge, onEdge, onEnter, on
   const left = room >= 360 ? gridRight + 12 : at.right + 8 + W <= window.innerWidth - 8 ? at.right + 8 : Math.max(8, at.left - 8 - W);
   const top = Math.min(Math.max(8, at.top - 40), window.innerHeight - H - 8);
   return (
-    <div className="mtg-big" style={{ left, top, width: W }} data-testid="mtg-big" data-type={T} data-level={k} data-strands={st.pairs.length} onMouseEnter={onEnter} onMouseLeave={onLeave}>
+    <div className="mtg-big" style={{ left, top, width: W }} data-testid="mtg-big" data-type={T} data-level={k} data-strands={st.pairs.length} data-line={picked ? `${picked.from.j}.${picked.from.i}-${picked.to.j}.${picked.to.i}` : ''} data-line-tiles={picked ? picked.steps.length : ''} onMouseEnter={onEnter} onMouseLeave={onLeave}>
       <div className="mtg-big__head">
-        <TypeIcon type={T} size={14} /> {T}, level {k} supertile: {st.pairs.length} strands{edge !== null ? `; edge ${edge} is ${metaEdge(T, edge, k).length} tile edges` : ''}
+        <TypeIcon type={T} size={14} /> {T}, level {k} supertile: {picked
+          ? `edge ${picked.from.j} to edge ${picked.to.j}, ${picked.steps.length} ${picked.steps.length === 1 ? 'tile' : 'tiles'}${picked.steps.length === 1 ? ` (${picked.steps[0].type} at ${picked.steps[0].path.join('.')})` : ''}`
+          : `${st.pairs.length} strands${edge !== null ? `; edge ${edge} is ${metaEdge(T, edge, k).length} tile edges` : ''}`}
       </div>
       <ZoomPan testid="mtg-zoom">
         <SupertilePicture T={T} k={k} rule={rule} strands={strands} edge={edge} edges={edge === null ? [] : [edge]} onEdge={onEdge} numbers testid="mtg-big-pic" edgeId="mtg-big-edge" />

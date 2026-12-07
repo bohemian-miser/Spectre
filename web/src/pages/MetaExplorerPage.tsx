@@ -166,6 +166,7 @@ export default function MetaExplorerPage(): JSX.Element {
   const [picker, setPicker] = useState(() => pickerOf(readChoice(window.location.search)));
   const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [edges, setEdges] = useState(true);
+  const [plain, setPlain] = useState(false);
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
   const [showCache, setShowCache] = useState(false);
@@ -197,7 +198,7 @@ export default function MetaExplorerPage(): JSX.Element {
         traceRef.current.dataset.lines = String(s.trail?.lines ?? 0);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.zoomEnd !== s.zoomEnd || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -220,6 +221,7 @@ export default function MetaExplorerPage(): JSX.Element {
   useEffect(() => { viewRef.current?.setPace(pace); }, [pace]);
   useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
   useEffect(() => { viewRef.current?.setDamping(damping); }, [damping]);
+  useEffect(() => { viewRef.current?.setPlain(plain); }, [plain]);
 
   const pickedRule = picker.subset.join('');
   const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
@@ -268,6 +270,10 @@ export default function MetaExplorerPage(): JSX.Element {
             <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
             Hexagon edges
           </label>
+          <span className="mx-pair" role="group" aria-label="Zoom">
+            <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => setPlain(false)}>Simplify</button>
+            <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
+          </span>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
           {explorer
             ? <a className="mx-open" data-testid="mx-open-explorer" data-traced={place?.trace ? 'yes' : 'no'} href={explorer.href} title={explorer.title}>Open in Explorer</a>
@@ -305,6 +311,7 @@ export default function MetaExplorerPage(): JSX.Element {
         <div className="mx-notes">
           {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
           {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
+          {state?.zoomEnd ? <p className="mx-note is-warn" data-testid="mx-zoom-end">Plain zoom goes no further {state.zoomEnd}.</p> : null}
           {state?.far ? <p className="mx-note is-warn" data-testid="mx-far">Too far from the first tile to go further here.</p> : null}
         </div>
         {state && (state.open || state.closed) ? (
