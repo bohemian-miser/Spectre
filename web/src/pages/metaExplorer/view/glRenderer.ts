@@ -4,6 +4,12 @@
  * carries the two maps that place them. The vertex shader maps both, mixes
  * them by the uniform `uT`, and widens the segment to a strip of pixels.
  * A frame of a zoom changes uniforms only.
+ *
+ * A followed strand's trail is one more buffer per level in the same vertex
+ * form, already placed, drawn last through the same shader: its third meta
+ * float is the trail coordinate, coloured by the Explorer's rainbow
+ * (`core/colors.ts`, `rainbow`) from the tail to the head, or in one colour
+ * once the circuit has closed.
  */
 import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range } from './engine';
 
@@ -26,11 +32,18 @@ uniform int uLines;
 uniform vec4 uColour;
 uniform vec3 uOpen;
 uniform highp sampler2D uColours;
+uniform vec2 uTau;
+uniform vec4 uSolid;
 out vec2 vAt;
 out float vLen;
 out float vHalf;
 out vec3 vColour;
 vec2 place(vec4 m, vec2 p) { return vec2(m.x * p.x - m.y * p.y + m.z, m.y * p.x + m.x * p.y + m.w); }
+vec3 hsl(float h, float s, float l) {
+  vec3 k = mod(vec3(0.0, 8.0, 4.0) + h * 12.0, 12.0);
+  float a = s * min(l, 1.0 - l);
+  return l - a * clamp(min(k - 3.0, 9.0 - k), -1.0, 1.0);
+}
 vec2 screen(vec2 p) { vec2 v = (p - uCam) * uScale; return vec2(uTurn.x * v.x - uTurn.y * v.y, uTurn.y * v.x + uTurn.x * v.y); }
 void main() {
   vec2 a = screen(mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT));
@@ -41,6 +54,9 @@ void main() {
     int at = int(iBase) + int(aMeta.z);
     vec4 c = texelFetch(uColours, ivec2(at % 1024, at / 1024), 0);
     if (c.a < 0.5) { colour = uOpen; w = uOpenWidth; } else { colour = c.rgb; }
+  } else if (uLines == 2) {
+    float deg = clamp((aMeta.z - uTau.x) / max(uTau.y - uTau.x, 1e-6), 0.0, 1.0) * 300.0;
+    colour = mix(hsl(deg / 360.0, 1.0, 0.5 + 0.15 * cos(radians(deg - 240.0))), uSolid.rgb, uSolid.a);
   }
   vec2 d = b - a;
   float len = length(d);
@@ -86,6 +102,9 @@ export interface Look {
   readonly openWidth: number;
   /** How strongly the hexagon edges are drawn, 0 to 1. */
   readonly edgeStrength: number;
+  /** A followed strand's trail: its half width, and its colour once it has closed. */
+  readonly trailWidth: number;
+  readonly trail: Rgb;
 }
 
 export interface DrawArgs {
@@ -102,6 +121,8 @@ export interface DrawArgs {
   readonly dpr: number;
   readonly edges: boolean;
   readonly look: Look;
+  /** The trail coordinate at the tail and the head, and whether the trail is a closed circuit; null draws no trail. */
+  readonly trail?: { readonly tau: readonly [number, number]; readonly closed: boolean } | null;
 }
 
 interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number }
@@ -113,12 +134,16 @@ export interface LevelStore {
   readonly base: Map<string, number>;
   texture: WebGLTexture | null;
   dirty: boolean;
+  /** The trail over this level's supertiles. */
+  trail: { readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly verts: Float32Array; readonly segments: number } | null;
 }
 
 export interface MetaRenderer {
   readonly levels: Map<number, LevelStore>;
   setMesh(level: number, mesh: PackedMesh): void;
   setInstances(level: number, keep: readonly string[], add: readonly Instance[]): void;
+  /** The trail's segments for a level (`followEngine.ts`); none removes it. */
+  setTrail(level: number, verts: Float32Array | null): void;
   /** Drop levels other than these. */
   keepLevels(lo: number, hi: number): void;
   clear(): void;
@@ -155,21 +180,32 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   const u = {
     t: U('uT'), cam: U('uCam'), turn: U('uTurn'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
     lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
+    tau: U('uTau'), solid: U('uSolid'),
   };
+  /** One instance that leaves the trail's points where they are. */
+  const still = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, still);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 0]), gl.STATIC_DRAW);
   const levels = new Map<number, LevelStore>();
   let lost = false;
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
 
   const store = (level: number): LevelStore => {
     let s = levels.get(level);
-    if (!s) levels.set(level, (s = { meshes: new Map(), instances: new Map(), base: new Map(), texture: null, dirty: true }));
+    if (!s) levels.set(level, (s = { meshes: new Map(), instances: new Map(), base: new Map(), texture: null, dirty: true, trail: null }));
     return s;
   };
 
   const freeMesh = (m: GlMesh): void => {
     gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ibo); gl.deleteBuffer(m.inst);
   };
+  const freeTrail = (s: LevelStore): void => {
+    if (!s.trail) return;
+    gl.deleteVertexArray(s.trail.vao); gl.deleteBuffer(s.trail.vbo); gl.deleteBuffer(s.trail.ibo);
+    s.trail = null;
+  };
   const freeLevel = (s: LevelStore): void => {
+    freeTrail(s);
     for (const m of s.meshes.values()) freeMesh(m);
     if (s.texture) gl.deleteTexture(s.texture);
   };
@@ -203,6 +239,32 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     for (const k of [...s.instances.keys()]) if (!wanted.has(k)) s.instances.delete(k);
     for (const i of add) s.instances.set(i.key, i);
     s.dirty = true;
+  }
+
+  function setTrail(level: number, verts: Float32Array | null): void {
+    const s = verts && verts.length > 0 ? store(level) : levels.get(level);
+    if (!s) return;
+    freeTrail(s);
+    if (!verts || verts.length === 0) return;
+    const segments = verts.length / (4 * VERTEX_FLOATS);
+    const index = new Uint32Array(segments * 6);
+    for (let n = 0; n < segments; n++) index.set([4 * n, 4 * n + 1, 4 * n + 2, 4 * n + 2, 4 * n + 1, 4 * n + 3], 6 * n);
+    const vao = gl.createVertexArray()!, vbo = gl.createBuffer()!, ibo = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, verts, gl.DYNAMIC_DRAW);
+    const stride = VERTEX_FLOATS * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 16);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 32);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, still);
+    for (const [loc, size, at] of [[3, 4, 0], [4, 4, 16], [5, 1, 32]]) {
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+    s.trail = { vao, vbo, ibo, verts, segments };
   }
 
   /** The level's instance buffers and its colour texture, from its instances. */
@@ -283,6 +345,16 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     pass((m) => m.loops, true, k.lineWidth, fade);
     if (a.edges) pass((m) => m.outline, false, k.edgeWidth, k.edgeStrength);
     pass((m) => m.strands, true, k.lineWidth, 1);
+    if (a.trail && s.trail) {
+      gl.uniform1i(u.lines, 2);
+      gl.uniform1f(u.width, k.trailWidth * a.dpr);
+      gl.uniform1f(u.opacity, 1);
+      gl.uniform2f(u.tau, a.trail.tau[0], a.trail.tau[1]);
+      gl.uniform4f(u.solid, k.trail[0], k.trail[1], k.trail[2], a.trail.closed ? 1 : 0);
+      gl.bindVertexArray(s.trail.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, s.trail.segments * 6, gl.UNSIGNED_INT, 0, 1);
+      vertices += s.trail.segments * 4;
+    }
     gl.bindVertexArray(null);
     return vertices;
   }
@@ -291,6 +363,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     levels,
     setMesh,
     setInstances,
+    setTrail,
     keepLevels(lo, hi) {
       for (const [l, s] of [...levels]) if (l < lo || l > hi) { freeLevel(s); levels.delete(l); }
     },
@@ -302,6 +375,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     dispose() {
       for (const s of levels.values()) freeLevel(s);
       levels.clear();
+      gl.deleteBuffer(still);
       gl.deleteProgram(program);
     },
     get lost() { return lost; },

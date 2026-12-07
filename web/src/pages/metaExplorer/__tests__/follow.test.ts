@@ -86,19 +86,32 @@ function pick(w: World, level: number, nth: number, loop = false): Pos {
   throw new Error('no such line near the chain');
 }
 
-/** Every lit run of the supertiles in reach at a level, as polylines at time t, in trail order. */
-function litPolylines(w: World, trail: Trail, level: number, t: number, steps = 8): { lit: Lit; pts: [number, number][] }[] {
+/** Every lit run of the supertiles in reach at a level, as polylines at time t through the line's own points, in trail order. */
+function litPolylines(w: World, trail: Trail, level: number, t: number): { lit: Lit; pts: [number, number][] }[] {
   const m = w.tiling.morph(level);
   const out: { lit: Lit; pts: [number, number][] }[] = [];
   for (const c of m.near(0, 0, REACH)) {
     for (const lit of trail.litIn(level, c.node)) {
       const line = (lit.loop ? c.loops : c.strands)[lit.index];
-      const pts: [number, number][] = [];
-      for (let i = 0; i <= steps; i++) pts.push(pointOn(line, lit.f0 + ((lit.f1 - lit.f0) * i) / steps, t));
+      const pts: [number, number][] = [pointOn(line, lit.f0, t)];
+      for (let i = Math.floor(lit.f0) + 1; i < lit.f1; i++) pts.push(pointOn(line, i, t));
+      pts.push(pointOn(line, lit.f1, t));
       out.push({ lit, pts });
     }
   }
   return out.sort((a, b) => Math.min(a.lit.tau0, a.lit.tau1) - Math.min(b.lit.tau0, b.lit.tau1));
+}
+
+/** How many child lines of the supertiles in reach are lit, in whole or in part. */
+function litLines(w: World, trail: Trail, level: number): number {
+  let n = 0;
+  for (const c of w.tiling.morph(level).near(0, 0, REACH)) {
+    for (const lit of trail.litIn(level, c.node)) {
+      const { starts } = (lit.loop ? c.loops : c.strands)[lit.index];
+      for (let k = 0; k + 1 < starts.length; k++) if (Math.min(lit.f1, starts[k + 1]) - Math.max(lit.f0, starts[k]) > 1e-9) n++;
+    }
+  }
+  return n;
 }
 
 /** The ends of a run in trail order. */
@@ -188,8 +201,8 @@ describe.each(WORLDS.map((make) => [make().name, make] as const))('follow on %s'
     const trail = new Trail(w.src, p);
     trail.advance(level, 9.3);
     for (const [lo, hi] of [[level, level + 1], [level - 1, level]]) {
-      const below = litPolylines(w, trail, lo, 1, 16);
-      const above = litPolylines(w, trail, hi, 0, 16).map((r) => ({ pts: r.pts.map((q) => under(w, lo, q)) }));
+      const below = litPolylines(w, trail, lo, 1);
+      const above = litPolylines(w, trail, hi, 0).map((r) => ({ pts: r.pts.map((q) => under(w, lo, q)) }));
       expect(below.length).toBeGreaterThan(0);
       expect(above.length).toBeGreaterThan(0);
       // the two pictures are the same curve: each lies on the other
@@ -258,12 +271,34 @@ describe.each(WORLDS.map((make) => [make().name, make] as const))('follow on %s'
     const w = make();
     const trail = new Trail(w.src, pick(w, 0, 2));
     trail.hold = 3;
+    const check = (level: number): void => {
+      // the tail's line, two between, and the head's as far as the head
+      expect(litLines(w, trail, level)).toBe(4);
+      const runs = litPolylines(w, trail, level, 0);
+      expect(dist(ends(runs[runs.length - 1]).last, pointOf(w, trail.headAt(level)!, 0))).toBeLessThan(1e-9);
+      for (let i = 1; i < runs.length; i++) expect(dist(ends(runs[i - 1]).last, ends(runs[i]).first)).toBeLessThan(1e-9);
+    };
     trail.advance(0, 14.5);
-    const runs = litPolylines(w, trail, 0, 0);
-    expect(runs.length).toBeGreaterThanOrEqual(1);
-    expect(runs.length).toBeLessThanOrEqual(4);
-    expect(dist(ends(runs[runs.length - 1]).last, pointOf(w, trail.headAt(0)!, 0))).toBeLessThan(1e-9);
-    for (let i = 1; i < runs.length; i++) expect(dist(ends(runs[i - 1]).last, ends(runs[i]).first)).toBeLessThan(1e-9);
+    check(0);
+    expect(trail.tauRange()[1] - trail.tauRange()[0]).toBeGreaterThan(3);
+    expect(trail.tauRange()[1] - trail.tauRange()[0]).toBeLessThanOrEqual(4);
+    // in small steps, as the page walks it
+    for (let i = 0; i < 40; i++) trail.advance(0, 0.3);
+    check(0);
+    // counted in lines of the level walked, whatever level the trail is kept at
+    expect(litPolylines(w, trail, 1, 0).length).toBeGreaterThan(0);
+    for (let i = 0; i < 10; i++) trail.advance(0, 0.3);
+    check(0);
+    // set while a long trail is out
+    const long = new Trail(w.src, pick(w, 0, 2));
+    long.advance(0, 9.2);
+    expect(litLines(w, long, 0)).toBe(10);
+    long.hold = 3;
+    long.advance(0, 1);
+    expect(litLines(w, long, 0)).toBe(4);
+    long.hold = null;
+    long.advance(0, 3);
+    expect(litLines(w, long, 0)).toBe(7);
   });
 });
 
@@ -286,13 +321,22 @@ describe('how a walk ends', () => {
     expect(trail.headAt(0)).not.toBeNull();
   });
 
-  /** Lit runs in the level-4 supertile a circuit closes in, counted at level 3 or at level 2. */
+  /** Lit child lines in the level-4 supertile a circuit closes in, counted at level 3 or at level 2. */
   function litInside(w: World, trail: Trail, parent: Pos['node'], level: number): number {
-    if (level === 3) return trail.litIn(3, parent).length;
+    const count = (l: number, node: Pos['node']): number => {
+      const lines = w.src.lines(l, node.type);
+      let n = 0;
+      for (const lit of trail.litIn(l, node)) {
+        const { starts } = (lit.loop ? lines.loops : lines.strands)[lit.index];
+        for (let k = 0; k + 1 < starts.length; k++) if (Math.min(lit.f1, starts[k + 1]) - Math.max(lit.f0, starts[k]) > 1e-9) n++;
+      }
+      return n;
+    };
+    if (level === 3) return count(3, parent);
     let n = 0;
     for (let slot = 0; slot < 8; slot++) {
       const child = childOf(w.chain, 4, parent, slot);
-      if (child) n += trail.litIn(2, child).length;
+      if (child) n += count(2, child);
     }
     return n;
   }

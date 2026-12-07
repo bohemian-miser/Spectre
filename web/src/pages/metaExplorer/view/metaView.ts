@@ -11,10 +11,19 @@
  * A level is entered only once the worker has sent its track, meshes and
  * supertiles, so a fast zoom waits at a level boundary instead of drawing
  * a level that is not there yet.
+ *
+ * Following. A tap on a line starts a trail there (`follow.ts`, held by the
+ * worker). While it walks, each frame asks the worker to move the head on
+ * by the pace, in lines of the level shown, and with Follow on pans the
+ * view so the head comes to the centre. The head is a point of the picture
+ * at every level, so this goes on through level switches. Zooming stays
+ * with the wheel; a pointer held down pauses both the walk and the pan.
  */
+import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import type { CachedMetatile, Track } from './engine';
+import { VERTEX_FLOATS, type CachedMetatile, type Track } from './engine';
+import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
 import type { FromWorker, ToWorker } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
@@ -24,6 +33,33 @@ import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 export const PAN_LIMIT = 3000;
 /** How close to the next level a camera may come while that level is not entered. */
 const BELOW = 1e-9;
+/** A tap picks the line within this many pixels, as in the Explorer. */
+export const TAP_RADIUS = 16;
+const TAP_MOVE = 4;
+const TAP_MS = 700;
+/** Lines a second, of the level shown: the Explorer's default pace and its range; full speed is the top of the range. */
+export const DEFAULT_PACE = 24;
+export const MIN_PACE = 1;
+export const MAX_PACE = 1000;
+/**
+ * The view's time constant toward the head, in milliseconds at damping 1.
+ * The pan is critically damped and carries the head's own speed (`lead`), so
+ * a head moving steadily sits in the middle instead of a fixed lag ahead.
+ */
+const FOLLOW_MS = 140;
+/** Below this many pixels from the centre the head is where it should be. */
+const SETTLED = 0.4;
+
+/** What the page shows of a trail. */
+export interface TrailView {
+  readonly status: TrailStatus;
+  /** Lines the head has entered. */
+  readonly lines: number;
+  /** Whether the strand has a line at the level shown (a circuit has none above the level it closes in). */
+  readonly here: boolean;
+  /** The walk goes on only while its head is in view, and it is not. */
+  readonly offscreen: boolean;
+}
 
 export interface ViewState {
   readonly webgl: boolean;
@@ -43,6 +79,7 @@ export interface ViewState {
   readonly open: boolean;
   readonly closed: boolean;
   readonly error: string | null;
+  readonly trail: TrailView | null;
 }
 
 export interface BuildNote { mesh: number; segments: number; meshes: number; instances: number; placed: number }
@@ -77,9 +114,22 @@ export interface MetaHook {
   stats(): { strands: number; open: number; closed: number; fading: number; minLineOpacity: number; edgeOpacity: number };
   /** `n` segments spread over what the last frame drew (all of them if n is Infinity), from the floats the GPU has. */
   sample(n: number, kind?: Kind): SegmentSample[];
+  /** The line a tap at a point of the canvas would pick (CSS pixels from its top left corner). */
+  lineAt(x: number, y: number): Picked | null;
+  /** A drawn point (level-L frame, at the camera's t) in CSS pixels from the canvas's top left corner. */
+  toCanvas(x: number, y: number): Pt | null;
+  readonly follow: boolean;
+  readonly trail: (TrailView & { readonly id: number; readonly tau: readonly [number, number] }) | null;
+  /** The trail's head in CSS pixels from the canvas's top left corner; null where the strand has no line at this level. */
+  head(): Pt | null;
+  /** The trail's segments at the level shown, from the floats the GPU has: both ends at the camera's t (level-L frame) and the trail coordinate at each. */
+  trailSegments(): { at: [number, number, number, number]; tau: [number, number] }[];
 }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, far: false, openAt: 0, open: false, closed: false, error: null };
+/** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
+export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
+
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, far: false, openAt: 0, open: false, closed: false, error: null, trail: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -122,6 +172,23 @@ export class MetaView {
   private cached: readonly CachedMetatile[] = [];
   private readonly pointers = new Map<number, Pt>();
   private pinch: { dist: number; want: number; mid: Pt } | null = null;
+
+  private follow = true;
+  private pace: number | null = DEFAULT_PACE;
+  private hold = 0;
+  private damping = 1;
+  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; levels: Map<number, TrailLevel> } | null = null;
+  /** Walks asked for and answered, and lines owed to the walk since the last one asked. */
+  private walkSeq = 0;
+  private walkDone = 0;
+  private owed = 0;
+  private lastFollow = 0;
+  /** The view is still on its way to the head. Cleared when a finished walk's head is reached, or the view is grabbed. */
+  private chasing = false;
+  /** The pan's running speed, in pixels a second: what it takes to keep up with the head. */
+  private lead: Pt = { x: 0, y: 0 };
+  private offscreen = false;
+  private tap: { id: number; x: number; y: number; at: number } | null = null;
   private readonly observer: ResizeObserver;
   private readonly stop: (() => void)[] = [];
 
@@ -167,6 +234,7 @@ export class MetaView {
     this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
     this.anchor = 0; this.asked = 0; this.sent = null; this.far = false; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
+    this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
     this.onCache([]);
     const w = new Worker(new URL('./meta.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
@@ -178,6 +246,14 @@ export class MetaView {
 
   setEdges(on: boolean): void { this.edges = on; this.invalidate(); }
   setLook(look: Look): void { this.look = look; this.invalidate(); }
+
+  setFollow(on: boolean): void { this.follow = on; this.chasing = on && this.trail !== null; this.lead = { x: 0, y: 0 }; this.invalidate(); }
+  /** Lines a second of the level shown; null for full speed. */
+  setPace(pace: number | null): void { this.pace = pace === null ? null : Math.min(MAX_PACE, Math.max(MIN_PACE, pace)); this.invalidate(); }
+  /** Most lines of trail kept behind the head while following; 0 keeps them all. */
+  setHold(lines: number): void { this.hold = Math.max(0, Math.floor(lines)); this.invalidate(); }
+  setDamping(damping: number): void { this.damping = Math.max(0.05, damping); }
+  clearTrail(): void { this.send({ type: 'clearTrail' }); }
 
   private send(m: ToWorker): void { this.worker?.postMessage(m); }
 
@@ -214,6 +290,21 @@ export class MetaView {
       this.onCache(m.items);
     } else if (m.type === 'idle') {
       this.idleSeq = m.seq;
+    } else if (m.type === 'trail') {
+      this.walkDone = Math.max(this.walkDone, m.walk);
+      if (m.id === 0) {
+        if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
+        this.trail = null; this.chasing = false; this.offscreen = false;
+      } else {
+        if (!this.trail || this.trail.id !== m.id) {
+          if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
+          this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, levels: new Map() };
+          this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 };
+        }
+        const t = this.trail;
+        t.status = m.status; t.lines = m.lines; t.tau = m.tau;
+        for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
+      }
     } else {
       this.error = m.error;
     }
@@ -270,6 +361,9 @@ export class MetaView {
     this.host.setPointerCapture?.(e.pointerId);
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     this.glide = null;
+    this.tap = this.pointers.size === 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, at: performance.now() } : null;
+    // a finished walk does not pull the view back once it has been grabbed
+    if (this.trail && this.trail.status !== 'walking') this.chasing = false;
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       const mid = this.at((a.x + b.x) / 2, (a.y + b.y) / 2);
@@ -282,6 +376,7 @@ export class MetaView {
     const was = this.pointers.get(e.pointerId);
     if (!was) return;
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.tap && Math.hypot(e.clientX - this.tap.x, e.clientY - this.tap.y) > TAP_MOVE) this.tap = null;
     if (this.pointers.size === 1) {
       this.panBy(e.clientX - was.x, -(e.clientY - was.y));
     } else if (this.pointers.size === 2 && this.pinch) {
@@ -295,8 +390,121 @@ export class MetaView {
   }
 
   private onUp(e: PointerEvent): void {
+    const tap = this.tap;
+    this.tap = null;
     this.pointers.delete(e.pointerId);
     if (this.pointers.size < 2) this.pinch = null;
+    if (e.type === 'pointerup' && tap && tap.id === e.pointerId && performance.now() - tap.at < TAP_MS) this.pick(this.at(e.clientX, e.clientY));
+    // the walk and the pan take up again from where they are
+    this.lastFollow = performance.now();
+    this.invalidate();
+  }
+
+  // ---- following ------------------------------------------------------------
+
+  /** A point of the level-L frame, at the camera's t, in pixels from the centre of the view, y up. */
+  private toScreen(x: number, y: number): Pt | null {
+    const L = Math.floor(this.level), track = this.tracks.get(L);
+    if (!track || !this.camera) return null;
+    const scale = this.unit * Math.pow(SCALE, -(this.level - L));
+    const vx = (x - this.camera.x) * scale, vy = (y - this.camera.y) * scale;
+    const c = Math.cos(track.turn), s = Math.sin(track.turn);
+    return { x: c * vx - s * vy, y: s * vx + c * vy };
+  }
+
+  /** The strand or closed-circuit segment nearest a point of the screen (pixels from the centre, y up), within the tap radius. */
+  private nearest(pt: Pt): Picked | null {
+    const L = Math.floor(this.level), t = this.level - L, track = this.tracks.get(L);
+    const store = this.ready.has(L) ? this.renderer?.levels.get(L) : undefined;
+    if (!store || !track || !this.camera) return null;
+    const scale = this.unit * Math.pow(SCALE, -t), c = Math.cos(track.turn) * scale, s = Math.sin(track.turn) * scale;
+    const cx = this.camera.x, cy = this.camera.y;
+    let best: { key: string; kind: Kind; seg: number; u: number; d: number; start: number } | null = null;
+    for (const inst of store.instances.values()) {
+      const mesh = store.meshes.get(inst.mesh)?.mesh;
+      if (!mesh) continue;
+      const [fr, fi, fx, fy] = inst.from, [tr, ti, tx, ty] = inst.to;
+      for (const kind of (t < 1 ? ['strand', 'loop'] : ['strand']) as Kind[]) {
+        const r = rangeOf(mesh, kind), v = mesh.verts;
+        for (let seg = r.start; seg < r.start + r.count; seg++) {
+          const o = seg * 4 * VERTEX_FLOATS;
+          let ax = 0, ay = 0, bx = 0, by = 0;
+          for (let e = 0; e < 2; e++) {
+            const x0 = v[o + 2 * e], y0 = v[o + 2 * e + 1], x1 = v[o + 4 + 2 * e], y1 = v[o + 5 + 2 * e];
+            const x = (fr * x0 - fi * y0 + fx) * (1 - t) + (tr * x1 - ti * y1 + tx) * t - cx;
+            const y = (fi * x0 + fr * y0 + fy) * (1 - t) + (ti * x1 + tr * y1 + ty) * t - cy;
+            if (e === 0) { ax = c * x - s * y; ay = s * x + c * y; } else { bx = c * x - s * y; by = s * x + c * y; }
+          }
+          const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+          const u = len > 0 ? Math.max(0, Math.min(1, ((pt.x - ax) * dx + (pt.y - ay) * dy) / len)) : 0;
+          const d = Math.hypot(pt.x - ax - u * dx, pt.y - ay - u * dy);
+          if (d <= TAP_RADIUS && (!best || d < best.d)) best = { key: inst.key, kind, seg, u, d, start: r.start };
+        }
+      }
+    }
+    if (!best) return null;
+    const mesh = store.meshes.get(store.instances.get(best.key)!.mesh)!.mesh;
+    const line = mesh.verts[best.seg * 4 * VERTEX_FLOATS + 10];
+    // the line's segments are packed in order: its first is its point 0
+    let first = best.seg;
+    while (first > best.start && mesh.verts[(first - 1) * 4 * VERTEX_FLOATS + 10] === line) first--;
+    const loop = best.kind === 'loop';
+    return { key: best.key, loop, index: loop ? line - mesh.strandCount : line, f: best.seg - first + best.u, distance: best.d };
+  }
+
+  /** Start a trail at the line under a point of the screen, if there is one. */
+  private pick(pt: Pt): void {
+    const hit = this.nearest(pt);
+    if (!hit) return;
+    this.send({ type: 'pick', level: Math.floor(this.level), key: hit.key, loop: hit.loop, index: hit.index, f: hit.f });
+  }
+
+  /** The head on screen, in pixels from the centre, y up. */
+  private headOnScreen(): Pt | null {
+    const L = Math.floor(this.level), t = this.level - L;
+    const h = this.trail?.levels.get(L)?.head;
+    return h ? this.toScreen(h.from.x + (h.to.x - h.from.x) * t, h.from.y + (h.to.y - h.from.y) * t) : null;
+  }
+
+  /** One frame of the walk and of the pan toward the head. True while there is more to do. */
+  private followStep(now: number): boolean {
+    const tr = this.trail;
+    if (!tr) return false;
+    const dt = Math.min(64, Math.max(0, now - this.lastFollow));
+    this.lastFollow = now;
+    if (this.pointers.size > 0) { this.lead = { x: 0, y: 0 }; return false; }
+    const L = Math.floor(this.level), t = this.level - L;
+    const head = this.headOnScreen();
+    const inView = head !== null && Math.abs(head.x) <= this.width / 2 && Math.abs(head.y) <= this.height / 2;
+    const walking = tr.status === 'walking' && head !== null;
+    this.offscreen = walking && !this.follow && !inView;
+    let more = false;
+    if (walking && (this.follow || inView)) {
+      // a level-L line is a share of a level-(L + 1) line by t = 1: the pace keeps to what is on screen
+      const rate = (this.pace ?? MAX_PACE) * Math.pow(SCALE, t);
+      this.owed = Math.min(rate * 0.25, this.owed + (rate * dt) / 1000);
+      if (this.walkDone === this.walkSeq && this.owed > 0.01 && !this.pending) {
+        this.send({ type: 'walk', seq: ++this.walkSeq, level: L, amount: this.owed, hold: this.follow && this.hold > 0 ? this.hold : null });
+        this.owed = 0;
+      }
+      more = true;
+    }
+    if (this.follow && this.chasing && head) {
+      const s = dt / 1000, w = 1000 / (FOLLOW_MS * this.damping);
+      this.lead = { x: this.lead.x + w * w * head.x * s, y: this.lead.y + w * w * head.y * s };
+      if (Math.hypot(head.x, head.y) > SETTLED || Math.hypot(this.lead.x, this.lead.y) > 2) {
+        const k = Math.min(1, 2 * w * s);
+        this.panBy(-(head.x * k + this.lead.x * s), -(head.y * k + this.lead.y * s));
+        if (this.far) this.lead = { x: 0, y: 0 };
+        more = true;
+      } else if (tr.status !== 'walking') {
+        this.chasing = false;
+        this.lead = { x: 0, y: 0 };
+      }
+      // keep the anchor near the view: a zoom is about the anchor
+      if (!this.pending && Math.hypot(this.offset.x, this.offset.y) > Math.max(this.width, this.height)) this.anchorAt({ x: 0, y: 0 });
+    }
+    return more && !this.far;
   }
 
   /** Zoom by a number of levels about the centre of the view (negative zooms in). */
@@ -360,21 +568,23 @@ export class MetaView {
     const track = this.tracks.get(L);
     if (L !== Math.floor(before)) {
       this.renderer.keepLevels(L - 1, L + 1);
+      if (this.trail) for (const l of [...this.trail.levels.keys()]) if (l < L - 1 || l > L + 1) this.trail.levels.delete(l);
       for (const l of [...this.ready]) if (l < L - 1 || l > L + 1) this.ready.delete(l);
     }
     this.camera = track ? resolveTrack(track, this.level, this.offset, this.unit) : null;
     const scale = this.unit * Math.pow(SCALE, -t);
     if (this.camera && !this.pending) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
-      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look })
+      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed' } : null })
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
     const moved = this.level !== before || this.glide !== null;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
     if (moved) { this.cpu.push(performance.now() - started); if (this.cpu.length > 2000) this.cpu.shift(); }
     this.moving = moved;
     this.lastFrame = now;
+    const following = this.followStep(now);
     this.emit(waiting);
-    if (this.glide || (this.want !== this.level && !waiting && !this.pending)) this.invalidate();
+    if (following || this.glide || (this.want !== this.level && !waiting && !this.pending)) this.invalidate();
   }
 
   /** Tell the worker what is in view when the level, the size or the place has changed enough. */
@@ -405,11 +615,19 @@ export class MetaView {
       openAt: this.openAt,
       open, closed,
       error: this.error,
+      trail: this.trailView(),
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen) return;
     this.state = next;
     this.onState(next);
+  }
+
+  private trailView(): TrailView | null {
+    const tr = this.trail;
+    if (!tr) return null;
+    const lv = tr.levels.get(Math.floor(this.level));
+    return { status: tr.status, lines: tr.lines, here: !lv || lv.head !== null, offscreen: this.offscreen };
   }
 
   // ---- what the tests read --------------------------------------------------
@@ -477,6 +695,21 @@ export class MetaView {
           while (at >= before + parts[part].count) { before += parts[part].count; part++; }
           const p = parts[part], inst = s.instances.get(p.key)!;
           out.push(sampleSegment(s.meshes.get(inst.mesh)!.mesh, inst, p.kind, p.start + (at - before), t));
+        }
+        return out;
+      },
+      lineAt(x: number, y: number) { return view.nearest({ x: x - view.width / 2, y: -(y - view.height / 2) }); },
+      toCanvas(x: number, y: number) { const p = view.toScreen(x, y); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
+      get follow() { return view.follow; },
+      get trail() { const v = view.trailView(); return v && view.trail ? { ...v, id: view.trail.id, tau: view.trail.tau } : null; },
+      head() { const p = view.headOnScreen(); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
+      trailSegments() {
+        const L = Math.floor(view.level), t = view.level - L;
+        const drawn = view.camera && view.ready.has(L) ? view.renderer?.levels.get(L)?.trail : null;
+        const out: { at: [number, number, number, number]; tau: [number, number] }[] = [];
+        if (drawn) for (let i = 0; i < drawn.segments; i++) {
+          const g = trailSegment(drawn.verts, i);
+          out.push({ at: [0, 1, 2, 3].map((k) => g.from[k] * (1 - t) + g.to[k] * t) as [number, number, number, number], tau: g.tau });
         }
         return out;
       },

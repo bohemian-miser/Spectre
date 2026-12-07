@@ -170,7 +170,8 @@ export interface Lit { readonly loop: boolean; readonly index: number; readonly 
 
 export type TrailStatus = 'walking' | 'closed' | 'end';
 
-interface Entry { readonly line: Line; readonly key: string }
+/** A line of the record: its key and the key of the supertile it is a child of. */
+interface Entry { readonly line: Line; readonly key: string; readonly parent: string }
 
 export class Trail {
   status: TrailStatus = 'walking';
@@ -190,6 +191,8 @@ export class Trail {
   /** How many entries have been dropped from the front of the record. */
   private dropped = 0;
   private readonly index = new Map<string, number>();
+  /** By parent supertile: the record's lines inside it, as places in the record, oldest first. */
+  private readonly inParent = new Map<string, number[]>();
   /** The head is back in the start's line of the record's level, a lap later: that line is in the record twice. */
   private lapped = false;
   /** The highest level at which the head has been seen off the start's line; it can only come back to that line by going round. */
@@ -204,8 +207,12 @@ export class Trail {
   constructor(private readonly src: StrandSource, pick: Pos) {
     this.base = this.top = pick.level;
     this.start = this.head = this.tail = pick;
-    this.record = [{ line: pick, key: lineKey(pick) }];
-    this.index.set(this.record[0].key, 0);
+    this.record = [];
+    this.setRecord([this.entry(pick)]);
+  }
+
+  private entry(line: Line): Entry {
+    return { line, key: lineKey(line), parent: nodeKey(parentOf(this.src.chain, line.level, line.node)) };
   }
 
   private at(which: 'start' | 'head' | 'tail', level: number): Pos | null {
@@ -250,8 +257,7 @@ export class Trail {
       for (const e of this.record) {
         const P = up(this.src, { ...e.line, u: 0.5 });
         if (!P) return false;
-        const key = lineKey(P);
-        if (out.length === 0 || out[out.length - 1].key !== key) out.push({ line: P, key });
+        if (out.length === 0 || out[out.length - 1].key !== lineKey(P)) out.push(this.entry(P));
       }
       // a closed circuit's record ends where it began
       if (this.status === 'closed' && out.length > 1 && out[0].key === out[out.length - 1].key) out.pop();
@@ -266,10 +272,12 @@ export class Trail {
     this.record = entries;
     this.dropped = 0;
     this.index.clear();
+    this.inParent.clear();
     this.lapped = false;
     entries.forEach((e, i) => {
       if (this.index.has(e.key)) this.lapped = true;
       else this.index.set(e.key, i);
+      this.file(e, i);
     });
     this.covers.clear();
   }
@@ -282,6 +290,11 @@ export class Trail {
     }
   }
 
+  private file(e: Entry, place: number): void {
+    const list = this.inParent.get(e.parent);
+    if (list) list.push(place); else this.inParent.set(e.parent, [place]);
+  }
+
   /** The head has moved: note its line at the record's level. */
   private noteHead(): void {
     const h = this.at('head', this.top)!;
@@ -290,7 +303,9 @@ export class Trail {
     if (last.key === key) return;
     if (this.index.has(key)) this.lapped = true;
     else this.index.set(key, this.dropped + this.record.length);
-    this.record.push({ line: h, key });
+    const e = this.entry(h);
+    this.file(e, this.dropped + this.record.length);
+    this.record.push(e);
   }
 
   /** The tail has moved: drop the record's lines behind it. */
@@ -299,6 +314,10 @@ export class Trail {
     while (this.record.length > 1 && this.record[0].key !== key) {
       const gone = this.record.shift()!;
       if (this.index.get(gone.key) === this.dropped) this.index.delete(gone.key);
+      // the oldest line of the record is the oldest of its parent's
+      const list = this.inParent.get(gone.parent)!;
+      list.shift();
+      if (list.length === 0) this.inParent.delete(gone.parent);
       this.dropped++;
     }
     if (this.lapped && this.index.get(key) !== this.dropped) {
@@ -347,8 +366,8 @@ export class Trail {
     this.set('head', s);
     this.set('tail', s);
     const first = this.at('start', this.top)!;
-    const out: Entry[] = [{ line: first, key: lineKey(first) }];
-    for (let l = next(this.src, first); l && !sameLine(l, first); l = next(this.src, l)) out.push({ line: l, key: lineKey(l) });
+    const out: Entry[] = [this.entry(first)];
+    for (let l = next(this.src, first); l && !sameLine(l, first); l = next(this.src, l)) out.push(this.entry(l));
     this.setRecord(out);
   }
 
@@ -438,24 +457,42 @@ export class Trail {
     return out;
   }
 
-  /** The lit runs of the strands and closed circuits of a level-(level + 1) supertile, piece by piece. */
+  /**
+   * The lit runs of the strands and closed circuits of a level-(level + 1)
+   * supertile. At the record's level there is a run for each of the trail's
+   * lines inside it; below, one for each lit part of each of its strands.
+   */
   litIn(level: number, parent: Node): Lit[] {
     this.reach(level);
     this.raise(level);
     const out: Lit[] = [];
     if (level > this.top) return out;
     const lines = this.src.lines(level, parent.type);
-    const scan = (list: readonly MorphLine[], loop: boolean): void => list.forEach((line, index) => line.pieces.forEach((piece, k) => {
-      const child = childOf(this.src.chain, level + 1, parent, piece.slot);
-      if (!child) return;
-      const f = line.starts[k], n = line.starts[k + 1] - f;
-      for (const c of this.cover(level, child, piece.p)) {
-        if (c.a === piece.p) out.push({ loop, index, f0: f + c.u0 * n, f1: f + c.u1 * n, tau0: c.tau0, tau1: c.tau1 });
-        else out.push({ loop, index, f0: f + (1 - c.u1) * n, f1: f + (1 - c.u0) * n, tau0: c.tau1, tau1: c.tau0 });
+    if (level === this.top) {
+      for (const place of this.inParent.get(nodeKey(parent)) ?? []) {
+        const { line, key } = this.record[place - this.dropped];
+        // a line the head is in for the second time is lit from its first place in the record
+        if (this.index.get(key) !== place) continue;
+        const low = Math.min(line.a, line.b);
+        for (const c of this.coverTop(nodeKey(line.node), low)) {
+          const s = seat(this.src, { level, node: line.node, a: c.a, b: c.b, u: 0 });
+          const { starts } = (s.loop ? lines.loops : lines.strands)[s.index];
+          const f = starts[s.k], n = starts[s.k + 1] - f;
+          if (s.forward) out.push({ loop: s.loop, index: s.index, f0: f + c.u0 * n, f1: f + c.u1 * n, tau0: c.tau0, tau1: c.tau1 });
+          else out.push({ loop: s.loop, index: s.index, f0: f + (1 - c.u1) * n, f1: f + (1 - c.u0) * n, tau0: c.tau1, tau1: c.tau0 });
+        }
       }
-    }));
-    scan(lines.strands, false);
-    scan(lines.loops, true);
+      return out;
+    }
+    lines.strands.forEach((strand, index) => {
+      const along = strand.along!;
+      for (const c of this.cover(level + 1, parent, strand.ends!.p)) {
+        // the strand's points run from its lower border position
+        const fwd = c.a < c.b;
+        const f0 = indexOfValue(along, fwd ? c.u0 : 1 - c.u1), f1 = indexOfValue(along, fwd ? c.u1 : 1 - c.u0);
+        if (f1 > f0) out.push({ loop: false, index, f0, f1, tau0: fwd ? c.tau0 : c.tau1, tau1: fwd ? c.tau1 : c.tau0 });
+      }
+    });
     return out;
   }
 }

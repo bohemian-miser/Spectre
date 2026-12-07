@@ -10,7 +10,7 @@ import { ComboBar } from '../components/controls/ComboBar';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import type { Look, Rgb } from './metaExplorer/view/glRenderer';
-import { MetaView, type ViewState } from './metaExplorer/view/metaView';
+import { DEFAULT_PACE, MIN_PACE, MetaView, type TrailView, type ViewState } from './metaExplorer/view/metaView';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -51,10 +51,25 @@ const lookOf = (host: HTMLElement): Look => ({
   lineWidth: 1,
   openWidth: 1.7,
   edgeStrength: 0.6,
+  trailWidth: 2.6,
+  trail: cssRgb(host, 'var(--accent)'),
 });
 
 /** "level 3 → 4, 40%" */
 export const readout = (L: number, t: number): string => `level ${L} → ${L + 1}, ${Math.min(99, Math.floor(t * 100 + 1e-7))}%`;
+
+/** "traced: 120 lines — following… · level 2", in the Explorer's words. */
+export function traceReadout(trail: TrailView | null, follow: boolean, L: number): string {
+  if (!trail) return 'traced: tap a strand';
+  const what = trail.status === 'closed' ? 'closed circuit'
+    : trail.status === 'end' ? 'strand ends here'
+      : !trail.here ? 'zoom in to continue'
+        : trail.offscreen ? 'pan to keep colouring'
+          : follow ? 'following…' : 'colouring…';
+  return `traced: ${trail.lines.toLocaleString('en-US')} lines — ${what} · level ${L}`;
+}
+
+const MIN_DAMPING = 0.25, MAX_DAMPING = 30;
 
 /** Outline colours for groups of cached metatiles that are the same. */
 const GROUP_COLOURS = ['#2f7d6d', '#c2571a', '#5b5bd6', '#b0307a', '#8a7400', '#1b78b8', '#7a4fb5', '#3d8a2a', '#b83a3a'];
@@ -141,6 +156,13 @@ export default function MetaExplorerPage(): JSX.Element {
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
   const [showCache, setShowCache] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const [pace, setPace] = useState<number | null>(DEFAULT_PACE);
+  const [hold, setHold] = useState(0);
+  const [damping, setDamping] = useState(1);
+  const traceRef = useRef<HTMLSpanElement>(null);
+  const followRef = useRef(follow);
+  followRef.current = follow;
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -155,8 +177,13 @@ export default function MetaExplorerPage(): JSX.Element {
         readoutRef.current.textContent = readout(s.L, s.t);
         readoutRef.current.dataset.level = String(s.level);
       }
+      if (traceRef.current) {
+        traceRef.current.textContent = traceReadout(s.trail, followRef.current, s.L);
+        traceRef.current.dataset.status = s.trail ? s.trail.status : 'none';
+        traceRef.current.dataset.lines = String(s.trail?.lines ?? 0);
+      }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -174,6 +201,10 @@ export default function MetaExplorerPage(): JSX.Element {
   }, [choice]);
 
   useEffect(() => { viewRef.current?.setEdges(edges); }, [edges]);
+  useEffect(() => { viewRef.current?.setFollow(follow); }, [follow]);
+  useEffect(() => { viewRef.current?.setPace(pace); }, [pace]);
+  useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
+  useEffect(() => { viewRef.current?.setDamping(damping); }, [damping]);
 
   const pickedRule = picker.subset.join('');
   const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
@@ -223,6 +254,34 @@ export default function MetaExplorerPage(): JSX.Element {
           </label>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
           {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
+          <div className="mx-follow" data-testid="mx-follow-row">
+            <label className="mx-check">
+              <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+              Follow
+            </label>
+            <label className="mx-check">
+              <input type="checkbox" data-testid="mx-pace-full" checked={pace === null} onChange={(e) => setPace(e.target.checked ? null : DEFAULT_PACE)} />
+              Full speed
+            </label>
+            {pace !== null ? (
+              <label className="mx-check">
+                Pace
+                <input type="range" data-testid="mx-pace" aria-label="Pace in lines per second" min={MIN_PACE} max={240} step={1} value={Math.min(pace, 240)} onChange={(e) => setPace(Number(e.target.value))} />
+                <span data-testid="mx-pace-value">{pace} lines/s</span>
+              </label>
+            ) : null}
+            <label className="mx-check" title="Most lines of trail kept behind the head while following; 0 keeps all of it">
+              Hold
+              <input type="number" data-testid="mx-hold" aria-label="Most lines of trail held while following, 0 for all of it" min={0} step={50} value={hold} disabled={!follow} onChange={(e) => setHold(Math.max(0, Number(e.target.value) || 0))} />
+            </label>
+            <label className="mx-check">
+              Damping
+              <input type="range" data-testid="mx-damping" aria-label="Follow damping" min={Math.log(MIN_DAMPING)} max={Math.log(MAX_DAMPING)} step="any" value={Math.log(damping)} disabled={!follow} onChange={(e) => setDamping(Math.exp(Number(e.target.value)))} />
+              <span>{damping >= 10 ? damping.toFixed(1) : damping.toFixed(2)}×</span>
+            </label>
+            <button type="button" data-testid="mx-trace-clear" disabled={!state?.trail} onClick={() => viewRef.current?.clearTrail()}>Clear</button>
+            <span className="mx-readout" data-testid="mx-trace" data-status="none" data-lines="0" ref={traceRef}>{traceReadout(null, follow, 0)}</span>
+          </div>
         </div>
         <div className="mx-notes">
           {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
