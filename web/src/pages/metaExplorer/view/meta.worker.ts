@@ -10,7 +10,7 @@ import { traceSeedOf, worldChainOf } from '../explorerLink';
 import type { Placed } from '../layout';
 import { MetaEngine, REROOT_AT } from './engine';
 import { Follower } from './followEngine';
-import type { FromWorker, ToWorker } from './protocol';
+import type { FromWorker, ToWorker, TrailMessage } from './protocol';
 
 type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker, transfer?: Transferable[]): void };
 const scope = globalThis as unknown as Scope;
@@ -36,12 +36,18 @@ function forget(L: number): void {
 }
 
 /** The trail over what the page holds, for the given levels (all held if none are given). */
+/** The trail over the levels the page holds (or those given), as a message. */
+function trailMessage(f: Follower, levels?: readonly number[]): TrailMessage {
+  if (!f.has()) return { type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], levels: [] };
+  const out = (levels ?? [...viewed.keys()]).filter((l) => viewed.has(l)).map((l) => f.level(l, viewed.get(l)!));
+  const s = f.state();
+  return { type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, levels: out };
+}
+
 function postTrail(levels?: readonly number[]): void {
   if (!follower) return;
-  if (!follower.has()) { post({ type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], levels: [] }); return; }
-  const out = (levels ?? [...viewed.keys()]).filter((l) => viewed.has(l)).map((l) => follower!.level(l, viewed.get(l)!));
-  const s = follower.state();
-  scope.postMessage({ type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, levels: out }, out.map((l) => l.verts.buffer));
+  const m = trailMessage(follower, levels);
+  scope.postMessage(m, m.levels.map((l) => l.verts.buffer));
 }
 
 async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Promise<void> {
@@ -67,9 +73,9 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
         viewed.delete(l);
       }
     }
-    post({ type: 'rebase', anchor, tracks: e.tracks(), levels });
-    // the trail is drawn in the same frames: sent again straight after
-    if (follower?.has()) postTrail();
+    // the trail is drawn in the same frames: it goes in the same message
+    const trail = follower?.has() ? trailMessage(follower) : null;
+    scope.postMessage({ type: 'rebase', anchor, tracks: e.tracks(), levels, trail }, trail ? trail.levels.map((l) => l.verts.buffer) : []);
   } else {
     post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
   }

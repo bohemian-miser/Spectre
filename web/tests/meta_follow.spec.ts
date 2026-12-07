@@ -369,7 +369,13 @@ test('128 · 010100000: following goes on past where the root has to move, with 
   const after = seen[2].lines;
   await untilLines(page, after + 20);
   await page.getByTestId('mx-pace-full').uncheck();
-  await expect.poll(async () => { const q = await read(page); return q.head ? Math.hypot(q.head.x - q.size.w / 2, q.head.y - q.size.h / 2) : Infinity; }, { timeout: LONG }).toBeLessThan(160);
+  // (read lightly: the full reading measures thousands of trail segments against every line, and holds the page up while it does)
+  const ahead = (): Promise<number> => page.evaluate(() => {
+    const h = window.__metaExplorer!, head = h.head();
+    const w = document.querySelector<HTMLCanvasElement>('[data-testid=mx-canvas]')!.getBoundingClientRect();
+    return head ? Math.hypot(head.x - w.width / 2, head.y - w.height / 2) : Infinity;
+  });
+  await expect.poll(ahead, { timeout: LONG * 2, intervals: [500] }).toBeLessThan(160);
   expect(seen[2].lines).toBeGreaterThan(seen[0].lines);
   await expect(page.getByTestId('mx-far')).toHaveCount(0);
   expect(errors).toEqual([]);
