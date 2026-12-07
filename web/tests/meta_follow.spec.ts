@@ -8,6 +8,18 @@ import type { MetaHook } from '../src/pages/metaExplorer/view/metaView';
  * through level switches. The checks read `window.__metaExplorer`: the trail
  * and the strands as the floats the GPU has, and the head's place on screen.
  */
+// These tests are about the picture, not the page's layout: the canvas is held to a height at which the whole
+// page is on one screen, so nothing scrolls between a click on a control and the next wheel event.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style');
+      s.textContent = '[data-testid=mx-host]:not(:fullscreen) { height: 340px !important; min-height: 0 !important; }';
+      document.head.append(s);
+    });
+  });
+});
+
 test.use({
   viewport: { width: 1100, height: 820 },
   launchOptions: {

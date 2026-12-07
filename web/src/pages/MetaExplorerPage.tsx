@@ -306,13 +306,13 @@ export default function MetaExplorerPage(): JSX.Element {
           <button type="button" data-testid="mx-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewRef.current?.zoomBy(-0.5)}>+</button>
           <button type="button" data-testid="mx-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewRef.current?.zoomBy(0.5)}>−</button>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
-          <button type="button" className="mx-full" data-testid="mx-full" aria-pressed={full} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>{full ? '⤡' : '⤢'}</button>
-          {full ? <span className="mx-note" data-testid="mx-full-hint">Esc to leave</span> : null}
-          {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
           <label className="mx-check">
             <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
             Follow
           </label>
+          <button type="button" className="mx-full" data-testid="mx-full" aria-pressed={full} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>{full ? '⤡' : '⤢'}</button>
+          {full ? <span className="mx-note" data-testid="mx-full-hint">Esc to leave</span> : null}
+          {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
         </div>
       </div>
 
