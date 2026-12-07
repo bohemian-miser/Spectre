@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /**
  * Strong harmonics: the address opens a circuit, the combination picker and
@@ -9,7 +9,9 @@ import { expect, test, type Page } from '@playwright/test';
  * border, hovering one opens the supertile in a large view that zooms and
  * pans, and its edges carry their index and the picker's edge number. A
  * strand picked from the tiling of 128 · 010100000 is open, and its
- * tile-lines are tested.
+ * tile-lines are tested. Every base level is tested at once: 128 · 011100000
+ * fails at tile level and passes from L1, and hovering a metatile line picks
+ * out its strand in the large view.
  */
 const LONG = 60000;
 
@@ -27,7 +29,15 @@ test('the default circuit, its tile-line matrix, and the pickers', async ({ page
   const verdict = page.getByTestId('sh-verdict');
   await expect(verdict).toHaveAttribute('data-tiles', '57', { timeout: LONG });
   await expect(page).toHaveURL(/rule=023468&combo=110000001&level=5&tiles=57/);
-  // tile-lines by default: 17 rows, each labelled with an icon
+  // every base level tested: the 57 fails at L0 and L1 and passes from L2, which opens
+  await expect(page.getByTestId('sh-summary')).toHaveText('Strong harmonic from level 2: every line lifts at L2, L3, L4');
+  await expect(page.getByTestId('sh-levels')).toHaveAttribute('data-shown', '2');
+  await expect(verdict).toHaveAttribute('data-strong', 'yes');
+  await expect(page.getByTestId('sh-k-0')).toHaveAttribute('data-strong', 'no');
+  await expect(page.getByTestId('sh-k-1')).toHaveAttribute('data-strong', 'no');
+  // tile-lines at L0: 17 rows, each labelled with an icon
+  await page.getByTestId('sh-k-0').click();
+  await expect(page).toHaveURL(/n=0/);
   const matrix = page.getByTestId('sh-matrix');
   await expect(matrix).toHaveAttribute('data-lines', '17');
   await expect(matrix.locator('tbody .sh-mm__row .sh-icon')).toHaveCount(17);
@@ -41,10 +51,13 @@ test('the default circuit, its tile-line matrix, and the pickers', async ({ page
   await expect(page.getByTestId('sh-circuit')).toHaveAttribute('data-hover-tiles', '3');
   await expect(page.getByTestId('sh-hover')).toContainText('comes out on edge');
 
-  // another circuit thumbnail changes the drawing, the counts and the address
+  // another circuit thumbnail changes the drawing, the counts and the address, and goes back to its first passing level
   const before = await page.getByTestId('sh-v-0').textContent();
   await page.locator('.sh-cchip[data-tiles="219"]').click();
   await expect(verdict).toHaveAttribute('data-tiles', '219');
+  await expect(page.getByTestId('sh-levels')).toHaveAttribute('data-shown', '3');
+  await expect(page).not.toHaveURL(/n=/);
+  await page.getByTestId('sh-k-0').click();
   await expect(page.getByTestId('sh-circuit')).toHaveAttribute('data-tiles', '219');
   await expect(page).toHaveURL(/tiles=219/);
   expect(await page.getByTestId('sh-v-0').textContent()).not.toBe(before);
@@ -59,9 +72,14 @@ test('the default circuit, its tile-line matrix, and the pickers', async ({ page
   const first = await page.locator('.sh-cchip.is-active').getAttribute('data-tiles');
   await expect(verdict).toHaveAttribute('data-tiles', first ?? '');
 
-  // level-1 pieces: a bigger matrix
-  await page.getByTestId('sh-n-1').click();
-  expect(Number(await matrix.getAttribute('data-lines'))).toBeGreaterThan(17);
+  // the L1 chip: a bigger matrix, and the address keeps the level
+  await page.getByTestId('sh-k-0').click();
+  await expect(page.getByTestId('sh-levels')).toHaveAttribute('data-shown', '0');
+  const tileLines = Number(await matrix.getAttribute('data-lines'));
+  await page.getByTestId('sh-k-1').click();
+  await expect(page.getByTestId('sh-levels')).toHaveAttribute('data-shown', '1');
+  await expect(page).toHaveURL(/n=1/);
+  expect(Number(await matrix.getAttribute('data-lines'))).toBeGreaterThan(tileLines);
   expect(errors).toEqual([]);
 });
 
@@ -256,5 +274,64 @@ test('a strand picked from the tiling: a circuit of 110000001, and the open line
   expect(Number(await page.getByTestId('tp-svg').getAttribute('data-strand'))).toBeGreaterThan(0);
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('tp')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+/** Move the mouse onto the middle of an SVG path (a curve's bounding box centre can miss it). */
+async function hoverPath(page: Page, path: Locator): Promise<void> {
+  const at = await path.evaluate((p: SVGPathElement) => {
+    const q = p.getPointAtLength(p.getTotalLength() / 2), m = p.getScreenCTM()!;
+    return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f };
+  });
+  await page.mouse.move(at.x, at.y);
+}
+
+test('128 · 011100000: strong from L1, and a metatile line lights its one-tile strand', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = watchErrors(page);
+  await page.goto('strong.html?rule=128&combo=011100000&level=5&tiles=2958');
+  const levels = page.getByTestId('sh-levels');
+  await expect(levels).toHaveAttribute('data-first-pass', '1', { timeout: LONG });
+  await expect(page.getByTestId('sh-summary')).toHaveText(/^Strong harmonic from level 1: every line lifts at L1, L2/);
+  await expect(page.getByTestId('sh-k-0')).toHaveAttribute('data-strong', 'no');
+  await expect(page.getByTestId('sh-k-2')).toHaveAttribute('data-strong', 'yes');
+  await expect(page.getByTestId('sh-k-2')).toHaveAttribute('data-same', '9');
+  // the detail opens at the first passing level
+  await expect(levels).toHaveAttribute('data-shown', '1');
+  const verdict = page.getByTestId('sh-verdict');
+  await expect(verdict).toHaveAttribute('data-tiles', '2958');
+  await expect(verdict).toHaveAttribute('data-strong', 'yes');
+  await expect(page.getByTestId('sh-circuit')).toHaveAttribute('data-failing-tiles', '0');
+  // tile level on a click: it fails, red tiles
+  await page.getByTestId('sh-k-0').click();
+  await expect(verdict).toHaveAttribute('data-strong', 'no');
+  expect(Number(await page.getByTestId('sh-circuit').getAttribute('data-failing-tiles'))).toBeGreaterThan(0);
+
+  // the 3 -> 4 line of the Lambda L3 metatile: a strand of one tile, ringed
+  await hoverMeta(page, 'Lambda', 3);
+  await hoverPath(page, page.getByTestId('mtg-meta-Lambda-3-hit-3.0-4.0'));
+  const big = page.getByTestId('mtg-big');
+  await expect(big).toHaveAttribute('data-line', '3.0-4.0');
+  await expect(big).toHaveAttribute('data-line-tiles', '1');
+  await expect(page.getByTestId('mtg-big-pic-hot')).toHaveAttribute('data-tiles', '1');
+  const mark = page.getByTestId('mtg-big-pic-mark');
+  await expect(mark).toHaveCount(1);
+  await expect(mark).toHaveAttribute('data-path', '2.2.2');
+  await expect(mark).toHaveAttribute('data-type', 'Xi');
+  const r = (await mark.boundingBox())!;
+  expect(r.width).toBeGreaterThan(10);
+  // every other strand is faded
+  const faded = await page.locator('[data-testid="mtg-big-pic"] .stp__strand.is-faded').count();
+  expect(faded).toBeGreaterThan(Number(await big.getAttribute('data-strands')) - 2);
+  // L1 and L2 lines light their strands too
+  for (const k of [1, 2]) {
+    await page.mouse.move(2, 300);
+    await expect(big).toHaveCount(0);
+    await hoverMeta(page, 'Gamma', k);
+    await hoverPath(page, page.getByTestId(`mtg-meta-Gamma-${k}`).locator('.metatile__hit').first());
+    await expect(big).not.toHaveAttribute('data-line', '');
+    expect(Number(await big.getAttribute('data-line-tiles'))).toBeGreaterThan(0);
+    await expect(page.getByTestId('mtg-big-pic-hot')).toHaveCount(1);
+  }
   expect(errors).toEqual([]);
 });
