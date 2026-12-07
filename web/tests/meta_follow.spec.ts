@@ -390,7 +390,8 @@ test('128 · 010100000: following goes on past where the root has to move, with 
     // the trail, in the new frames, still lies on the drawn line, and the camera is back near the frame's origin
     expect(r.segments).toBeGreaterThan(5);
     expect(r.offLine).toBeLessThan(1e-3);
-    expect(Math.hypot(r.camera.x, r.camera.y)).toBeLessThan(70);
+    // (the root moves when the camera is 40 out; the walk goes on at full speed while this is read)
+    expect(Math.hypot(r.camera.x, r.camera.y)).toBeLessThan(90);
   }
   console.log(`following the line across moves of the root: ${JSON.stringify(seen)}`);
   // and it is still going: more lines after the last move; at the usual pace the view catches the head up again
