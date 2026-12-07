@@ -11,7 +11,7 @@
  * (`core/colors.ts`, `rainbow`) from the tail to the head, or in one colour
  * once the circuit has closed.
  */
-import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range } from './engine';
+import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range, type Recoloured } from './engine';
 
 const VS = `#version 300 es
 precision highp float;
@@ -31,6 +31,7 @@ uniform float uOpenWidth;
 uniform int uLines;
 uniform vec4 uColour;
 uniform vec3 uOpen;
+uniform vec3 uUnknown;
 uniform highp sampler2D uColours;
 uniform vec2 uTau;
 uniform vec4 uSolid;
@@ -38,6 +39,7 @@ out vec2 vAt;
 out float vLen;
 out float vHalf;
 out vec3 vColour;
+out float vDotted;
 vec2 place(vec4 m, vec2 p) { return vec2(m.x * p.x - m.y * p.y + m.z, m.y * p.x + m.x * p.y + m.w); }
 vec3 hsl(float h, float s, float l) {
   vec3 k = mod(vec3(0.0, 8.0, 4.0) + h * 12.0, 12.0);
@@ -50,10 +52,12 @@ void main() {
   vec2 b = screen(mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT));
   float w = uWidth;
   vec3 colour = uColour.rgb;
+  float dotted = 0.0;
   if (uLines == 1) {
     int at = int(iBase) + int(aMeta.z);
     vec4 c = texelFetch(uColours, ivec2(at % 1024, at / 1024), 0);
-    if (c.a < 0.5) { colour = uOpen; w = uOpenWidth; } else { colour = c.rgb; }
+    // alpha 0: never closes; about a half: not worked out yet; 1: on a closed circuit, in its colour
+    if (c.a < 0.25) { colour = uOpen; w = uOpenWidth; } else if (c.a < 0.75) { colour = uUnknown; dotted = 1.0; } else { colour = c.rgb; }
   } else if (uLines == 2) {
     float deg = clamp((aMeta.z - uTau.x) / max(uTau.y - uTau.x, 1e-6), 0.0, 1.0) * 300.0;
     colour = mix(hsl(deg / 360.0, 1.0, 0.5 + 0.15 * cos(radians(deg - 240.0))), uSolid.rgb, uSolid.a);
@@ -69,6 +73,7 @@ void main() {
   vLen = len;
   vHalf = w;
   vColour = colour;
+  vDotted = dotted;
   gl_Position = vec4(p / uHalf, 0.0, 1.0);
 }`;
 
@@ -78,6 +83,7 @@ in vec2 vAt;
 in float vLen;
 in float vHalf;
 in vec3 vColour;
+in float vDotted;
 uniform vec3 uBack;
 uniform float uOpacity;
 out vec4 colour;
@@ -87,6 +93,8 @@ void main() {
   float cover = clamp(vHalf + 0.5 - d, 0.0, 1.0);
   if (cover <= 0.0) discard;
   // a faded line is its colour mixed toward the background, so overlapping segment ends do not show
+  // a line not worked out yet is dotted: every other 3-pixel square of the screen is left out
+  if (vDotted > 0.5 && mod(floor(gl_FragCoord.x / 3.0) + floor(gl_FragCoord.y / 3.0), 2.0) < 1.0) discard;
   colour = vec4(mix(uBack, vColour, uOpacity), cover);
 }`;
 
@@ -96,6 +104,8 @@ export interface Look {
   readonly back: Rgb;
   readonly edge: Rgb;
   readonly open: Rgb;
+  /** Lines not worked out yet. */
+  readonly unknown: Rgb;
   /** Half widths in CSS pixels. */
   readonly edgeWidth: number;
   readonly lineWidth: number;
@@ -143,6 +153,8 @@ export interface MetaRenderer {
   setMesh(level: number, mesh: PackedMesh): void;
   /** `keep`: the keys to go on drawing, or null for all there are. */
   setInstances(level: number, keep: readonly string[] | null, add: readonly Instance[]): void;
+  /** New colours for supertiles the level has. */
+  setColours(list: readonly Recoloured[]): void;
   /** The trail's segments for a level (`followEngine.ts`); none removes it. */
   setTrail(level: number, verts: Float32Array | null): void;
   /** Drop levels other than these. */
@@ -180,7 +192,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   const U = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
   const u = {
     t: U('uT'), cam: U('uCam'), turn: U('uTurn'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
-    lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
+    lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), unknown: U('uUnknown'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
     tau: U('uTau'), solid: U('uSolid'),
   };
   /** One instance that leaves the trail's points where they are. */
@@ -324,6 +336,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     gl.uniform2f(u.half, W / 2, H / 2);
     gl.uniform3f(u.back, k.back[0], k.back[1], k.back[2]);
     gl.uniform3f(u.open, k.open[0], k.open[1], k.open[2]);
+    gl.uniform3f(u.unknown, k.unknown[0], k.unknown[1], k.unknown[2]);
     gl.uniform1f(u.openWidth, k.openWidth * a.dpr);
     gl.uniform4f(u.colour, k.edge[0], k.edge[1], k.edge[2], 1);
     gl.activeTexture(gl.TEXTURE0);
@@ -366,6 +379,14 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     levels,
     setMesh,
     setInstances,
+    setColours(list) {
+      for (const c of list) {
+        const s = levels.get(c.level), inst = s?.instances.get(c.key);
+        if (!s || !inst) continue;
+        s.instances.set(c.key, { ...inst, colours: c.colours, open: c.open, unknown: c.unknown });
+        s.dirty = true;
+      }
+    },
     setTrail,
     keepLevels(lo, hi) {
       for (const [l, s] of [...levels]) if (l < lo || l > hi) { freeLevel(s); levels.delete(l); }

@@ -28,6 +28,8 @@ export interface SegmentSample {
   readonly open: boolean;
   /** For a strand or circuit that is not open: its colour, r, g, b. */
   readonly colour: [number, number, number] | null;
+  /** For a strand: whether it is not worked out yet (drawn dotted). */
+  readonly unknown: boolean;
 }
 
 const f = Math.fround;
@@ -52,6 +54,7 @@ export function sampleSegment(mesh: PackedMesh, inst: Instance, kind: Kind, segm
   const line = v[o + 10];
   const fades = kind === 'inner' || kind === 'loop';
   const open = line >= 0 && inst.colours[4 * line + 3] === 0;
-  const colour: [number, number, number] | null = line >= 0 && !open ? [inst.colours[4 * line], inst.colours[4 * line + 1], inst.colours[4 * line + 2]] : null;
-  return { cluster: inst.key, kind, segment, line, piece: mesh.piece[segment], from, to, at, opacity: fades ? 1 - t : 1, open, colour };
+  const unknown = line >= 0 && inst.colours[4 * line + 3] !== 0 && inst.colours[4 * line + 3] !== 255;
+  const colour: [number, number, number] | null = line >= 0 && !open && !unknown ? [inst.colours[4 * line], inst.colours[4 * line + 1], inst.colours[4 * line + 2]] : null;
+  return { cluster: inst.key, kind, segment, line, piece: mesh.piece[segment], from, to, at, opacity: fades ? 1 - t : 1, open, colour, unknown };
 }

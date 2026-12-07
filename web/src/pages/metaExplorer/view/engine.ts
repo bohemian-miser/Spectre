@@ -10,6 +10,14 @@
  *  - The camera. An `AnchoredCamera` of the module; the page gets, per
  *    level, the anchor's material point and where it is at t = 1
  *    (`Track`), which is all `resolve` needs inside one level.
+ *  - Colour. A strand that closes has its circuit's colour, one that is
+ *    known never to close is drawn as open, and one not worked out yet is
+ *    drawn as that. A strand is first climbed (`strandId`: does a supertile
+ *    hold it whole?) and, if none within the climb does, walked across
+ *    supertiles (`next` of `follow.ts`) until it comes back to where it
+ *    started. The walking goes on in slices (`resolveStrands`), as long as
+ *    it takes; results are kept by a name for the strand that does not
+ *    depend on the root.
  *  - No level is refused. Each child line is drawn with the segments its
  *    bend needs (`lineSamples`), so short lines cost little; where the
  *    borders above grow, strands are told apart over fewer levels
@@ -25,6 +33,7 @@ import type { Placed } from '../layout';
 import { IDENTITY, apply, compose, fineKey, fx, fy, type Motion } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
+import { next as nextLine, lineKey, type Line, type StrandSource } from '../follow';
 import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
@@ -107,10 +116,26 @@ export interface Instance {
   /** re, im, tx, ty of the map for the t = 0 points and for the t = 1 points. */
   readonly from: readonly [number, number, number, number];
   readonly to: readonly [number, number, number, number];
-  /** r, g, b, a per line of the mesh; a = 0 marks a strand that has not closed. */
+  /** r, g, b, a per line of the mesh. a = 255: on a closed circuit, in its colour; a = 0: never closes; a = `UNKNOWN`: not worked out yet. */
   readonly colours: Uint8Array;
+  /** Strands that never close, and strands not worked out yet. */
   readonly open: number;
+  readonly unknown: number;
 }
+
+/** The alpha that marks a strand whose end is not worked out yet. */
+export const UNKNOWN = 128;
+/** Steps of walking given to one strand before the next has its turn. */
+const SLICE = 512;
+
+/** What is known of a strand: the circuit it is on, that it never closes, or how far the walk along it has got. */
+type Strand =
+  | { readonly kind: 'closed'; readonly id: string; readonly size: number }
+  | { readonly kind: 'open' }
+  | { readonly kind: 'walking'; readonly start: Line; at: Line; steps: number; low: string };
+
+/** An instance whose colours changed, for the page. */
+export interface Recoloured { readonly level: number; readonly key: string; readonly colours: Uint8Array; readonly open: number; readonly unknown: number }
 
 export interface Track {
   readonly level: number;
@@ -240,6 +265,13 @@ export class MetaEngine {
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
+  /** By a strand's name (its level, its supertile written against the first chain, its lower border position). */
+  private readonly strands = new Map<string, Strand>();
+  /** The names of strands still being walked, in turn. */
+  private walking: string[] = [];
+  /** Per instance: the name of each of its strands that is not closed by the climb. */
+  private readonly named = new WeakMap<Instance, (string | null)[]>();
+  private never: boolean | null = null;
   /** One per metatile ever built, by mesh key: never dropped. */
   private readonly records = new Map<string, Record>();
   private level0: Record[] | null = null;
@@ -477,6 +509,117 @@ export class MetaEngine {
     return { x: b.re * cam.x - b.im * cam.y + b.cx, y: b.im * cam.x + b.re * cam.y + b.cy };
   }
 
+  /** r, g, b, a for a strand in the state given. */
+  private paint(st: Strand): [number, number, number, number] {
+    if (st.kind === 'closed') {
+      let h = 2166136261;
+      for (let i = 0; i < st.id.length; i++) h = Math.imul(h ^ st.id.charCodeAt(i), 16777619);
+      return [...circuitColour({ closed: true, level: h & 0xffff, type: 'Gamma', circuit: h >>> 16, in: st.id }), 255];
+    }
+    return st.kind === 'open' ? [0, 0, 0, 0] : [0, 0, 0, UNKNOWN];
+  }
+
+  /**
+   * True when no strand of this combination ever closes: the borders repeat
+   * from some level on and no supertile of any level up to there has a
+   * circuit closing inside it. Any closed circuit, wherever it lies, also
+   * lies whole inside some supertile somewhere in the tiling, so there is
+   * none. False when the borders grow or some circuit closes.
+   */
+  neverCloses(): boolean {
+    if (this.never === null) {
+      this.never = false;
+      const seen = new Set<number>();
+      for (let l = 0; l < 64; l++) {
+        if (this.crossings(l) > ID_BUDGET) break;
+        const id = this.borders.id(l);
+        if (seen.has(id)) { this.never = true; break; }
+        seen.add(id);
+        if (Object.values(this.borders.circuits(l)).some((n) => n > 0)) break;
+      }
+    }
+    return this.never;
+  }
+
+  /** Strands still being walked. */
+  strandsWaiting(): number { return this.walking.length; }
+
+  /**
+   * Walk the strands not yet worked out, each in turn, for at most `steps`
+   * steps in all (and `ms` milliseconds, if given). A strand that comes
+   * back to its start is closed: every line of it is given the circuit's
+   * name. Returns the instances whose colours changed.
+   */
+  resolveStrands(steps: number, ms = Infinity): Recoloured[] {
+    const src: StrandSource = { chain: this.firstChain, borders: this.borders, lines: (level, type) => this.lines(level, type) };
+    const nameOf = (l: Line): string => `${l.level}|${lineKey(l)}`;
+    const started = performance.now();
+    const done = new Set<string>();
+    let left = steps;
+    while (left > 0 && this.walking.length > 0 && performance.now() - started < ms) {
+      const key = this.walking.shift()!;
+      const st = this.strands.get(key);
+      if (!st || st.kind !== 'walking') { done.add(key); continue; }
+      const startName = nameOf(st.start);
+      let closed = false, ended = false;
+      for (let n = 0; n < SLICE && left > 0; n++, left--) {
+        const to = nextLine(src, st.at);
+        st.steps++;
+        if (!to) { ended = true; break; }
+        const name = nameOf(to);
+        if (name === startName) { closed = true; break; }
+        if (name < st.low) st.low = name;
+        st.at = to;
+      }
+      if (closed) {
+        // once more round, naming every line of the circuit
+        const result: Strand = { kind: 'closed', id: st.low, size: st.steps };
+        let line: Line = st.start;
+        for (let n = 0; n < st.steps; n++) {
+          const name = nameOf(line);
+          this.strands.set(name, result);
+          done.add(name);
+          line = nextLine(src, line)!;
+        }
+        left -= st.steps;
+      } else if (ended) {
+        // the tiling has nothing across that edge: the strand stops there
+        this.strands.set(key, { kind: 'open' });
+        done.add(key);
+      } else {
+        this.walking.push(key);
+      }
+    }
+    if (done.size === 0) return [];
+    this.walking = this.walking.filter((k) => this.strands.get(k)?.kind === 'walking');
+    const out: Recoloured[] = [];
+    for (const [level, insts] of this.placed) {
+      for (const inst of insts.values()) {
+        const names = this.named.get(inst);
+        if (!names) continue;
+        let changed = false, open = 0, unknown = 0;
+        names.forEach((name, i) => {
+          if (name === null) { if (inst.colours[4 * i + 3] === 0) open++; return; }
+          const st = this.strands.get(name)!;
+          if (done.has(name)) { inst.colours.set(this.paint(st), 4 * i); changed = true; }
+          const a = inst.colours[4 * i + 3];
+          if (a === 0) open++; else if (a === UNKNOWN) unknown++;
+        });
+        if (changed) {
+          (inst as { open: number; unknown: number }).open = open;
+          (inst as { open: number; unknown: number }).unknown = unknown;
+          out.push({ level, key: inst.key, colours: inst.colours.slice(), open, unknown });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Whether strand i of a placed level-(L + 1) supertile closes inside some supertile within the climb (`strandId`). */
+  closesWithin(L: number, p: Placed, i: number): boolean {
+    return strandId(this.chain, this.borders, L + 1, p.node, this.local(L, p.node.type).ends[i], this.climbAt(L)).closed;
+  }
+
   instance(L: number, p: Placed): Instance {
     let level = this.placed.get(L);
     if (!level) this.placed.set(L, (level = new Map()));
@@ -498,17 +641,34 @@ export class MetaEngine {
       }
       return this.nameOf(level, above[level - (L + 1)], where[level - (L + 1)]);
     };
+    let unknown = 0;
+    const names: (string | null)[] = [];
     ends.forEach((pos, i) => {
       const id = strandId(this.chain, this.borders, L + 1, p.node, pos, climb);
-      if (id.closed) colours.set([...circuitColour({ ...id, in: name(id.level) }), 255], 4 * i);
-      else open++;
+      if (id.closed) { colours.set([...circuitColour({ ...id, in: name(id.level) }), 255], 4 * i); names.push(null); return; }
+      // no supertile within the climb holds it: it may still close across their borders
+      if (this.neverCloses()) { open++; names.push(null); return; }
+      name(id.level);
+      const node = this.toFirst(id.level, above[id.level - (L + 1)]);
+      const key = `${id.level}|${nodeKey(node)}|${id.pos}`;
+      names.push(key);
+      let st = this.strands.get(key);
+      if (!st) {
+        const line: Line = { level: id.level, node, a: id.pos, b: this.borders.state(id.level)[node.type].mate[id.pos] };
+        this.strands.set(key, (st = { kind: 'walking', start: line, at: line, steps: 0, low: key }));
+        this.walking.push(key);
+      }
+      const c = this.paint(st);
+      colours.set(c, 4 * i);
+      if (c[3] === 0) open++; else if (c[3] === UNKNOWN) unknown++;
     });
     const key = name(L + 1);
     for (let j = 0; j < mesh.loopCount; j++) {
       colours.set([...circuitColour({ closed: true, level: L + 1, type: p.node.type, circuit: j, in: key }), 255], 4 * (mesh.strandCount + j));
     }
     const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
-    inst = { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open };
+    inst = { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open, unknown };
+    this.named.set(inst, names);
     level.set(p.key, inst);
     return inst;
   }

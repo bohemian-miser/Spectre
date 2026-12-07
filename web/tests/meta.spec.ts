@@ -192,7 +192,7 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
   }
   expect(last).toBeGreaterThan(6.4);
   // the hint says only what is on screen: no closed loops here
-  await expect(page.getByTestId('mx-key')).toHaveText(/^Thick lines are still open at level \d+\.$/);
+  await expect(page.getByTestId('mx-key')).toHaveText('Thick lines never close.');
   // the work does not grow with the level
   expect(Math.max(...counts)).toBeLessThan(250_000);
   expect(Math.max(...counts.slice(8)) / Math.min(...counts.slice(8))).toBeLessThan(1.5);

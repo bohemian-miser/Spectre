@@ -88,8 +88,12 @@ export interface ViewState {
   /** Strands still open at this level are drawn as open. */
   readonly openAt: number;
   /** Whether the supertiles loaded for this level have open strands, and lines on closed circuits. */
+  /** Whether the supertiles loaded for this level have strands that never close, lines on closed circuits, and strands not worked out yet. */
   readonly open: boolean;
   readonly closed: boolean;
+  readonly unknown: boolean;
+  /** Strands the worker is still walking, to find whether they close. */
+  readonly working: number;
   readonly error: string | null;
   readonly trail: TrailView | null;
 }
@@ -128,7 +132,9 @@ export interface MetaHook {
   readonly builds: Readonly<Record<number, BuildNote>>;
   readonly cached: readonly CachedMetatile[];
   /** Lines in the last frame: how many, how many are drawn as open, and the least opacity among them. */
-  stats(): { strands: number; open: number; closed: number; fading: number; minLineOpacity: number; edgeOpacity: number };
+  stats(): { strands: number; open: number; closed: number; unknown: number; fading: number; minLineOpacity: number; edgeOpacity: number };
+  /** Strands the worker is still walking. */
+  readonly working: number;
   /** `n` segments spread over what the last frame drew (all of them if n is Infinity), from the floats the GPU has. */
   sample(n: number, kind?: Kind): SegmentSample[];
   /** The line a tap at a point of the canvas would pick (CSS pixels from its top left corner). */
@@ -159,7 +165,7 @@ const PLACE_MS = 300;
 /** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
 export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, openAt: 0, open: false, closed: false, error: null, trail: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, openAt: 0, open: false, closed: false, unknown: false, working: 0, error: null, trail: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -181,6 +187,7 @@ export class MetaView {
   private offset: Pt = { x: 0, y: 0 };
   private tracks = new Map<number, Track>();
   private openAt = 0;
+  private working = 0;
   private anchor = 0;
   private asked = 0;
   private pending: { id: number; next: Pt; pan: Pt; reset: boolean } | null = null;
@@ -278,7 +285,7 @@ export class MetaView {
     this.rule = rule; this.combo = combo;
     this.renderer.clear();
     this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
-    this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
+    this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
@@ -381,6 +388,9 @@ export class MetaView {
         if (!this.later) this.later = window.setTimeout(() => { this.later = 0; this.invalidate(); }, 300);
         return;
       }
+    } else if (m.type === 'colours') {
+      r.setColours(m.list);
+      this.working = m.waiting;
     } else if (m.type === 'ready') {
       this.ready.add(m.level);
     } else if (m.type === 'cache') {
@@ -706,14 +716,15 @@ export class MetaView {
 
   private emit(waiting = false): void {
     const L = Math.floor(this.level);
-    let open = false, closed = false;
+    let open = false, closed = false, unknown = false;
     const s = this.ready.has(L) ? this.renderer?.levels.get(L) : undefined;
     if (s) for (const i of s.instances.values()) {
       const m = s.meshes.get(i.mesh);
       if (!m) continue;
       if (i.open > 0) open = true;
-      if (i.open < m.mesh.strandCount || m.mesh.loopCount > 0) closed = true;
-      if (open && closed) break;
+      if (i.unknown > 0) unknown = true;
+      if (i.open + i.unknown < m.mesh.strandCount || m.mesh.loopCount > 0) closed = true;
+      if (open && closed && unknown) break;
     }
     const next: ViewState = {
       webgl: this.renderer !== null,
@@ -724,12 +735,13 @@ export class MetaView {
       drawing: this.renderer !== null && this.total >= COUNTED && this.idleSeq !== this.seq ? this.renderer.levels.get(L)?.instances.size ?? 0 : null,
       many: this.total >= MANY,
       openAt: this.openAt,
-      open, closed,
+      open, closed, unknown,
+      working: this.working,
       error: this.error,
       trail: this.trailView(),
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen) return;
     this.state = next;
     this.onState(next);
   }
@@ -772,16 +784,17 @@ export class MetaView {
       clearFrames() { view.frames = []; view.cpu = []; },
       get builds() { return view.builds; },
       get cached() { return view.cached; },
+      get working() { return view.working; },
       stats() {
         const s = store();
         const t = view.level - Math.floor(view.level);
-        let strands = 0, open = 0, fading = 0;
+        let strands = 0, open = 0, unknown = 0, fading = 0;
         if (s) for (const i of s.instances.values()) {
           const m = s.meshes.get(i.mesh);
           if (!m) continue;
-          strands += m.mesh.strandCount; open += i.open; fading += m.mesh.loopCount;
+          strands += m.mesh.strandCount; open += i.open; unknown += i.unknown; fading += m.mesh.loopCount;
         }
-        return { strands, open, closed: strands - open, fading, minLineOpacity: fading > 0 ? 1 - t : 1, edgeOpacity: 1 - t };
+        return { strands, open, closed: strands - open - unknown, unknown, fading, minLineOpacity: fading > 0 ? 1 - t : 1, edgeOpacity: 1 - t };
       },
       sample(n: number, kind?: Kind) {
         const s = store();
