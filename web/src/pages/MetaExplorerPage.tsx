@@ -12,7 +12,7 @@ import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { drawMetatile } from './metaExplorer/view/metaDraw';
-import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type TrailView, type ViewState } from './metaExplorer/view/metaView';
+import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type ViewState } from './metaExplorer/view/metaView';
 import { firstRepeat } from './metaExplorer/view/repeats';
 import '../styles/meta.css';
 
@@ -63,17 +63,6 @@ const lookOf = (host: HTMLElement): Look => ({
 
 /** "level 3 → 4, 40%" */
 export const readout = (L: number, t: number): string => `level ${L} → ${L + 1}, ${Math.min(99, Math.floor(t * 100 + 1e-7))}%`;
-
-/** "traced: 120 lines — following… · level 2", in the Explorer's words. */
-export function traceReadout(trail: TrailView | null, follow: boolean, L: number): string {
-  if (!trail) return 'traced: tap a strand';
-  const what = trail.status === 'closed' ? 'closed circuit'
-    : trail.status === 'end' ? 'strand ends here'
-      : !trail.here ? 'zoom in to continue'
-        : trail.offscreen ? 'pan to keep colouring'
-          : follow ? 'following…' : 'colouring…';
-  return `traced: ${trail.lines.toLocaleString('en-US')} lines — ${what} · level ${L}`;
-}
 
 const MIN_DAMPING = 0.25, MAX_DAMPING = 30;
 
@@ -209,11 +198,27 @@ export default function MetaExplorerPage(): JSX.Element {
   const [pace, setPace] = useState<number | null>(DEFAULT_PACE);
   const [hold, setHold] = useState(0);
   const [damping, setDamping] = useState(1);
-  const traceRef = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState<Place | null>(null);
   const followRef = useRef(follow);
   followRef.current = follow;
   const hostRef = useRef<HTMLDivElement>(null);
+  // full screen: the canvas and what lies on it
+  const [full, setFull] = useState(false);
+  const [fullFailed, setFullFailed] = useState(false);
+  useEffect(() => {
+    const changed = (): void => setFull(document.fullscreenElement === hostRef.current && hostRef.current !== null);
+    document.addEventListener('fullscreenchange', changed);
+    return () => document.removeEventListener('fullscreenchange', changed);
+  }, []);
+  const toggleFull = (): void => {
+    const host = hostRef.current;
+    if (!host) return;
+    setFullFailed(false);
+    try {
+      const done = document.fullscreenElement ? document.exitFullscreen() : host.requestFullscreen ? host.requestFullscreen() : Promise.reject(new Error('no full screen'));
+      done.catch(() => setFullFailed(true));
+    } catch { setFullFailed(true); }
+  };
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
   const viewRef = useRef<MetaView | null>(null);
@@ -226,11 +231,6 @@ export default function MetaExplorerPage(): JSX.Element {
       if (readoutRef.current) {
         readoutRef.current.textContent = readout(s.L, s.t);
         readoutRef.current.dataset.level = String(s.level);
-      }
-      if (traceRef.current) {
-        traceRef.current.textContent = traceReadout(s.trail, followRef.current, s.L);
-        traceRef.current.dataset.status = s.trail ? s.trail.status : 'none';
-        traceRef.current.dataset.lines = String(s.trail?.lines ?? 0);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
       if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
@@ -310,15 +310,9 @@ export default function MetaExplorerPage(): JSX.Element {
             <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
             Follow
           </label>
-          {pace !== null ? (
-            <label className="mx-check">
-              Pace
-              <input type="range" data-testid="mx-pace" aria-label="Pace in lines per second" min={MIN_PACE} max={240} step={1} value={Math.min(pace, 240)} onChange={(e) => setPace(Number(e.target.value))} />
-              <span data-testid="mx-pace-value">{pace} lines/s</span>
-            </label>
-          ) : null}
-          <button type="button" data-testid="mx-trace-clear" disabled={!state?.trail} onClick={() => viewRef.current?.clearTrail()}>Clear</button>
-          <span className="mx-readout" data-testid="mx-trace" data-status="none" data-lines="0" ref={traceRef}>{traceReadout(null, follow, 0)}</span>
+          <button type="button" className="mx-full" data-testid="mx-full" aria-pressed={full} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>{full ? '⤡' : '⤢'}</button>
+          {full ? <span className="mx-note" data-testid="mx-full-hint">Esc to leave</span> : null}
+          {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
         </div>
       </div>
 
@@ -341,6 +335,14 @@ export default function MetaExplorerPage(): JSX.Element {
           <input type="checkbox" data-testid="mx-pace-full" checked={pace === null} onChange={(e) => setPace(e.target.checked ? null : DEFAULT_PACE)} />
           Full speed
         </label>
+        {pace !== null ? (
+          <label className="mx-check">
+            Pace
+            <input type="range" data-testid="mx-pace" aria-label="Pace in lines per second" min={MIN_PACE} max={240} step={1} value={Math.min(pace, 240)} onChange={(e) => setPace(Number(e.target.value))} />
+            <span data-testid="mx-pace-value">{pace} lines/s</span>
+          </label>
+        ) : null}
+        <button type="button" data-testid="mx-trace-clear" disabled={!state?.trail} onClick={() => viewRef.current?.clearTrail()}>Clear</button>
         <label className="mx-check" title="Most lines of trail kept behind the head while following; 0 keeps all of it">
           Hold
           <input type="number" data-testid="mx-hold" aria-label="Most lines of trail held while following, 0 for all of it" min={0} step={50} value={hold} disabled={!follow} onChange={(e) => setHold(Math.max(0, Number(e.target.value) || 0))} />
@@ -353,12 +355,15 @@ export default function MetaExplorerPage(): JSX.Element {
         {explorer
           ? <a className="mx-open" data-testid="mx-open-explorer" data-traced={place?.trace ? 'yes' : 'no'} href={explorer.href} title={explorer.title}>Open in Explorer</a>
           : <span className="mx-open is-off" data-testid="mx-open-explorer" aria-disabled="true">Open in Explorer</span>}
-        {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
-        {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
-        {state && state.working > 0 ? <span className="mx-note" data-testid="mx-working" data-count={state.working}>Working out {state.working.toLocaleString('en-US')} {state.working === 1 ? 'strand' : 'strands'}…</span> : null}
         {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
         {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
         {state?.many ? <p className="mx-note is-warn" data-testid="mx-many">This view takes in so many supertiles that the browser may run out of memory.</p> : null}
+      </div>
+      {/* what is being done, and what the lines mean: a slot of one height, so that nothing moves when a note comes or goes */}
+      <div className="mx-status" data-testid="mx-status">
+        {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
+        {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
+        {state && state.working > 0 ? <span className="mx-note" data-testid="mx-working" data-count={state.working}>Working out {state.working.toLocaleString('en-US')} {state.working === 1 ? 'strand' : 'strands'}…</span> : null}
         {state && (state.open || state.closed || state.unknown) ? (
           <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed} data-unknown={state.unknown}>
             {[

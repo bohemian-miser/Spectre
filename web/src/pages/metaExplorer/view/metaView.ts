@@ -201,7 +201,15 @@ export class MetaView {
    * the old one; the new anchor is taken up once its tracks reach the level
    * shown, at the place on screen its point has by then.
    */
-  private incoming: { tracks: Map<number, Track>; openAt: number; asked: number } | null = null;
+  /**
+   * Levels dropped here, and the count of drops at which each last was. The
+   * worker is told, and stamps what it sends with the last count it has
+   * heard: anything about a level stamped before its drop was sent when the
+   * worker still believed the page held that level, and is not taken.
+   */
+  private drops = 0;
+  private readonly droppedAt = new Map<number, number>();
+  private incoming: { tracks: Map<number, Track>; openAt: number; asked: number; at: Pt | null } | null = null;
   private readonly ready = new Set<number>();
   private glide: { from: number; to: number; start: number } | null = null;
 
@@ -297,6 +305,7 @@ export class MetaView {
     this.renderer.clear();
     this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
     this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null;
+    this.drops = 0; this.droppedAt.clear();
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
@@ -369,9 +378,12 @@ export class MetaView {
       const answered = this.pending !== null && m.anchor === this.pending.id ? this.pending : null;
       if (answered) this.pending = null;
       if ((answered && !answered.reset && m.ok) || (this.incoming && !answered)) {
-        // a new anchor: the view has been free to move meanwhile, so it is taken up where its point is now
+        // a new anchor: the view has been free to move meanwhile. Its point goes back where it was asked for
+        // (and where drags since have carried it), so a zoom is about that point from the moment it was asked for,
+        // whenever the answer comes: the camera reached does not depend on how long the worker took.
         this.anchor = m.anchor;
-        this.incoming = { tracks: fresh, openAt: m.tracks.openAt, asked: this.incoming?.asked ?? -1 };
+        const at = answered ? { x: answered.next.x + answered.pan.x, y: answered.next.y + answered.pan.y } : this.incoming?.at ?? null;
+        this.incoming = { tracks: fresh, openAt: m.tracks.openAt, asked: this.incoming?.asked ?? -1, at };
         this.adopt();
       } else {
         if (answered?.reset) {
@@ -392,12 +404,15 @@ export class MetaView {
       this.tracks = new Map(m.tracks.entries.map((t) => [t.level, t]));
       this.openAt = m.tracks.openAt;
       const sent = new Set(m.levels.map((l) => l.level));
-      for (const l of m.levels) r.setInstances(l.level, l.keep, l.add);
+      for (const l of m.levels) if (m.drops >= (this.droppedAt.get(l.level) ?? 0)) r.setInstances(l.level, l.keep, l.add);
       for (const l of [...r.levels.keys()]) if (!sent.has(l)) { r.setInstances(l, [], []); this.ready.delete(l); }
       // and the trail with them, in the same frames
       if (m.trail) this.takeTrail(m.trail);
       this.sent = null;
       this.roots++;
+    } else if ((m.type === 'mesh' || m.type === 'instances' || m.type === 'ready') && m.drops < (this.droppedAt.get(m.level) ?? 0)) {
+      // about a level dropped since: the worker has been told, and sends the level whole when it is wanted
+      return;
     } else if (m.type === 'mesh') {
       r.setMesh(m.level, m.mesh);
       const b = (this.builds[m.level] ??= { mesh: 0, segments: 0, meshes: 0, instances: 0, placed: 0 });
@@ -468,8 +483,8 @@ export class MetaView {
   }
 
   /**
-   * Take up the anchor the worker has moved to, without moving the view:
-   * its point is put where the camera, still on the old anchor, shows it.
+   * Take up the anchor the worker has moved to: its point is put where it
+   * was asked for, carried by any drag since.
    * If its tracks do not reach the level shown yet, the worker is asked for
    * that level and the old anchor goes on being used.
    */
@@ -485,7 +500,9 @@ export class MetaView {
       }
       return;
     }
-    if (now && next) {
+    if (now && next && inc.at) {
+      this.offset = { x: inc.at.x, y: inc.at.y };
+    } else if (now && next) {
       const cam = resolveTrack(now, this.level, this.offset, this.size);
       const scale = this.size * Math.pow(SCALE, -t);
       const dx = (next.p.x + (next.q.x - next.p.x) * t - cam.x) * scale, dy = (next.p.y + (next.q.y - next.p.y) * t - cam.y) * scale;
@@ -519,6 +536,7 @@ export class MetaView {
   private panBy(dx: number, dy: number): void {
     this.offset = { x: this.offset.x + dx, y: this.offset.y + dy };
     if (this.pending) this.pending.pan = { x: this.pending.pan.x + dx, y: this.pending.pan.y + dy };
+    if (this.incoming?.at) this.incoming.at = { x: this.incoming.at.x + dx, y: this.incoming.at.y + dy };
     this.invalidate();
   }
 
@@ -741,6 +759,12 @@ export class MetaView {
     const L = Math.floor(this.level), t = this.level - L;
     const track = this.tracks.get(L);
     if (L !== Math.floor(before)) {
+      const gone = [...new Set([...this.renderer.levels.keys(), ...this.ready])].filter((l) => l < L - 1 || l > L + 1);
+      if (gone.length > 0) {
+        const n = ++this.drops;
+        for (const l of gone) this.droppedAt.set(l, n);
+        this.send({ type: 'dropped', levels: gone, n });
+      }
       this.renderer.keepLevels(L - 1, L + 1);
       if (this.trail) for (const l of [...this.trail.levels.keys()]) if (l < L - 1 || l > L + 1) this.trail.levels.delete(l);
       for (const l of [...this.ready]) if (l < L - 1 || l > L + 1) this.ready.delete(l);

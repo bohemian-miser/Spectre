@@ -11,6 +11,18 @@ import type { SegmentSample } from '../src/pages/metaExplorer/view/sample';
  * with the module run here, in Node, for the same camera; and they read the
  * canvas's pixels where those positions say a line is.
  */
+// These tests are about the picture, not the page's layout: the canvas is held to a height at which the whole
+// page is on one screen, so nothing scrolls between a click on a control and the next wheel event.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style');
+      s.textContent = '[data-testid=mx-host]:not(:fullscreen) { height: 340px !important; min-height: 0 !important; }';
+      document.head.append(s);
+    });
+  });
+});
+
 test.use({
   viewport: { width: 1100, height: 820 },
   launchOptions: {
@@ -122,17 +134,24 @@ test('loads and draws, with no console errors', async ({ page }) => {
   let on = 0, tried = 0;
   const box = (await page.getByTestId('mx-canvas').boundingBox())!;
   const mids: [number, number][] = [];
+  const dotted: boolean[] = [];
   for (const g of await sample(page, -1, 'strand')) {
     const [x, y] = toScreen(s, c.w, c.h, (g.at[0] + g.at[2]) / 2, (g.at[1] + g.at[3]) / 2);
-    if (x >= 5 && y >= 5 && x <= c.w - 5 && y <= c.h - 5) mids.push([x, y]);
+    if (x >= 5 && y >= 5 && x <= c.w - 5 && y <= c.h - 5) { mids.push([x, y]); dotted.push(!!(g as { unknown?: boolean }).unknown); }
   }
   // only where the canvas itself is on top: the zoom buttons and the follow row lie over part of it
   const clear = await page.evaluate(([pts, left, top]) => (pts as [number, number][]).map(([x, y]) => document.elementFromPoint((left as number) + x, (top as number) + y)?.getAttribute('data-testid') === 'mx-canvas'), [mids, box.x, box.y] as const);
   mids.forEach(([x, y], i) => {
     if (!clear[i]) return;
     tried++;
-    const p = px.at(x, y);
-    if (Math.abs(p[0] - back[0]) + Math.abs(p[1] - back[1]) + Math.abs(p[2] - back[2]) > 60) on++;
+    // a line not worked out yet is dotted: its ink is within a dot's width of the point, not always on it
+    const reach = dotted[i] ? 3 : 0;
+    let ink = false;
+    for (let dy = -reach; dy <= reach && !ink; dy++) for (let dx = -reach; dx <= reach && !ink; dx++) {
+      const p = px.at(x + dx, y + dy);
+      if (Math.abs(p[0] - back[0]) + Math.abs(p[1] - back[1]) + Math.abs(p[2] - back[2]) > 60) ink = true;
+    }
+    if (ink) on++;
   });
   expect(tried).toBeGreaterThan(20);
   expect(on).toBe(tried);

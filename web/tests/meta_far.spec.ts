@@ -6,6 +6,18 @@ import { expect, test, type Page } from '@playwright/test';
  * canvas, no cracks, and no more work per pan than near the start. The
  * numbers the GPU gets stay small however far the camera goes.
  */
+// These tests are about the picture, not the page's layout: the canvas is held to a height at which the whole
+// page is on one screen, so nothing scrolls between a click on a control and the next wheel event.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => {
+      const s = document.createElement('style');
+      s.textContent = '[data-testid=mx-host]:not(:fullscreen) { height: 340px !important; min-height: 0 !important; }';
+      document.head.append(s);
+    });
+  });
+});
+
 test.use({
   viewport: { width: 1100, height: 820 },
   launchOptions: {
