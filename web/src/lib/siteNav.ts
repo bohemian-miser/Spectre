@@ -26,12 +26,18 @@ export interface NavItem {
   readonly entry: string;
   /** `planned` renders as a non-link placeholder until the page ships. */
   readonly status: NavStatus;
+  /** Day the page's `<entry>.html` was first committed, `YYYY-MM-DD`. */
+  readonly added: string;
+  /** One sentence: what you can do or see on the page. */
   readonly blurb: string;
+  /** Kept for reference; listed apart from the rest and never in the top bar. */
+  readonly old?: boolean;
 }
 
 /**
- * The nav. A future page registers itself by flipping `status` to `'ready'`
- * (one line) once its `<entry>.html` exists and is listed in `vite.config.ts`.
+ * The nav, in the order the pages were added. A new page goes at the end
+ * (before the old ones) with the day its `<entry>.html` was first committed:
+ * `git log --diff-filter=A --format=%as -- web/<entry>.html | tail -1`.
  */
 export const SITE_NAV: readonly NavItem[] = Object.freeze([
   {
@@ -40,7 +46,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Explorer',
     entry: '',
     status: 'ready',
-    blurb: 'Build supertiles, pick an edge rule, watch the circuits appear.',
+    added: '2025-09-29',
+    blurb: 'Pick an edge rule and see the loops it draws on a Spectre tiling.',
   },
   {
     id: 'tails',
@@ -48,23 +55,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Tails',
     entry: 'tails.html',
     status: 'ready',
-    blurb: 'Why only eight sets of seams close up — and what happens when they do not.',
-  },
-  {
-    id: 'classifications',
-    label: 'Classifications',
-    short: 'Classes',
-    entry: 'classifications.html',
-    status: 'ready',
-    blurb: 'Every combination of every rule, sorted into triangle fractals, infinite lines and the rest.',
-  },
-  {
-    id: 'rules',
-    label: 'Rules & isomorphism',
-    short: 'Rules',
-    entry: 'rules.html',
-    status: 'ready',
-    blurb: 'How the rules of Tile(1,1), the hexagons and the iso labels line up, and where their combinations agree.',
+    added: '2026-08-03',
+    blurb: 'Step through why only eight sets of seams close into loops on the Spectre tiling.',
   },
   {
     id: 'map',
@@ -72,7 +64,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Map',
     entry: 'map.html',
     status: 'ready',
-    blurb: 'Pan and zoom an endless spectre tiling, expanded on demand around the camera.',
+    added: '2026-08-04',
+    blurb: 'Pan and zoom across a Spectre tiling that never ends.',
   },
   {
     id: 'supertiles',
@@ -80,15 +73,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Supertiles',
     entry: 'supertiles.html',
     status: 'ready',
-    blurb: 'Push a supertile apart into the pieces it is made of, one substitution at a time.',
-  },
-  {
-    id: 'topdown',
-    label: 'Top-down',
-    short: 'Top-down',
-    entry: 'topdown.html',
-    status: 'ready',
-    blurb: 'Select an area and replace each tile by its supertile, one level deeper at a time.',
+    added: '2026-08-28',
+    blurb: 'Pull a supertile apart into the smaller tiles it is built from, one level at a time.',
   },
   {
     id: 'machine',
@@ -96,23 +82,26 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Machine',
     entry: 'machine.html',
     status: 'ready',
-    blurb: 'Walk a strand by hand and see which joins the labels permit, which the tiling uses.',
+    added: '2026-09-19',
+    blurb: 'Walk a strand one tile at a time and see which joins the edge labels allow.',
   },
   {
-    id: 'transducer',
-    label: 'Neighbour machine',
-    short: 'Neighbours',
-    entry: 'transducer.html',
+    id: 'classifications',
+    label: 'Classifications',
+    short: 'Classes',
+    entry: 'classifications.html',
     status: 'ready',
-    blurb: 'Cross an edge from a tile’s slot path alone, one lookup at a time, then walk a strand on the same machine.',
+    added: '2026-09-27',
+    blurb: 'See every edge-rule combination sorted by the kind of pattern it draws.',
   },
   {
-    id: 'walker',
-    label: 'Circuit walker',
-    short: 'Walker',
-    entry: 'walker.html',
+    id: 'rules',
+    label: 'Rules & isomorphism',
+    short: 'Rules',
+    entry: 'rules.html',
     status: 'ready',
-    blurb: 'Walk a strand tile by tile, choose the ancestors it needs, and compare the three sides of the circuit it closes.',
+    added: '2026-09-27',
+    blurb: 'See which edge rules on the different tile shapes draw the same patterns.',
   },
   {
     id: 'lattice',
@@ -120,7 +109,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Lattice',
     entry: 'lattice.html',
     status: 'ready',
-    blurb: 'Give every edge a direction: the circuits form a lattice you can click through.',
+    added: '2026-10-17',
+    blurb: 'Give each hexagon edge a direction, then click a point in the lattice to draw its circuit.',
   },
   {
     id: 'multiedge',
@@ -128,7 +118,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Multi-edge',
     entry: 'multiedge.html',
     status: 'ready',
-    blurb: 'No directions, any number of strands per edge: a parity cube times stacks of pairs.',
+    added: '2026-10-23',
+    blurb: 'Draw circuits on the hexagons when an edge can carry any number of strands.',
   },
   {
     id: 'dimension',
@@ -136,7 +127,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Dimension',
     entry: 'dimension.html',
     status: 'ready',
-    blurb: 'How each rule grows with the supertile level: bounded, curves, fractal or space-filling.',
+    added: '2026-10-24',
+    blurb: "See how fast each rule's strands grow as the supertile level goes up.",
   },
   {
     id: 'centremap',
@@ -144,7 +136,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Centres',
     entry: 'centremap.html',
     status: 'ready',
-    blurb: 'Every pairing compared by where its circuit centres are: heatmap, UMAP and search.',
+    added: '2026-10-25',
+    blurb: 'Compare combinations by where the centres of their circuits fall.',
+  },
+  {
+    id: 'transducer',
+    label: 'Neighbour machine',
+    short: 'Neighbours',
+    entry: 'transducer.html',
+    status: 'ready',
+    added: '2026-10-25',
+    blurb: "Step through a machine that finds a tile's neighbour from the tile's address alone.",
   },
   {
     id: 'circuits',
@@ -152,7 +154,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Circuits',
     entry: 'circuits.html',
     status: 'ready',
-    blurb: 'Every circuit type of a rule: classes, families, growth and silhouettes of the giants.',
+    added: '2026-10-25',
+    blurb: 'Pick a rule and see every kind of circuit it makes, grouped into families.',
+  },
+  {
+    id: 'walker',
+    label: 'Circuit walker',
+    short: 'Walker',
+    entry: 'walker.html',
+    status: 'ready',
+    added: '2026-10-27',
+    blurb: 'Walk a strand across the hexagon tiling, tile by tile, until it closes into a circuit.',
   },
   {
     id: 'corners',
@@ -160,7 +172,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Corners',
     entry: 'corners.html',
     status: 'ready',
-    blurb: 'How many sides a circuit has: corners walked round it, fitted polygons, and its Fourier series as epicycles.',
+    added: '2026-10-28',
+    blurb: 'See how many sides a circuit has, counted from its corners and from polygons fitted to it.',
   },
   {
     id: 'shapes',
@@ -168,7 +181,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Shapes',
     entry: 'shapes.html',
     status: 'ready',
-    blurb: 'Every circuit grouped by shape: Fourier terms compared over turn, start and mirror, clustered and mapped.',
+    added: '2026-10-28',
+    blurb: 'Group circuits by shape, however they are turned or mirrored.',
+  },
+  {
+    id: 'topdown',
+    label: 'Top-down',
+    short: 'Top-down',
+    entry: 'topdown.html',
+    status: 'ready',
+    added: '2026-10-29',
+    blurb: 'Select part of a tiling and replace each tile with its supertile, one level at a time.',
   },
   {
     id: 'harmonics',
@@ -176,7 +199,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Harmonics',
     entry: 'harmonics.html',
     status: 'ready',
-    blurb: 'Which circuits are the same circuit two levels up: every circuit read at every level, and the lineages among them.',
+    added: '2026-10-29',
+    blurb: 'See which circuits of a combination become the same circuit two levels up.',
   },
   {
     id: 'compare',
@@ -184,7 +208,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Compare',
     entry: 'compare.html',
     status: 'ready',
-    blurb: 'Two circuits side by side: drawn, compared through their Fourier terms, and read level by level.',
+    added: '2026-10-29',
+    blurb: 'Put two circuits side by side and compare their shapes level by level.',
   },
   {
     id: 'buildup',
@@ -192,23 +217,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Build-up',
     entry: 'buildup.html',
     status: 'ready',
-    blurb: "A combination's supertiles built level by level: every type's border table, and the circuits that close at each level.",
-  },
-  {
-    id: 'foundations',
-    label: 'Foundations',
-    short: 'Foundations',
-    entry: 'foundations.html',
-    status: 'ready',
-    blurb: 'Every combination of 023468: the circuits that start a chain, the level each first closes at, and the harmonics grown from them.',
-  },
-  {
-    id: 'families',
-    label: 'Families',
-    short: 'Families',
-    entry: 'families.html',
-    status: 'ready',
-    blurb: 'Every combination of 023468 with its families of circuits, what is known of each, and the kinds of circuit across all combinations.',
+    added: '2026-10-30',
+    blurb: "Build a combination's supertiles one level at a time and see which circuits close at each.",
   },
   {
     id: 'period',
@@ -216,39 +226,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Period',
     entry: 'period.html',
     status: 'ready',
-    blurb: 'Borders compared level by level: where they repeat every second level, and the infinite line that follows.',
+    added: '2026-10-30',
+    blurb: 'Compare supertile borders level by level and see where they repeat every second level.',
   },
   {
-    id: 'certificate',
-    label: 'Certificate',
-    short: 'Certificate',
-    entry: 'certificate.html',
+    id: 'foundations',
+    label: 'Foundations',
+    short: 'Foundations',
+    entry: 'foundations.html',
     status: 'ready',
-    blurb: 'How a chain of harmonics gets its recurrence: arcs cut into symbols, each symbol sent two levels up, and the matrix of counts.',
-  },
-  {
-    id: 'strong',
-    label: 'Strong harmonics',
-    short: 'Strong',
-    entry: 'strong.html',
-    status: 'ready',
-    blurb: 'A circuit whose every tile-line, put two levels up, comes out where it should: the matrix of lines, and which circuits pass.',
-  },
-  {
-    id: 'routing',
-    label: 'Routing matrices',
-    short: 'Routing',
-    entry: 'routing.html',
-    status: 'ready',
-    blurb: 'Where a strand goes through a supertile, edge to edge: tiles against edge pairs, the square edge-to-edge matrix and its square.',
-  },
-  {
-    id: 'line',
-    label: 'The infinite line',
-    short: 'Line',
-    entry: 'line.html',
-    status: 'ready',
-    blurb: 'A proof, step by step, that rule 128 with combination 010100000 makes one strand through the whole tiling.',
+    added: '2026-10-30',
+    blurb: 'For each combination of rule 023468, see its smallest circuits and the bigger ones grown from them.',
   },
   {
     id: 'limit',
@@ -256,7 +244,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Limit',
     entry: 'limit.html',
     status: 'ready',
-    blurb: 'Supertile outlines scaled down level after level, from hexagons and from Spectres, and the shape both settle on.',
+    added: '2026-10-30',
+    blurb: 'Watch supertile outlines shrink level by level towards one fractal shape.',
+  },
+  {
+    id: 'line',
+    label: 'The infinite line',
+    short: 'Line',
+    entry: 'line.html',
+    status: 'ready',
+    added: '2026-10-31',
+    blurb: 'Follow a step-by-step proof that one rule draws a single strand through the whole tiling.',
   },
   {
     id: 'identify',
@@ -264,7 +262,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Identify',
     entry: 'identify.html',
     status: 'ready',
-    blurb: 'A strand named by one of its tiles, followed up level by level: the circuit it closes into, or the chain it most likely belongs to.',
+    added: '2026-10-31',
+    blurb: 'Pick a tile and follow its strand up the levels to the circuit it closes into.',
   },
   {
     id: 'repeats',
@@ -272,15 +271,8 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Repeats',
     entry: 'repeats.html',
     status: 'ready',
-    blurb: 'A circuit read as a word of turns, cut layer by layer at its longest repeated stretches and drawn on its tiles.',
-  },
-  {
-    id: 'pieces',
-    label: 'Pieces',
-    short: 'Pieces',
-    entry: 'pieces.html',
-    status: 'ready',
-    blurb: 'Circuits of one combination cut into a shared dictionary of pieces: which pieces they share, and which arrangements.',
+    added: '2026-11-29',
+    blurb: 'See a circuit written as a sequence of turns and cut into its longest repeated stretches.',
   },
   {
     id: 'breakdowns',
@@ -288,7 +280,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Breakdowns',
     entry: 'breakdowns.html',
     status: 'ready',
-    blurb: 'The circuits of a rule sorted by symmetry and by the template of their breakdown into repeated pieces.',
+    added: '2026-11-30',
+    blurb: "Sort a rule's circuits by their symmetry and by how they split into repeated pieces.",
+  },
+  {
+    id: 'pieces',
+    label: 'Pieces',
+    short: 'Pieces',
+    entry: 'pieces.html',
+    status: 'ready',
+    added: '2026-11-30',
+    blurb: "Cut one combination's circuits into pieces and see which pieces they share.",
   },
   {
     id: 'hierarchies',
@@ -296,7 +298,17 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Hierarchies',
     entry: 'hierarchies.html',
     status: 'ready',
-    blurb: 'Every stack of supertiles a circuit can sit in, and what is left when one or two layers are removed from the bottom.',
+    added: '2026-12-05',
+    blurb: 'See every stack of supertiles a circuit can sit in, and what is left when you remove the bottom layers.',
+  },
+  {
+    id: 'families',
+    label: 'Families',
+    short: 'Families',
+    entry: 'families.html',
+    status: 'ready',
+    added: '2026-12-06',
+    blurb: 'For each combination of rule 023468, see its families of circuits and what is known about each.',
   },
   {
     id: 'ancestry',
@@ -304,7 +316,35 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Ancestry',
     entry: 'ancestry.html',
     status: 'ready',
-    blurb: 'A circuit\'s tiles coloured by how many distinct short addresses each has over the hierarchies the circuit sits in.',
+    added: '2026-12-06',
+    blurb: "Colour a circuit's tiles by how many different ways each one is built from supertiles.",
+  },
+  {
+    id: 'certificate',
+    label: 'Certificate',
+    short: 'Certificate',
+    entry: 'certificate.html',
+    status: 'ready',
+    added: '2026-12-06',
+    blurb: 'Work through how a chain of ever-larger circuits gets the formula that predicts its growth.',
+  },
+  {
+    id: 'strong',
+    label: 'Strong harmonics',
+    short: 'Strong',
+    entry: 'strong.html',
+    status: 'ready',
+    added: '2026-12-06',
+    blurb: 'Pick a circuit and check, tile by tile, whether its strand comes out in the right place two levels up.',
+  },
+  {
+    id: 'routing',
+    label: 'Routing matrices',
+    short: 'Routing',
+    entry: 'routing.html',
+    status: 'ready',
+    added: '2026-12-06',
+    blurb: 'See which edge a strand leaves a supertile by, for each edge it enters on.',
   },
   {
     id: 'legacy',
@@ -312,9 +352,25 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     short: 'Legacy',
     entry: 'legacy.html',
     status: 'ready',
-    blurb: 'The original canvas app, kept working while the rebuild lands.',
+    added: '2026-08-03',
+    blurb: 'The first version of the explorer, as it was before the rebuild.',
+    old: true,
   },
 ] as const);
+
+/** The start page that lists every page above. Not itself in `SITE_NAV`. */
+export const ALL_PAGES: NavItem = Object.freeze({
+  id: 'pages',
+  label: 'All pages',
+  short: 'All pages',
+  entry: 'pages.html',
+  status: 'ready',
+  added: '2026-12-06',
+  blurb: 'Every page on the site, newest first.',
+});
+
+/** How many of the newest pages the top bar shows. */
+export const RECENT_COUNT = 5;
 
 export const REPO_URL = 'https://github.com/bohemian-miser/Spectre';
 
@@ -334,6 +390,7 @@ export function navHref(item: NavItem, base = '/'): string {
 }
 
 export function navItem(id: string): NavItem | undefined {
+  if (id === ALL_PAGES.id) return ALL_PAGES;
   return SITE_NAV.find((i) => i.id === id);
 }
 
@@ -345,6 +402,7 @@ export function navItem(id: string): NavItem | undefined {
 export function activeNavId(pathname: string): string | null {
   const file = pathname.split('/').pop() ?? '';
   if (file === '' || file === 'index.html') return 'explorer';
+  if (file === ALL_PAGES.entry) return ALL_PAGES.id;
   const hit = SITE_NAV.find((i) => i.entry !== '' && i.entry === file);
   return hit ? hit.id : null;
 }
@@ -352,4 +410,44 @@ export function activeNavId(pathname: string): string | null {
 /** Nav entries that are live, in nav order — what the shell links to. */
 export function readyNav(): readonly NavItem[] {
   return SITE_NAV.filter((i) => i.status === 'ready');
+}
+
+/**
+ * Live pages other than the old ones, newest first. Pages added on the same day
+ * keep their `SITE_NAV` order, reversed, so the later one comes first.
+ */
+export function pagesNewestFirst(): readonly NavItem[] {
+  return readyNav()
+    .map((item, i) => ({ item, i }))
+    .filter(({ item }) => !item.old)
+    .sort((a, b) => (a.item.added === b.item.added ? b.i - a.i : a.item.added < b.item.added ? 1 : -1))
+    .map(({ item }) => item);
+}
+
+/** The old pages, kept at the bottom of the start page. */
+export function oldPages(): readonly NavItem[] {
+  return readyNav().filter((i) => i.old);
+}
+
+/** The two links the top bar always starts with. */
+export const PINNED_NAV: readonly NavItem[] = Object.freeze([SITE_NAV[0], ALL_PAGES]);
+
+/**
+ * The top bar after the pinned links: the `RECENT_COUNT` newest pages. When the
+ * current page is not one of them it goes first, so it can be shown as active
+ * and is in view without scrolling on a phone.
+ */
+export function recentNav(current: string | null): readonly NavItem[] {
+  const pinned = new Set(PINNED_NAV.map((i) => i.id));
+  const recent = pagesNewestFirst()
+    .filter((i) => !pinned.has(i.id))
+    .slice(0, RECENT_COUNT);
+  const extra = current ? navItem(current) : undefined;
+  if (!extra || extra.status !== 'ready' || pinned.has(extra.id) || recent.includes(extra)) return recent;
+  return [extra, ...recent];
+}
+
+/** The whole top bar: the pinned links, then `recentNav`. */
+export function topNav(current: string | null): readonly NavItem[] {
+  return [...PINNED_NAV, ...recentNav(current)];
 }
