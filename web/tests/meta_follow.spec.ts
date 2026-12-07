@@ -194,7 +194,9 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
     const fine = Math.round(top / 0.1);
     let last = (await read(page)).head!;
     const held = (await read(page)).trail!.lines;
-    let worstStep = 0, worstSwitch = 0, level = 0, switches = 0;
+    let worstStep = 0, worstSwitch = 0, level = 0, switches = 0, worstOwn = 0, furthest = 0;
+    // the zoom is about the pointer, so a head that has drifted d px from it is carried d × (the step's scale − 1) by the zoom alone
+    const carried = Math.pow(SCALE, 0.1) - 1;
     for (const dir of [1, -1]) {
       for (let i = 0; i < fine; i++) {
         await page.mouse.wheel(0, (dir * 0.1) / WHEEL);
@@ -202,14 +204,17 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
         const r = await read(page);
         expect(r.offLine).toBeLessThan(1e-3);
         const step = Math.hypot(r.head!.x - last.x, r.head!.y - last.y);
+        const away = Math.max(Math.hypot(last.x - start.head!.x, last.y - start.head!.y), Math.hypot(r.head!.x - start.head!.x, r.head!.y - start.head!.y));
+        furthest = Math.max(furthest, away);
+        if (r.level === level) worstOwn = Math.max(worstOwn, step - away * carried);
         if (r.level !== level) { worstSwitch = Math.max(worstSwitch, step); switches++; } else worstStep = Math.max(worstStep, step);
         level = r.level; last = r.head!;
       }
     }
     expect((await read(page)).trail!.lines).toBe(held);
     expect(switches).toBe(query === LINE ? 4 : 2);
-    console.log(`${name}: head moves at most ${worstStep.toFixed(2)} px a step inside a level, ${worstSwitch.toFixed(2)} px across a level switch`);
-    expect(worstStep).toBeLessThan(40);
+    console.log(`${name}: head moves at most ${worstStep.toFixed(2)} px a step inside a level (${worstOwn.toFixed(2)} px beyond what the zoom carries it, up to ${furthest.toFixed(0)} px from the pointer), ${worstSwitch.toFixed(2)} px across a level switch`);
+    expect(worstOwn).toBeLessThan(40);
     expect(worstSwitch).toBeLessThan(worstStep + 3);
     await page.mouse.move(box.x + 5, box.y + box.height - 5);
     await page.mouse.up();
