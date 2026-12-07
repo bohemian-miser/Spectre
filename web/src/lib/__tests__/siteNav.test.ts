@@ -57,6 +57,7 @@ describe('siteNav', () => {
       'strong',
       'routing',
       'meta',
+      'repeating',
       'legacy',
     ]);
     expect(new Set(SITE_NAV.map((i) => i.id)).size).toBe(SITE_NAV.length);
@@ -99,6 +100,7 @@ describe('siteNav', () => {
       'strong',
       'routing',
       'meta',
+      'repeating',
       'legacy',
     ]);
   });
@@ -136,7 +138,7 @@ describe('siteNav', () => {
 
   it('lists the pages newest first, with the old ones apart', () => {
     const newest = pagesNewestFirst();
-    expect(newest.slice(0, 3).map((i) => i.id)).toEqual(['meta', 'routing', 'strong']);
+    expect(newest.slice(0, 3).map((i) => i.id)).toEqual(['repeating', 'meta', 'routing']);
     expect(newest[newest.length - 1].id).toBe('explorer');
     expect(newest.map((i) => i.id)).not.toContain('legacy');
     expect(oldPages().map((i) => i.id)).toEqual(['legacy']);

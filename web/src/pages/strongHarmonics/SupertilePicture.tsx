@@ -209,6 +209,8 @@ export interface MetatileProps {
   readonly testid?: string;
   /** with each edge's index and edge number (`EdgeNumbers`) */
   readonly rule?: readonly number[];
+  /** The hexagon's corners, if already known; left out, `hexCorners(T, k)`, which builds the level-k supertile. */
+  readonly corners?: readonly Pt[];
 }
 
 /**
@@ -217,8 +219,8 @@ export interface MetatileProps {
  * that crosses the border is one line between the sides it crosses, its ends
  * spaced along each side in the order of the crossings on the real edge.
  */
-export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, rule }: MetatileProps): JSX.Element {
-  const corners = useMemo(() => hexCorners(T, k), [T, k]);
+export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, rule, corners: given }: MetatileProps): JSX.Element {
+  const corners = useMemo(() => given ?? hexCorners(T, k), [given, T, k]);
   const r = rule ? 1.72 : 1.3;
   const vb = `${HEX_CENTRE.x - r} ${HEX_CENTRE.y - r} ${2 * r} ${2 * r}`;
   const at = (e: { j: number; i: number }) => onSide(corners, e.j, e.i, perEdge[e.j]);
