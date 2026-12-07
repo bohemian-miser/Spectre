@@ -30,7 +30,7 @@ import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
 import type { LineShape } from '../curves';
 import type { Placed } from '../layout';
-import { IDENTITY, apply, compose, fineKey, fx, fy, type Motion } from '../lattice';
+import { fx, fy } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
 import { next as nextLine, lineKey, type Line, type StrandSource } from '../follow';
@@ -39,6 +39,7 @@ import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
+import { circuitName } from './circuitName';
 import { frameOffset } from './track';
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
@@ -125,6 +126,8 @@ export interface Instance {
 
 /** The alpha that marks a strand whose end is not worked out yet. */
 export const UNKNOWN = 128;
+/** A circuit is lifted or lowered, to be named, only through levels whose borders have at most this many crossings: their clusters are quick to build. */
+const NAME_BUDGET = 500;
 /** Steps of walking given to one strand before the next has its turn. */
 const SLICE = 512;
 
@@ -255,10 +258,8 @@ export class MetaEngine {
   roots = 0;
   /** A level whose frame's angle on screen is known, and that angle. The others follow from it through the sims. */
   private turnFrom = { level: 0, angle: 0 };
-  /** Per level: where this frame sits in the first frame that level had, and a number for which first frame that was. Names supertiles the same whatever the root. */
-  private readonly frames = new Map<number, { motion: Motion; era: number }>();
-  private era = 0;
-  private readonly names = new Map<string, string>();
+  /** By the supertile a circuit closes in (its level, the supertile written against the first chain, which of its circuits): the circuit's name. */
+  private readonly circuits = new Map<string, string>();
   cam: AnchoredCamera;
   private readonly locals = new Map<string, Local>();
   private readonly placed = new Map<number, Map<string, Instance>>();
@@ -327,13 +328,6 @@ export class MetaEngine {
     this.cam = { ...this.cam, base, anchor };
     this.turnFrom = { level, angle: angle + (motionAt(r, level).r * Math.PI) / 3 };
     this.turns = new Map();
-    for (const k of [...this.frames.keys()]) if (k < level) this.frames.delete(k);
-    this.era++;
-    for (let k = level; k < level + r.motions.length; k++) {
-      const f = this.frames.get(k);
-      if (f) this.frames.set(k, { motion: compose(f.motion, motionAt(r, k)), era: f.era });
-    }
-    this.names.clear();
     this.chain = r.chain;
     this.joins = r.chain.top;
     this.tiling = new MetaTiling(r.chain, this.borders, 1);
@@ -378,20 +372,24 @@ export class MetaEngine {
     return this.chain === this.firstChain ? node : renode(level, node, this.firstChain, this.chain, this.joins);
   }
 
-  /** A name for a level-`level` supertile that does not depend on where the root is: its lattice cell, followed through the moves. */
-  private nameOf(level: number, node: Node, near: Pt): string {
-    const key = `${level}|${nodeKey(node)}`;
-    let name = this.names.get(key);
-    if (name === undefined) {
-      const layout = this.tiling.layout(level);
-      let hit = layout.byKey.get(nodeKey(node));
-      if (!hit) { layout.ensure(near.x, near.y, 3); hit = layout.byKey.get(nodeKey(node)); }
-      let f = this.frames.get(level);
-      if (!f) this.frames.set(level, (f = { motion: IDENTITY, era: this.era }));
-      name = hit ? `${f.era}:${fineKey(apply(f.motion, hit.at))}` : `?${this.roots}:${key}`;
-      this.names.set(key, name);
+  /**
+   * The name of circuit j of those closing inside a level-`level` supertile
+   * (written against the chain in use). The same name `circuitName` gives
+   * the circuit however it is come upon, so it has one colour at every level.
+   */
+  private circuitId(level: number, node: Node, j: number): string {
+    const first = this.toFirst(level, node);
+    const key = `${level}|${nodeKey(first)}|${j}`;
+    let id = this.circuits.get(key);
+    if (id === undefined) {
+      const entry = this.borders.composition(level - 1, first.type).circuits[j][0];
+      const child = childOf(this.firstChain, level, first, entry.slot)!;
+      const start: Line = { level: level - 1, node: child, a: entry.pos, b: this.borders.state(level - 1)[child.type].mate[entry.pos] };
+      const src: StrandSource = { chain: this.firstChain, borders: this.borders, lines: (lv, type) => this.lines(lv, type) };
+      id = circuitName(src, start, this.borders.composition(level - 1, first.type).circuits[j].length, (lv) => this.crossings(lv + 1) <= NAME_BUDGET, (lv) => this.crossings(lv) <= NAME_BUDGET).id;
+      this.circuits.set(key, id);
     }
-    return name;
+    return id;
   }
 
   /**
@@ -572,8 +570,10 @@ export class MetaEngine {
         st.at = to;
       }
       if (closed) {
-        // once more round, naming every line of the circuit
-        const result: Strand = { kind: 'closed', id: st.low, size: st.steps };
+        // its name does not depend on the level it was walked at (`circuitName.ts`), so its colour is the same at every zoom
+        const named = circuitName(src, st.start, st.steps, (lv) => this.crossings(lv + 1) <= NAME_BUDGET, (lv) => this.crossings(lv) <= NAME_BUDGET);
+        // once more round, giving every line of the circuit that name
+        const result: Strand = { kind: 'closed', id: named.id, size: st.steps };
         let line: Line = st.start;
         for (let n = 0; n < st.steps; n++) {
           const name = nameOf(line);
@@ -629,27 +629,20 @@ export class MetaEngine {
     const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
     const climb = this.climbAt(L);
     let open = 0;
-    // the supertile a circuit closes in is named by where it is, not by its address from the root
+    // the supertile's ancestors, as far up as the climb goes
     const above: Node[] = [p.node];
-    // roughly where each ancestor is in its own level's frame: its descendant's centre, carried up
-    const where: Pt[] = [{ x: fx(p.at), y: fy(p.at) }];
-    const name = (level: number): string => {
-      while (above.length <= level - (L + 1)) {
-        const l = L + above.length;
-        above.push(parentOf(this.chain, l, above[above.length - 1]));
-        where.push(simPoint(this.tiling.morph(l).back, where[where.length - 1]));
-      }
-      return this.nameOf(level, above[level - (L + 1)], where[level - (L + 1)]);
+    const ancestor = (level: number): Node => {
+      while (above.length <= level - (L + 1)) above.push(parentOf(this.chain, L + above.length, above[above.length - 1]));
+      return above[level - (L + 1)];
     };
     let unknown = 0;
     const names: (string | null)[] = [];
     ends.forEach((pos, i) => {
       const id = strandId(this.chain, this.borders, L + 1, p.node, pos, climb);
-      if (id.closed) { colours.set([...circuitColour({ ...id, in: name(id.level) }), 255], 4 * i); names.push(null); return; }
+      if (id.closed) { colours.set(this.paint({ kind: 'closed', id: this.circuitId(id.level, ancestor(id.level), id.circuit), size: 0 }), 4 * i); names.push(null); return; }
       // no supertile within the climb holds it: it may still close across their borders
       if (this.neverCloses()) { open++; names.push(null); return; }
-      name(id.level);
-      const node = this.toFirst(id.level, above[id.level - (L + 1)]);
+      const node = this.toFirst(id.level, ancestor(id.level));
       const key = `${id.level}|${nodeKey(node)}|${id.pos}`;
       names.push(key);
       let st = this.strands.get(key);
@@ -662,10 +655,7 @@ export class MetaEngine {
       colours.set(c, 4 * i);
       if (c[3] === 0) open++; else if (c[3] === UNKNOWN) unknown++;
     });
-    const key = name(L + 1);
-    for (let j = 0; j < mesh.loopCount; j++) {
-      colours.set([...circuitColour({ closed: true, level: L + 1, type: p.node.type, circuit: j, in: key }), 255], 4 * (mesh.strandCount + j));
-    }
+    for (let j = 0; j < mesh.loopCount; j++) colours.set(this.paint({ kind: 'closed', id: this.circuitId(L + 1, p.node, j), size: 0 }), 4 * (mesh.strandCount + j));
     const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
     inst = { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open, unknown };
     this.named.set(inst, names);
@@ -745,9 +735,6 @@ export class MetaEngine {
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.turnFrom = { level: 0, angle: 0 };
     this.turns = new Map();
-    this.frames.clear();
-    this.names.clear();
-    this.era++;
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, this.options.unit);
     this.tiling.keep(0, 2);
     this.placed.clear();
