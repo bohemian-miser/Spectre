@@ -11,7 +11,9 @@ import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
+import { drawMetatile } from './metaExplorer/view/metaDraw';
 import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type TrailView, type ViewState } from './metaExplorer/view/metaView';
+import { findRepeat } from './metaExplorer/view/repeats';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -86,25 +88,30 @@ export function explorerLink(base: string, choice: { rule: string; combo: string
   return { href, title: `${where} Explorer zoom level ${level}, the nearest to this view (${readout(L, place.level - L)}).` };
 }
 
-/** Outline colours for groups of cached metatiles that are the same. */
+/** Outline colours for groups of metatiles that are the same. */
 const GROUP_COLOURS = ['#2f7d6d', '#c2571a', '#5b5bd6', '#b0307a', '#8a7400', '#1b78b8', '#7a4fb5', '#3d8a2a', '#b83a3a'];
 
-const nameOf = (c: CachedMetatile): string => `${c.type} L${c.level}`;
+/** A column's heading: level 0 is the tile itself. */
+const levelName = (level: number): string => (level === 0 ? 'tile' : `L${level}`);
+/** "L3" or "tile", with the type when it is another type's. */
+const nameFor = (c: CachedMetatile, other: CachedMetatile): string => (other.type === c.type ? levelName(other.level) : `${other.type} ${levelName(other.level)}`);
 
-function CachedTile({ c, colour, sameAs, others }: { c: CachedMetatile; colour: string | null; sameAs: CachedMetatile | null; others: number }): JSX.Element {
-  const hex = useMemo(() => {
-    const pts: string[] = [];
-    for (let i = 0; i < 12; i += 2) pts.push(`${c.corners[i]},${-c.corners[i + 1]}`);
-    return pts.join(' ');
-  }, [c]);
-  const lines = useMemo(() => {
-    const out: string[] = [];
-    for (let l = 0; l < c.paths.length; l += 2 * PATH_POINTS) {
-      let d = '';
-      for (let k = 0; k < PATH_POINTS; k++) d += `${k ? 'L' : 'M'}${c.paths[l + 2 * k].toFixed(3)} ${(-c.paths[l + 2 * k + 1]).toFixed(3)}`;
-      out.push(d);
+/**
+ * One metatile of the panel, drawn from its pairing, always the same way
+ * round. `first` is the earliest metatile with the same pairing (itself if
+ * none is earlier); `original` says later ones are the same as it; `mirror`
+ * is the earliest whose pairing is this one's read the other way round.
+ */
+function CachedTile({ c, colour, first, original, mirror }: { c: CachedMetatile; colour: string | null; first: CachedMetatile; original: boolean; mirror: CachedMetatile | null }): JSX.Element {
+  const drawn = useMemo(() => {
+    const d = drawMetatile(c.perEdge, c.lines, PATH_POINTS);
+    const hex: string[] = [];
+    for (let i = 0; i < 12; i += 2) hex.push(`${d.corners[i].toFixed(4)},${(-d.corners[i + 1]).toFixed(4)}`);
+    let lines = '';
+    for (let l = 0; l < d.paths.length; l += 2 * PATH_POINTS) {
+      for (let k = 0; k < PATH_POINTS; k++) lines += `${k ? 'L' : 'M'}${d.paths[l + 2 * k].toFixed(3)} ${(-d.paths[l + 2 * k + 1]).toFixed(3)}`;
     }
-    return out.join('');
+    return { hex: hex.join(' '), lines };
   }, [c]);
   const pairs = useMemo(() => {
     const out: string[] = [];
@@ -112,20 +119,24 @@ function CachedTile({ c, colour, sameAs, others }: { c: CachedMetatile; colour: 
     return out.join(' ');
   }, [c]);
   const count = c.lines.length / 4;
-  const label = sameAs ? `same as ${nameOf(sameAs)}` : others > 0 ? `${others} more the same` : '';
+  const copy = first.key !== c.key;
+  const label = copy ? `same as ${nameFor(c, first)}` : mirror ? `mirror of ${nameFor(c, mirror)}` : '';
+  const kind = copy ? 'same' : original ? 'original' : mirror ? 'mirror' : 'alone';
+  const style = copy || original ? { borderColor: colour ?? undefined, boxShadow: original ? `0 0 0 2px ${colour}` : undefined } : undefined;
   return (
-    <figure className="mx-tile" data-testid="mx-cached" data-key={c.key} data-type={c.type} data-level={c.level} data-same-as={sameAs ? sameAs.key : ''} data-same={sameAs || others > 0 ? 'yes' : 'no'} data-lines={count} data-pairs={pairs} style={colour ? { borderColor: colour, boxShadow: `0 0 0 1px ${colour}` } : undefined}>
-      <svg className="metatile mx-tile__svg" viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={`${c.type}, level ${c.level}: ${count} lines`}>
-        <polygon points={hex} className="metatile__hex" />
-        <path d={lines} className={`metatile__line${count > 40 ? ' is-thin' : ''}`} stroke="currentColor" />
+    <figure className={`mx-tile is-${kind}${!copy && mirror ? ' is-mirror' : ''}`} data-testid="mx-cached" data-key={c.key} data-type={c.type} data-level={c.level} data-kind={kind} data-same-as={copy ? first.key : ''} data-mirror-of={!copy && mirror ? mirror.key : ''} data-original={original ? 'yes' : 'no'} data-lines={count} data-pairs={pairs} style={style}>
+      <svg className="metatile mx-tile__svg" viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={`${c.type}, ${c.level === 0 ? 'the tile' : `level ${c.level}`}: ${count} lines`}>
+        <polygon points={drawn.hex} className="metatile__hex" />
+        <path d={drawn.lines} className={`metatile__line${count > 40 ? ' is-thin' : ''}`} stroke="currentColor" />
       </svg>
-      <figcaption style={colour ? { color: colour } : undefined}>{label || ' '}</figcaption>
+      <figcaption style={copy && colour ? { color: colour } : undefined}>{label || '\u00a0'}</figcaption>
     </figure>
   );
 }
 
 function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Element {
-  const levels = useMemo(() => [...new Set(items.map((c) => c.level))].sort((a, b) => a - b), [items]);
+  const [showAll, setShowAll] = useState(false);
+  const allLevels = useMemo(() => [...new Set(items.map((c) => c.level))].sort((a, b) => a - b), [items]);
   const byKey = useMemo(() => new Map(items.map((c) => [c.key, c])), [items]);
   const groups = useMemo(() => {
     const size = new Map<string, number>();
@@ -134,17 +145,35 @@ function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Elemen
     for (const [k, n] of size) if (n > 1) colour.set(k, GROUP_COLOURS[colour.size % GROUP_COLOURS.length]);
     return { size, colour };
   }, [items]);
+  // once whole levels repeat, the pattern is settled: the columns stop one level after the first repetition
+  const repeat = useMemo(() => findRepeat(items), [items]);
+  // a column with an original in it is never hidden
+  const keep = useMemo(() => new Set(items.filter((c) => c.sameAs === c.key && (groups.size.get(c.key) ?? 1) > 1).map((c) => c.level)), [items, groups]);
+  const hidden = allLevels.filter((l) => repeat !== null && l > repeat.showTo && !keep.has(l)).length;
+  const levels = allLevels.filter((l) => !repeat || showAll || l <= repeat.showTo || keep.has(l));
   const at = useMemo(() => new Map(items.map((c) => [`${c.type}|${c.level}`, c])), [items]);
   const same = items.filter((c) => c.sameAs !== c.key).length;
+  const mirrored = items.filter((c) => c.sameAs === c.key && c.mirrorOf !== '').length;
   return (
-    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-groups={groups.colour.size}>
+    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-mirrors={mirrored} data-groups={groups.colour.size} data-levels={allLevels.length} data-columns={levels.length} data-period={repeat ? repeat.period : ''} data-repeats-from={repeat ? repeat.from - repeat.period : ''}>
       <p className="mx-cache__sum" data-testid="mx-cache-sum">
-        {items.length} cached, each compared with every other: {same === 0 ? 'no two are the same' : `${same} repeat an earlier one`}.
+        {items.length} metatiles, each compared with every other: {same === 0 ? 'no two are the same' : `${same} repeat an earlier one`}{mirrored > 0 ? `, ${mirrored} more are an earlier one the other way round` : ''}.
       </p>
+      {repeat ? (
+        <p className="mx-cache__sum" data-testid="mx-cache-repeat">
+          Repeats from {levelName(repeat.from - repeat.period)} every {repeat.period === 1 ? 'level' : `${repeat.period} levels`}; settled.
+          {hidden > 0 ? (
+            <>
+              {' '}{showAll ? `All ${allLevels.length} columns shown.` : `${hidden} more ${hidden === 1 ? 'level' : 'levels'} hidden.`}{' '}
+              <label className="mx-cache__all"><input type="checkbox" data-testid="mx-cache-all" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all</label>
+            </>
+          ) : null}
+        </p>
+      ) : null}
       <div className="mx-cache__scroll">
         <div className="mx-cache__grid" style={{ gridTemplateColumns: `max-content repeat(${levels.length}, 104px)` }}>
           <span />
-          {levels.map((l) => <span key={l} className="mx-cache__head">L{l}</span>)}
+          {levels.map((l) => <span key={l} className="mx-cache__head">{levelName(l)}</span>)}
           {HEX_TYPES.map((T: HexType) => (
             <div key={T} className="mx-cache__row">
               <span className="mx-cache__type"><TypeIcon type={T} />{T}</span>
@@ -152,7 +181,7 @@ function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Elemen
                 const c = at.get(`${T}|${l}`);
                 if (!c) return <span key={l} />;
                 const first = byKey.get(c.sameAs) ?? c;
-                return <CachedTile key={l} c={c} colour={groups.colour.get(c.sameAs) ?? null} sameAs={first.key === c.key ? null : first} others={first.key === c.key ? (groups.size.get(c.key) ?? 1) - 1 : 0} />;
+                return <CachedTile key={l} c={c} colour={groups.colour.get(c.sameAs) ?? null} first={first} original={first.key === c.key && (groups.size.get(c.key) ?? 1) > 1} mirror={c.mirrorOf ? byKey.get(c.mirrorOf) ?? null : null} />;
               })}
             </div>
           ))}
@@ -343,7 +372,7 @@ export default function MetaExplorerPage(): JSX.Element {
       <section className="mx-cache-sec" aria-labelledby="mx-cache-h">
         <h2 id="mx-cache-h">
           <button type="button" data-testid="mx-cache-toggle" aria-expanded={showCache} onClick={() => setShowCache((v) => !v)}>
-            {showCache ? '▾' : '▸'} Cached metatiles ({cached.length})
+            {showCache ? '▾' : '▸'} Cached metatiles ({cached.filter((c) => c.level > 0).length})
           </button>
         </h2>
         {showCache ? <CachePanel items={cached} /> : null}

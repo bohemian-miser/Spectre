@@ -51,6 +51,8 @@
 .mx-cache__head { font: 0.82rem var(--mono); color: var(--muted); text-align: center; }
 .mx-cache__type { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; padding-right: 4px; }
 .mx-cache__type .hexicon { margin: 0; }
+.mx-cache__all { white-space: nowrap; }
+.mx-tile.is-mirror { border-style: dashed; border-color: var(--text); }
 .mx-tile { margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
 .mx-tile__svg { display: block; border: none; background: none; }
 .mx-tile .metatile__hex { stroke-width: 0.02; }

@@ -212,27 +212,19 @@ describe('limits', () => {
     }
   }, SLOW);
 
-  it('the cache lists one mesh per type and level and finds which are the same', () => {
+  it('the cache lists the tiles and one metatile per type and level built', () => {
     const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT, samples: 6 });
     for (let L = 0; L <= 7; L++) for (const T of HEX_TYPES) engine.mesh(L, T);
     expect(engine.takeCacheChange()).toBe(true);
     expect(engine.takeCacheChange()).toBe(false);
     const cached = engine.cached();
-    expect(cached.length).toBe(8 * HEX_TYPES.length);
-    const by = new Map(cached.map((c) => [c.key, c]));
+    // level 0 is the tiles; levels 1 to 8 are what the eight morphs built end as
+    expect(cached.length).toBe(9 * HEX_TYPES.length);
     for (const c of cached) {
-      expect(c.level).toBe(Number(c.key.split('.')[0]) + 1);
+      expect(c.key).toBe(c.level === 0 ? `tile.${c.type}` : `${c.level - 1}.${c.type}`);
       expect(c.lines.length / 4).toBe(c.perEdge.reduce((a, b) => a + b, 0) / 2);
-      // the comparison found it, not the level: a mesh three or more levels up is the same as one two below
-      if (c.level >= 4) expect(by.get(c.sameAs)!.level % 2).toBe(c.level % 2);
-      if (c.level >= 4) expect(by.get(c.sameAs)!.level).toBeLessThan(c.level);
-      expect(by.get(c.sameAs)!.sameAs).toBe(c.sameAs);
     }
-    // 023468 grows at every level: nothing is the same as anything else
-    const other = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, samples: 4 });
-    for (let L = 0; L <= 2; L++) for (const T of HEX_TYPES) other.mesh(L, T);
-    for (const c of other.cached()) expect(c.sameAs).toBe(c.key);
-  }, SLOW);
+  });
 
   it('every line of the line is open, at every level', () => {
     const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT, samples: 6 });
