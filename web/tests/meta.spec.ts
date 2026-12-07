@@ -846,7 +846,7 @@ test.describe('Plain zoom, far out', () => {
       new MutationObserver(() => {
         const el = document.querySelector('[data-testid=mx-drawing]');
         if (el?.textContent && seen[seen.length - 1] !== el.textContent) seen.push(el.textContent);
-      }).observe(document.querySelector('[data-testid=mx-controls]')!, { childList: true, subtree: true, characterData: true });
+      }).observe(document.querySelector('[data-testid=mx-status]')!, { childList: true, subtree: true, characterData: true });
     });
     await page.mouse.wheel(0, Math.log(40) / Math.log(1.0015));
     const note = page.getByTestId('mx-drawing');
