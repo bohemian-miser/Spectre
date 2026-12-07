@@ -25,7 +25,7 @@ import { SCALE } from '../shape';
 import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
-import type { FromWorker, ToWorker } from './protocol';
+import type { FromWorker, ToWorker, TrailMessage } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
@@ -362,6 +362,8 @@ export class MetaView {
       const sent = new Set(m.levels.map((l) => l.level));
       for (const l of m.levels) r.setInstances(l.level, l.keep, l.add);
       for (const l of [...r.levels.keys()]) if (!sent.has(l)) { r.setInstances(l, [], []); this.ready.delete(l); }
+      // and the trail with them, in the same frames
+      if (m.trail) this.takeTrail(m.trail);
       this.sent = null;
       this.roots++;
     } else if (m.type === 'mesh') {
@@ -393,24 +395,30 @@ export class MetaView {
         this.onPlace?.({ level: asked.level, width: asked.width, height: asked.height, unit: asked.unit, view: m.view, trace: m.trace });
       }
     } else if (m.type === 'trail') {
-      this.walkDone = Math.max(this.walkDone, m.walk);
-      if (m.id === 0) {
-        if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
-        this.trail = null; this.chasing = false; this.offscreen = false;
-      } else {
-        if (!this.trail || this.trail.id !== m.id) {
-          if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
-          this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, levels: new Map() };
-          this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
-        }
-        const t = this.trail;
-        t.status = m.status; t.lines = m.lines; t.tau = m.tau;
-        for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
-      }
+      this.takeTrail(m);
     } else {
       this.error = m.error;
     }
     this.invalidate();
+  }
+
+  /** The trail as the worker has it now: on its own, or with a rebase. */
+  private takeTrail(m: TrailMessage): void {
+    const r = this.renderer!;
+    this.walkDone = Math.max(this.walkDone, m.walk);
+    if (m.id === 0) {
+      if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
+      this.trail = null; this.chasing = false; this.offscreen = false;
+      return;
+    }
+    if (!this.trail || this.trail.id !== m.id) {
+      if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
+      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, levels: new Map() };
+      this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
+    }
+    const t = this.trail;
+    t.status = m.status; t.lines = m.lines; t.tau = m.tau;
+    for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
   }
 
   // ---- input ----------------------------------------------------------------

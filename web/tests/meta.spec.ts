@@ -683,6 +683,52 @@ test('Plain zoom holds the level and the morph: the wheel only scales, panning f
   expect(errors).toEqual([]);
 });
 
+test('the cache panel compares every cached metatile with every other', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page, '?rule=128&combo=010100000');
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 5.2, 11);
+  await page.getByTestId('mx-cache-toggle').click();
+  const panel = page.getByTestId('mx-cache');
+  const tiles = page.getByTestId('mx-cached');
+  // levels 1 to 7 are cached by now: the morphs 0 → 1 up to 6 → 7
+  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThanOrEqual(63);
+  const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
+  expect(list.length).toBe(Number(await panel.getAttribute('data-count')));
+  const by = new Map(list.map((t) => [t.key, t]));
+  let matches = 0;
+  for (const t of list) {
+    if (t.level < 4) continue;
+    // found by comparing the data: the same as the one two levels down, or as what that one is the same as
+    const two = by.get(`${t.level - 3}.${t.type}`)!;
+    expect(t.sameAs).toBe(two.sameAs || two.key);
+    expect(by.get(t.sameAs)!.pairs).toBe(t.pairs);
+    expect(t.text).toContain(`same as ${t.type} L${by.get(t.sameAs)!.level}`);
+    expect((t.level - by.get(t.sameAs)!.level) % 2).toBe(0);
+    matches++;
+  }
+  expect(matches).toBeGreaterThanOrEqual(36);
+  expect(Number(await panel.getAttribute('data-same'))).toBeGreaterThanOrEqual(matches);
+  // it grows as more levels are reached
+  const count = Number(await panel.getAttribute('data-count'));
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.5, 3);
+  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count);
+
+  // 023468 · 110000001: whatever the comparison finds
+  await page.getByTestId('mx-preset-start').click();
+  await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '110000001');
+  await settled(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.2, 3);
+  await expect.poll(async () => Number(await panel.getAttribute('data-compared')), { timeout: LONG }).toBeGreaterThanOrEqual(18);
+  await expect(page.getByTestId('mx-cache-sum')).toContainText('each compared with every other');
+  expect(await tiles.count()).toBe(Number(await panel.getAttribute('data-count')));
+  expect(errors).toEqual([]);
+});
+
+// last in the file: it draws tens of thousands of supertiles, and a browser drawing in software can be slow to start the next test after it
 test.describe('Plain zoom, far out', () => {
   // a small window: the supertiles in view grow with its area and with the square of the zoom, and CI draws them in software
   test.use({ viewport: { width: 560, height: 520 } });
@@ -739,49 +785,4 @@ test.describe('Plain zoom, far out', () => {
     expect(big.camera.level).toBe(a.camera.level);
     expect(errors).toEqual([]);
   });
-});
-
-test('the cache panel compares every cached metatile with every other', async ({ page }) => {
-  test.setTimeout(LONG * 4);
-  const errors = await open(page, '?rule=128&combo=010100000');
-  const c = await centre(page);
-  await page.mouse.move(c.x, c.y);
-  await wheel(page, 5.2, 11);
-  await page.getByTestId('mx-cache-toggle').click();
-  const panel = page.getByTestId('mx-cache');
-  const tiles = page.getByTestId('mx-cached');
-  // levels 1 to 7 are cached by now: the morphs 0 → 1 up to 6 → 7
-  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThanOrEqual(63);
-  const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
-  expect(list.length).toBe(Number(await panel.getAttribute('data-count')));
-  const by = new Map(list.map((t) => [t.key, t]));
-  let matches = 0;
-  for (const t of list) {
-    if (t.level < 4) continue;
-    // found by comparing the data: the same as the one two levels down, or as what that one is the same as
-    const two = by.get(`${t.level - 3}.${t.type}`)!;
-    expect(t.sameAs).toBe(two.sameAs || two.key);
-    expect(by.get(t.sameAs)!.pairs).toBe(t.pairs);
-    expect(t.text).toContain(`same as ${t.type} L${by.get(t.sameAs)!.level}`);
-    expect((t.level - by.get(t.sameAs)!.level) % 2).toBe(0);
-    matches++;
-  }
-  expect(matches).toBeGreaterThanOrEqual(36);
-  expect(Number(await panel.getAttribute('data-same'))).toBeGreaterThanOrEqual(matches);
-  // it grows as more levels are reached
-  const count = Number(await panel.getAttribute('data-count'));
-  await page.mouse.move(c.x, c.y);
-  await wheel(page, 1.5, 3);
-  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count);
-
-  // 023468 · 110000001: whatever the comparison finds
-  await page.getByTestId('mx-preset-start').click();
-  await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '110000001');
-  await settled(page);
-  await page.mouse.move(c.x, c.y);
-  await wheel(page, 1.2, 3);
-  await expect.poll(async () => Number(await panel.getAttribute('data-compared')), { timeout: LONG }).toBeGreaterThanOrEqual(18);
-  await expect(page.getByTestId('mx-cache-sum')).toContainText('each compared with every other');
-  expect(await tiles.count()).toBe(Number(await panel.getAttribute('data-count')));
-  expect(errors).toEqual([]);
 });
