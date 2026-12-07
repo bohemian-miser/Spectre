@@ -4,6 +4,8 @@
  * Classifications page, classified by `classify`.
  */
 
+import { leafOrder } from '../../core';
+
 export interface PeriodLevel {
   readonly level: number;
   /** One per type, in `HEX_TYPES` order: crossings per edge, and each strand's ends as edge, crossing, edge, crossing. */
@@ -12,11 +14,14 @@ export interface PeriodLevel {
 
 export interface SettledData {
   readonly p: number;
-  readonly s: number;
+  /** The level the period starts from: every level from here matches the one p levels up. */
+  readonly from: number;
   /** Per type, in `HEX_TYPES` order: the earliest level from which its metatile matches the one p levels up. */
   readonly entry: readonly number[];
-  /** Per type: the first level of the repeating part that matches its level-0 tile; null if none. */
+  /** Per type: 0 when its level-0 tile is in the cycle, else the first level from `from` to `from + p − 1` that matches it; null if none. */
   readonly back: readonly (number | null)[];
+  /** The borders at `from` equal those at `from + p`, so every later level repeats. */
+  readonly proved: boolean;
 }
 
 export interface RepeatingRow {
@@ -24,12 +29,10 @@ export interface RepeatingRow {
   readonly checked: number;
   /** Most crossings on one type's border at the deepest level checked. */
   readonly crossings: number;
-  /** Same hand, same segments (proved once it holds). */
+  /** The same pairs between the same crossings. */
   readonly same: SettledData | null;
-  /** Same segments after a reflection, or as they are (checked up to `checked`). */
+  /** The same lines after one of the hexagon's six reflections, or as they are. */
   readonly mirror: SettledData | null;
-  /** Under `same`: the first level from which the Meta Explorer's clusters, children included, match p levels down. */
-  readonly clusterS: number | null;
   /** The metatiles of levels 0 to the last level of the first period. */
   levels?: readonly PeriodLevel[];
 }
@@ -46,13 +49,19 @@ export interface RepeatingRule {
 }
 
 export interface RepeatingData {
-  /** Every combination is checked to at least this level, and to s + spans·p for one that repeats. */
+  /** Every combination is checked to at least this level, and to n + spans·p for one that repeats from level n. */
   readonly minDepth: number;
   /** A combination with no period by this level is reported as not repeating. */
   readonly maxDepth: number;
   readonly spans: number;
   readonly rules: readonly RepeatingRule[];
 }
+
+/** A combination's digits with the type each one sets: they run in `leafOrder('hex')`, Delta first and Gamma last. */
+export const digitsByType = (combo: string): { type: string; digit: string }[] => {
+  const order = leafOrder('hex');
+  return [...combo].map((digit, i) => ({ type: order[i], digit }));
+};
 
 export const dataUrl = (base: string): string => `${base.endsWith('/') ? base : `${base}/`}data/repeating/repeating.json`;
 

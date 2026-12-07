@@ -184,7 +184,7 @@ export default function MetaExplorerPage(): JSX.Element {
         traceRef.current.dataset.lines = String(s.trail?.lines ?? 0);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.zoomEnd !== s.zoomEnd || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -260,6 +260,7 @@ export default function MetaExplorerPage(): JSX.Element {
           </span>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
           {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
+          {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
           <div className="mx-follow" data-testid="mx-follow-row">
             <label className="mx-check">
               <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
@@ -292,7 +293,7 @@ export default function MetaExplorerPage(): JSX.Element {
         <div className="mx-notes">
           {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
           {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
-          {state?.zoomEnd ? <p className="mx-note is-warn" data-testid="mx-zoom-end">Plain zoom goes no further {state.zoomEnd}.</p> : null}
+          {state?.many ? <p className="mx-note is-warn" data-testid="mx-many">This view takes in so many supertiles that the browser may run out of memory.</p> : null}
           {state?.far ? <p className="mx-note is-warn" data-testid="mx-far">Too far from the first tile to go further here.</p> : null}
         </div>
         {state && (state.open || state.closed) ? (

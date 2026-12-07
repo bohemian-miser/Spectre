@@ -15,6 +15,8 @@ type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMess
 const scope = globalThis as unknown as Scope;
 const post = (m: FromWorker): void => scope.postMessage(m);
 const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
+/** Supertiles placed and coloured between pauses, and sent in one message. */
+const CHUNK = 500;
 
 let engine: MetaEngine | null = null;
 let follower: Follower | null = null;
@@ -48,14 +50,15 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   // drawn at another size: every mesh is sent again and replaces the one the page has
   if (e.setSize(v.unit)) meshes.clear();
   post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
-  for (const l of [L, L + 1, L - 1]) {
+  // a plain zoom stays on its level, and may take in a great many supertiles: the levels either side are not prepared
+  for (const l of v.plain ? [L] : [L, L + 1, L - 1]) {
     if (l < 0) continue;
     // a newer view replaces the work for the levels either side
     if (l !== L && next) return;
-    let placed;
+    let placed, cam;
     try {
       // the camera at that level: this one's, or the nearest moment of the level above or below
-      const cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset, v.unit);
+      cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset, v.unit);
       placed = e.around(l, cam, v.width, v.height, v.unit);
     } catch {
       continue;
@@ -70,11 +73,28 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
       await pause();
       if (engine !== e) return;
     }
-    const started = performance.now();
+    // what the page holds of this level, less what has left the view; then the new ones, nearest first, a chunk at a time
     const have = held.get(l) ?? new Set<string>();
-    const add = placed.filter((p) => !have.has(p.key)).map((p) => e.instance(l, p));
-    held.set(l, new Set(placed.map((p) => p.key)));
-    post({ type: 'instances', level: l, keep: placed.map((p) => p.key), add, ms: performance.now() - started });
+    const wanted = new Set(placed.map((p) => p.key));
+    for (const k of [...have]) if (!wanted.has(k)) have.delete(k);
+    held.set(l, have);
+    const todo = placed.filter((p) => !have.has(p.key));
+    if (todo.length > CHUNK) {
+      const far = (p: (typeof placed)[number]): number => (p.at.a + p.at.b / 2 - centre.x) ** 2 + ((p.at.b * Math.sqrt(3)) / 2 - centre.y) ** 2;
+      const centre = e.centreAbove(l, cam);
+      todo.sort((p, q) => far(p) - far(q));
+    }
+    for (let i = 0, first = true; first || i < todo.length; i += CHUNK, first = false) {
+      const started = performance.now();
+      const add = todo.slice(i, i + CHUNK).map((p) => e.instance(l, p));
+      for (const a of add) have.add(a.key);
+      post({ type: 'instances', level: l, keep: first ? [...wanted] : null, add, total: placed.length, ms: performance.now() - started });
+      if (i + CHUNK < todo.length) {
+        await pause();
+        // another combination, or a newer view: that one goes on from what has been sent
+        if (engine !== e || next) return;
+      }
+    }
     viewed.set(l, placed);
     if (follower?.has()) postTrail([l]);
     post({ type: 'ready', level: l, seq: v.seq });
