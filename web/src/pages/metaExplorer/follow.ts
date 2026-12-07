@@ -1,0 +1,458 @@
+/**
+ * Following a strand: a trail that grows along it from a clicked line, at
+ * any level, and stays the same piece of strand when the level changes.
+ *
+ * A **line** is a strand through one supertile of a level: the supertile
+ * and the two border positions it joins, in the direction walked. A
+ * **position** is a line and how far along it (the parameter of the line's
+ * curve, `curves.ts`).
+ *
+ *  - `next` walks to the line across the edge the line leaves by (`across`
+ *    of `address.ts` and the borders' own pairing). This is the only walk.
+ *  - `up` gives the parent's line through a line, and the same point on it;
+ *    `down` the child line under a position. Both read the cluster's strand
+ *    (`MorphLine.pieces` and `along`), so a position is the same point of
+ *    the picture either side of a level switch.
+ *  - `Trail` holds the start, the head and the lines between, and answers
+ *    what part of any supertile's lines is on the trail (`litIn`).
+ *
+ * No DOM and no drawing. A line that closes inside its parent has no line
+ * a level up: `up` returns null there, and so does the trail above it.
+ */
+import type { HexType } from '../../core';
+import { offsets } from '../harmonicProof/simulation';
+import type { Composition } from '../period/period';
+import { across, childOf, linkOf, nodeKey, parentOf, type Chain, type Node } from './address';
+import type { Borders } from './borders';
+import type { MorphLine } from './cluster';
+
+export interface StrandSource {
+  readonly chain: Chain;
+  readonly borders: Borders;
+  /** Segments per child line in `lines`. */
+  readonly samples: number;
+  /** The strands and closed circuits of a level-(level + 1) supertile of a type, as `buildCluster` gives them; only `pieces` and `along` are read. */
+  lines(level: number, type: HexType): { readonly strands: readonly MorphLine[]; readonly loops: readonly MorphLine[] };
+}
+
+/** A strand through a level-`level` supertile, walked from border position a to b. */
+export interface Line { readonly level: number; readonly node: Node; readonly a: number; readonly b: number }
+/** A point of a line: u is the parameter of its curve from a (0) to b (1). */
+export interface Pos extends Line { readonly u: number }
+
+/** Names a line among those of its level, whichever way it is walked. */
+export const lineKey = (l: Line): string => `${nodeKey(l.node)}|${Math.min(l.a, l.b)}`;
+export const reversed = (l: Line): Line => ({ level: l.level, node: l.node, a: l.b, b: l.a });
+const sameLine = (x: Line, y: Line): boolean => x.a === y.a && x.b === y.b && nodeKey(x.node) === nodeKey(y.node);
+
+/** The line the strand continues as across the edge it leaves by; null where the tiling has nothing across that edge. */
+export function next(src: StrandSource, line: Line): Line | null {
+  const here = src.borders.state(line.level)[line.node.type];
+  const o = offsets(here);
+  let j = 0;
+  while (line.b >= o[j + 1]) j++;
+  const i = line.b - o[j];
+  const nb = across(src.chain, line.level, line.node, j);
+  if (!nb) return null;
+  const there = src.borders.state(line.level)[nb.node.type];
+  // the two supertiles run along the edge in opposite directions
+  const a = offsets(there)[nb.edge] + (here.perEdge[j] - 1 - i);
+  return { level: line.level, node: nb.node, a, b: there.mate[a] };
+}
+
+/** Where a child line sits in its parent: on a strand through it or a circuit closed inside, which one, and which piece. */
+interface Place { readonly loop: boolean; readonly index: number; readonly k: number }
+const places = new WeakMap<Composition, Map<number, Place>>();
+const routeOf = new WeakMap<Composition, Map<number, number>>();
+
+function placeIn(comp: Composition, slot: number, pos: number): Place | undefined {
+  let m = places.get(comp);
+  if (!m) {
+    m = new Map();
+    comp.routes.forEach((r, index) => r.enters.forEach((e, k) => m!.set(e.slot * 16777216 + e.pos, { loop: false, index, k })));
+    comp.circuits.forEach((w, index) => w.forEach((e, k) => m!.set(e.slot * 16777216 + e.pos, { loop: true, index, k })));
+    places.set(comp, m);
+  }
+  return m.get(slot * 16777216 + pos);
+}
+
+function routeFrom(comp: Composition, from: number): number {
+  let m = routeOf.get(comp);
+  if (!m) {
+    m = new Map(comp.routes.map((r, i) => [r.from, i]));
+    routeOf.set(comp, m);
+  }
+  const i = m.get(from);
+  if (i === undefined) throw new Error('no strand of the supertile starts at that border position');
+  return i;
+}
+
+/** Where a position is drawn in the morph of its level: the parent supertile, which of its strands or circuits, and the point index along that (fractional). */
+export interface Seat {
+  readonly parent: Node;
+  readonly loop: boolean;
+  readonly index: number;
+  readonly f: number;
+  /** Whether the position's direction is the direction the strand's points run in. */
+  readonly forward: boolean;
+}
+
+export function seat(src: StrandSource, pos: Pos): Seat {
+  const parent = parentOf(src.chain, pos.level, pos.node);
+  const slot = linkOf(src.chain, pos.level, pos.node).slot;
+  const comp = src.borders.composition(pos.level, parent.type);
+  const fwd = placeIn(comp, slot, pos.a);
+  const place = fwd ?? placeIn(comp, slot, pos.b);
+  if (!place) throw new Error('a line is on no strand or circuit of its parent');
+  const forward = fwd !== undefined;
+  return { parent, loop: place.loop, index: place.index, f: (place.k + (forward ? pos.u : 1 - pos.u)) * src.samples, forward };
+}
+
+/** The position at point index f of a strand or circuit of a level-(level + 1) supertile, walked the way its points run. */
+export function posAt(src: StrandSource, level: number, parent: Node, loop: boolean, index: number, f: number): Pos {
+  const lines = src.lines(level, parent.type);
+  const pieces = (loop ? lines.loops : lines.strands)[index].pieces;
+  const k = Math.min(pieces.length - 1, Math.max(0, Math.floor(f / src.samples)));
+  const piece = pieces[k];
+  const node = childOf(src.chain, level + 1, parent, piece.slot);
+  if (!node) throw new Error('a piece in an empty slot');
+  return { level, node, a: piece.p, b: piece.q, u: Math.min(1, Math.max(0, f / src.samples - k)) };
+}
+
+const valueAt = (xs: Float64Array, f: number): number => {
+  const i = Math.min(xs.length - 2, Math.max(0, Math.floor(f)));
+  return xs[i] + (xs[i + 1] - xs[i]) * (f - i);
+};
+
+/** The fractional index at which a non-decreasing array has the value v. */
+function indexOfValue(xs: Float64Array, v: number): number {
+  let lo = 0, hi = xs.length - 1;
+  if (v <= xs[0]) return 0;
+  if (v >= xs[hi]) return hi;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (xs[mid] <= v) lo = mid; else hi = mid;
+  }
+  const span = xs[hi] - xs[lo];
+  return lo + (span > 0 ? (v - xs[lo]) / span : 0);
+}
+
+/** The same point on the parent's line; null if the line is on a circuit that closes inside the parent. */
+export function up(src: StrandSource, pos: Pos): Pos | null {
+  const s = seat(src, pos);
+  if (s.loop) return null;
+  const strand = src.lines(pos.level, s.parent.type).strands[s.index];
+  const share = valueAt(strand.along!, s.f);
+  const { p, q } = strand.ends!;
+  return s.forward ? { level: pos.level + 1, node: s.parent, a: p, b: q, u: share } : { level: pos.level + 1, node: s.parent, a: q, b: p, u: 1 - share };
+}
+
+/** The same point on the child line under it. */
+export function down(src: StrandSource, pos: Pos): Pos {
+  const level = pos.level - 1;
+  const comp = src.borders.composition(level, pos.node.type);
+  const index = routeFrom(comp, Math.min(pos.a, pos.b));
+  const strand = src.lines(level, pos.node.type).strands[index];
+  const forward = pos.a < pos.b;
+  const p = posAt(src, level, pos.node, false, index, indexOfValue(strand.along!, forward ? pos.u : 1 - pos.u));
+  return forward ? p : { level, node: p.node, a: p.b, b: p.a, u: 1 - p.u };
+}
+
+/** Part of a line on the trail: from u0 to u1 in the direction walked, and the trail coordinate at each. */
+interface Cover { readonly a: number; readonly b: number; readonly u0: number; readonly u1: number; readonly tau0: number; readonly tau1: number }
+
+/** A lit run of one of a supertile's strands or circuits: point indices f0 to f1 (f0 < f1) and the trail coordinate at each. */
+export interface Lit { readonly loop: boolean; readonly index: number; readonly f0: number; readonly f1: number; readonly tau0: number; readonly tau1: number }
+
+export type TrailStatus = 'walking' | 'closed' | 'end';
+
+interface Entry { readonly line: Line; readonly key: string }
+
+export class Trail {
+  status: TrailStatus = 'walking';
+  /** Lines the head has entered, each counted at the level it was walked at. */
+  lines = 0;
+  /** Most lines kept behind the head, at the level being walked; null or 0 keeps them all. */
+  hold: number | null = null;
+
+  /** The lowest level asked for so far; start, head and tail are kept there and carried up. */
+  private base: number;
+  private start: Pos;
+  private head: Pos;
+  private tail: Pos;
+  /** The level the record is kept at, and the trail's lines there from tail to head. */
+  private top: number;
+  private record: Entry[];
+  /** How many entries have been dropped from the front of the record. */
+  private dropped = 0;
+  private readonly index = new Map<string, number>();
+  /** The head is back in the start's line of the record's level, a lap later: that line is in the record twice. */
+  private lapped = false;
+  /** The highest level at which the head has been seen off the start's line; it can only come back to that line by going round. */
+  private awayAt = -1;
+  /** Lines between the tail's and the head's at `spanLevel`. */
+  private span = 0;
+  private spanLevel = -1;
+  private readonly ups = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
+  private readonly covers = new Map<string, readonly Cover[]>();
+
+  /** A trail of no length at `pick`, to be walked from a toward b. */
+  constructor(private readonly src: StrandSource, pick: Pos) {
+    this.base = this.top = pick.level;
+    this.start = this.head = this.tail = pick;
+    this.record = [{ line: pick, key: lineKey(pick) }];
+    this.index.set(this.record[0].key, 0);
+  }
+
+  private at(which: 'start' | 'head' | 'tail', level: number): Pos | null {
+    this.reach(level);
+    const memo = this.ups[which];
+    let lowest: Pos | null = this[which];
+    for (let l = this.base; l < level; l++) {
+      let p = memo.get(l + 1);
+      if (p === undefined) memo.set(l + 1, (p = lowest ? up(this.src, lowest) : null));
+      lowest = p;
+    }
+    return lowest;
+  }
+
+  /** The head on its line of a level; null above the level the strand closes in. */
+  headAt(level: number): Pos | null { return this.at('head', level); }
+  startAt(level: number): Pos | null { return this.at('start', level); }
+
+  /** Carry start, head and tail down to a level below any asked for before. */
+  private reach(level: number): void {
+    while (this.base > level) {
+      this.start = down(this.src, this.start);
+      this.head = down(this.src, this.head);
+      this.tail = down(this.src, this.tail);
+      this.base--;
+      for (const m of Object.values(this.ups)) m.clear();
+    }
+  }
+
+  private set(which: 'head' | 'tail', pos: Pos): void {
+    let p = pos;
+    while (p.level > this.base) p = down(this.src, p);
+    this[which] = p;
+    this.ups[which].clear();
+    this.covers.clear();
+  }
+
+  /** Keep the record at `level` if the strand has lines there: true if it does. */
+  private raise(level: number): boolean {
+    while (this.top < level) {
+      const out: Entry[] = [];
+      for (const e of this.record) {
+        const P = up(this.src, { ...e.line, u: 0.5 });
+        if (!P) return false;
+        const key = lineKey(P);
+        if (out.length === 0 || out[out.length - 1].key !== key) out.push({ line: P, key });
+      }
+      // a closed circuit's record ends where it began
+      if (this.status === 'closed' && out.length > 1 && out[0].key === out[out.length - 1].key) out.pop();
+      this.top++;
+      this.setRecord(out);
+      this.noteAway(this.top);
+    }
+    return true;
+  }
+
+  private setRecord(entries: Entry[]): void {
+    this.record = entries;
+    this.dropped = 0;
+    this.index.clear();
+    this.lapped = false;
+    entries.forEach((e, i) => {
+      if (this.index.has(e.key)) this.lapped = true;
+      else this.index.set(e.key, i);
+    });
+    this.covers.clear();
+  }
+
+  /** The head has moved at `level`: note the highest level, from there to the record's, at which it is off the start's line. */
+  private noteAway(level: number): void {
+    for (let l = this.top; l >= level && l > this.awayAt; l--) {
+      const h = this.at('head', l), s = this.at('start', l);
+      if (h && s && !sameLine(h, s)) { this.awayAt = l; return; }
+    }
+  }
+
+  /** The head has moved: note its line at the record's level. */
+  private noteHead(): void {
+    const h = this.at('head', this.top)!;
+    const key = lineKey(h);
+    const last = this.record[this.record.length - 1];
+    if (last.key === key) return;
+    if (this.index.has(key)) this.lapped = true;
+    else this.index.set(key, this.dropped + this.record.length);
+    this.record.push({ line: h, key });
+  }
+
+  /** The tail has moved: drop the record's lines behind it. */
+  private noteTail(): void {
+    const key = lineKey(this.at('tail', this.top)!);
+    while (this.record.length > 1 && this.record[0].key !== key) {
+      const gone = this.record.shift()!;
+      if (this.index.get(gone.key) === this.dropped) this.index.delete(gone.key);
+      this.dropped++;
+    }
+    if (this.lapped && this.index.get(key) !== this.dropped) {
+      // the first line was the start's and is gone: the copy the head is in is now the only one
+      this.lapped = false;
+      this.index.set(this.record[this.record.length - 1].key, this.dropped + this.record.length - 1);
+    }
+  }
+
+  /** Count back from the head to the tail at a level, moving the tail up to `hold` lines behind. */
+  private recount(level: number): void {
+    const tail = this.at('tail', level)!;
+    let cur: Line = this.at('head', level)!;
+    let n = 0;
+    while (n < this.hold! && !sameLine(cur, tail)) {
+      const before = next(this.src, reversed(cur));
+      if (!before) break;
+      cur = reversed(before);
+      n++;
+    }
+    if (!sameLine(cur, tail)) {
+      this.set('tail', { ...cur, u: 0 });
+      this.noteTail();
+    }
+    this.span = n;
+    this.spanLevel = level;
+  }
+
+  private trim(level: number): void {
+    if (!this.hold || this.hold <= 0) return;
+    if (this.spanLevel !== level) { this.recount(level); return; }
+    this.span++;
+    while (this.span > this.hold) {
+      const after = next(this.src, this.at('tail', level)!);
+      if (!after) return;
+      this.set('tail', { ...after, u: 0 });
+      this.span--;
+    }
+    this.noteTail();
+  }
+
+  /** The circuit is closed: the record is its lines once round, and none is partly lit. */
+  private close(level: number): void {
+    this.status = 'closed';
+    const s = this.at('start', level)!;
+    this.set('head', s);
+    this.set('tail', s);
+    const first = this.at('start', this.top)!;
+    const out: Entry[] = [{ line: first, key: lineKey(first) }];
+    for (let l = next(this.src, first); l && !sameLine(l, first); l = next(this.src, l)) out.push({ line: l, key: lineKey(l) });
+    this.setRecord(out);
+  }
+
+  /** Walk the head on by `amount` lines of a level (a fraction moves it along its line). Nothing happens above the level the strand closes in, or once the walk has ended. */
+  advance(level: number, amount: number): void {
+    if (this.status !== 'walking' || !(amount > 0)) return;
+    this.reach(level);
+    if (!this.raise(level)) return;
+    const h = this.at('head', level);
+    const start = this.at('start', level);
+    if (!h || !start) return;
+    let line: Line = h;
+    let u = h.u + amount;
+    const home = (): boolean => this.awayAt >= level && sameLine(line, start) && u >= start.u;
+    while (u >= 1 && !home()) {
+      const n = next(this.src, line);
+      if (!n) { u = 1; this.status = 'end'; break; }
+      line = n;
+      u -= 1;
+      this.lines++;
+      this.set('head', { ...line, u: 0 });
+      this.noteHead();
+      this.noteAway(level);
+      this.trim(level);
+    }
+    if (this.status === 'walking' && home()) { this.close(level); return; }
+    this.set('head', { ...line, u: Math.min(1, u) });
+    this.noteHead();
+  }
+
+  /** The trail coordinates of the tail and the head: `Lit.tau` runs between them. */
+  tauRange(): [number, number] {
+    if (this.status === 'closed') return [0, this.record.length];
+    const t = this.at('tail', this.top)!, h = this.at('head', this.top)!;
+    return [this.dropped + t.u, this.dropped + this.record.length - 1 + h.u];
+  }
+
+  /** What part of a line is on the trail. */
+  private cover(level: number, node: Node, pos: number): readonly Cover[] {
+    if (level > this.top) return [];
+    const mate = this.src.borders.state(level)[node.type].mate[pos];
+    const key = `${level}:${nodeKey(node)}|${Math.min(pos, mate)}`;
+    let out = this.covers.get(key);
+    if (!out) this.covers.set(key, (out = level === this.top ? this.coverTop(nodeKey(node), Math.min(pos, mate)) : this.coverBelow(level, node, pos, mate)));
+    return out;
+  }
+
+  private coverTop(node: string, low: number): Cover[] {
+    const i = this.index.get(`${node}|${low}`);
+    if (i === undefined) return [];
+    const { a, b } = this.record[i - this.dropped].line;
+    if (this.status === 'closed') return [{ a, b, u0: 0, u1: 1, tau0: i, tau1: i + 1 }];
+    const last = this.dropped + this.record.length - 1;
+    const tail = this.at('tail', this.top)!, head = this.at('head', this.top)!;
+    const out: Cover[] = [];
+    const u0 = i === this.dropped ? tail.u : 0;
+    const u1 = i === last ? head.u : 1;
+    if (u1 > u0) out.push({ a, b, u0, u1, tau0: i + u0, tau1: i + u1 });
+    // a lap later the head is in this line again, behind the tail
+    if (this.lapped && i !== last && this.record[last - this.dropped].key === this.record[i - this.dropped].key && head.u > 0) out.push({ a, b, u0: 0, u1: head.u, tau0: last, tau1: last + head.u });
+    return out;
+  }
+
+  private coverBelow(level: number, node: Node, pos: number, mate: number): Cover[] {
+    const s = seat(this.src, { level, node, a: pos, b: mate, u: 0 });
+    if (s.loop) return [];
+    const strand = this.src.lines(level, s.parent.type).strands[s.index];
+    const k = Math.round(s.f / this.src.samples) - (s.forward ? 0 : 1);
+    const piece = strand.pieces[k];
+    const along = strand.along!;
+    const f0 = k * this.src.samples, f1 = f0 + this.src.samples;
+    const out: Cover[] = [];
+    for (const c of this.cover(level + 1, s.parent, strand.ends!.p)) {
+      // the parent's lit part, as shares of its line from its lower position
+      const fwd = c.a < c.b;
+      const lo = fwd ? c.u0 : 1 - c.u1, hi = fwd ? c.u1 : 1 - c.u0;
+      const g0 = Math.max(f0, indexOfValue(along, lo)), g1 = Math.min(f1, indexOfValue(along, hi));
+      if (!(g1 > g0)) continue;
+      const v0 = lo <= along[f0] ? 0 : (g0 - f0) / this.src.samples, v1 = hi >= along[f1] ? 1 : (g1 - f0) / this.src.samples;
+      const tauAt = (g: number): number => {
+        const share = valueAt(along, g), u = fwd ? share : 1 - share;
+        return c.u1 > c.u0 ? c.tau0 + ((u - c.u0) / (c.u1 - c.u0)) * (c.tau1 - c.tau0) : c.tau0;
+      };
+      out.push(fwd
+        ? { a: piece.p, b: piece.q, u0: v0, u1: v1, tau0: tauAt(g0), tau1: tauAt(g1) }
+        : { a: piece.q, b: piece.p, u0: 1 - v1, u1: 1 - v0, tau0: tauAt(g1), tau1: tauAt(g0) });
+    }
+    return out;
+  }
+
+  /** The lit runs of the strands and closed circuits of a level-(level + 1) supertile, piece by piece. */
+  litIn(level: number, parent: Node): Lit[] {
+    this.reach(level);
+    this.raise(level);
+    const out: Lit[] = [];
+    if (level > this.top) return out;
+    const lines = this.src.lines(level, parent.type);
+    const n = this.src.samples;
+    const scan = (list: readonly MorphLine[], loop: boolean): void => list.forEach((line, index) => line.pieces.forEach((piece, k) => {
+      const child = childOf(this.src.chain, level + 1, parent, piece.slot);
+      if (!child) return;
+      for (const c of this.cover(level, child, piece.p)) {
+        if (c.a === piece.p) out.push({ loop, index, f0: (k + c.u0) * n, f1: (k + c.u1) * n, tau0: c.tau0, tau1: c.tau1 });
+        else out.push({ loop, index, f0: (k + 1 - c.u1) * n, f1: (k + 1 - c.u0) * n, tau0: c.tau1, tau1: c.tau0 });
+      }
+    }));
+    scan(lines.strands, false);
+    scan(lines.loops, true);
+    return out;
+  }
+}
