@@ -198,7 +198,7 @@ export interface CachedMetatile {
   readonly sameAs: string;
 }
 
-interface Local { readonly L: number; readonly mesh: PackedMesh; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
+interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
 
 export class MetaEngine {
   readonly chain: Chain;
@@ -286,7 +286,7 @@ export class MetaEngine {
       }
       const corners = c.corners.flatMap((v) => [c.to[2 * v], c.to[2 * v + 1]]);
       const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, corners, paths, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
-      l = { L, mesh: { ...mesh, buildMs }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
       this.locals.set(key, l);
       this.cacheChanged = true;
       this.trim(L);
@@ -295,6 +295,9 @@ export class MetaEngine {
   }
 
   mesh(L: number, type: HexType): PackedMesh { return this.local(L, type).mesh; }
+
+  /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
+  lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
 
   /** Drop the levels furthest from L while the cache is over its size. */
   private trim(L: number): void {

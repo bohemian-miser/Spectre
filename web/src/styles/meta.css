@@ -24,6 +24,11 @@
 .mx-pair button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .mx-tools .mx-pair button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); position: relative; z-index: 1; }
 .mx-readout { min-width: 15ch; }
+.mx-follow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
+.mx-follow > * { pointer-events: auto; }
+.mx-follow input[type='range'] { width: 90px; }
+.mx-follow input[type='number'] { width: 6ch; font: inherit; }
+.mx-follow button:disabled { opacity: 0.5; cursor: default; }
 .mx-notes { position: absolute; left: 8px; bottom: 34px; display: grid; gap: 4px; pointer-events: none; }
 .mx-note { margin: 0; }
 .mx-note.is-warn { border-color: var(--warn); }

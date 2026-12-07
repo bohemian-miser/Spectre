@@ -1,6 +1,8 @@
 /** Messages between the page and `meta.worker.ts`. */
 import type { Pt } from '../scene';
+import type { TrailStatus } from '../follow';
 import type { CachedMetatile, Instance, PackedMesh, Tracks } from './engine';
+import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
   | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number }
@@ -8,7 +10,12 @@ export type ToWorker =
   | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean }
   /** Anchor the camera on another point of the screen. */
   | { readonly type: 'anchor'; readonly id: number; readonly level: number; readonly offset: Pt; readonly next: Pt; readonly unit: number }
-  | { readonly type: 'reset'; readonly id: number };
+  | { readonly type: 'reset'; readonly id: number }
+  /** Start a trail at point index `f` of a strand or closed circuit of the supertile `key` of the morph of `level`. */
+  | { readonly type: 'pick'; readonly level: number; readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number }
+  /** Walk the trail's head on by `amount` lines of a level, keeping `hold` lines behind it (null: all). Answered with `trail`. */
+  | { readonly type: 'walk'; readonly seq: number; readonly level: number; readonly amount: number; readonly hold: number | null }
+  | { readonly type: 'clearTrail' };
 
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
@@ -24,4 +31,6 @@ export type FromWorker =
   | { readonly type: 'ready'; readonly level: number; readonly seq: number }
   | { readonly type: 'cache'; readonly items: readonly CachedMetatile[] }
   | { readonly type: 'idle'; readonly seq: number }
+  /** The trail over the supertiles the page holds, for the level shown and those either side; `walk` is the last walk answered. `id` 0: no trail. */
+  | { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] }
   | { readonly type: 'error'; readonly error: string };

@@ -313,6 +313,50 @@ crossed between opposite edges and those lie on supertile edges two apart,
 the line goes from straight to a sixth of a turn. The test bounds the gain
 at that.
 
+## Following a strand
+
+A tap on a line starts a **trail** there (`follow.ts`). The trail has a
+start, a head, and the lines between; the head walks on at a pace, and with
+Follow on the view pans to keep it in the middle. It is the Explorer's
+follow: a rainbow from the tail to the head, Hold for the longest trail
+kept, a drag pauses it, the zoom stays with the wheel.
+
+- **Line and position.** A line is a strand through one level-L supertile,
+  walked from border position a to b. A position is a line and the
+  parameter u of its curve, 0 at a and 1 at b.
+- **The walk** (`next`). A line leaves by crossing i of the n on an edge;
+  the supertile across that edge (`across`) has it as crossing n − 1 − i,
+  and the line goes on to that crossing's mate. Nothing else moves the
+  head, at any level.
+- **Up and down.** A child line is piece k of one strand of its parent
+  (`MorphLine.pieces`), and `along` gives, for each point of the strand, the
+  parameter of the parent's line it morphs to. `up` reads the parent's
+  parameter there; `down` inverts it. So a position at t = 1 of one morph
+  and its `up` at t = 0 of the next are the same point of the same curve,
+  drawn with different segments: they differ by the drawing tolerance
+  (`CURVE_TOLERANCE`), and the head does not move on screen at a level
+  switch. A line on a circuit that closes inside its parent has no line a
+  level up; `up` is null and nothing of the trail is drawn above.
+- **The trail's lines** are recorded at the highest level shown since the
+  tap. A line of a lower level is on the trail if its parent's line is, as
+  far as the part of the parent that is lit covers it (`litIn`). The start
+  and the head are kept at the lowest level shown and carried up, so
+  zooming out and back gives the same trail.
+- **Ending.** The head is back at the start once it is on the start's line
+  again at or past the start, having been off that line: the circuit is
+  closed, its lines are recorded once round and drawn in one colour. Where
+  the tiling has nothing across an edge the walk ends. Otherwise it goes
+  on.
+- **The pace** is in lines a second of the level shown, times SCALE^t, so
+  the speed on screen does not change by much at a level switch.
+- **Drawing.** The trail's segments are segments of the supertiles' own
+  strands (`view/followEngine.ts`), cut at the start and the head and placed
+  by the same two maps; the shader mixes them by t as it does the strands.
+
+The view cannot follow past the reach of the layouts (§6, Reach): the pan
+stops there, and the walk with it once its head's supertile is not laid
+out.
+
 ## Drawing resolution
 
 Lines are curves. `MetaTiling.samples` sets how many segments each child
@@ -340,6 +384,7 @@ The tests compare points on the curves.
 | `tiling.ts` | `MetaTiling(chain, borders, samples)`: `tiles(level, …)`, `morph(level)` → `MorphLevel` (`near`, `sim`, `back`), `keep` |
 | `scene.ts` | `Camera`, `split`, `scaleAt`, `fadeAt`, `frameAt`, `fromMaterial`, `toMaterial`, `zoomTo`, `pan`; `AnchoredCamera` with `anchored`, `resolve`, `zoomAnchored`, `panAnchored`, `reanchor` |
 | `strandId.ts` | `strandId`: the circuit a line belongs to, or open |
+| `follow.ts` | `next`, `up`, `down`, `seat`, `posAt`; `Trail`: `advance`, `headAt`, `litIn`, `hold`, `status` |
 | `check.ts` | `leastArea`, `leastMeshArea`, `outlineAt`, `inside` |
 | `line.ts` | the infinite line's rule, combination and a chain |
 | `debug/frames.ts` | writes SVG frames |
@@ -353,6 +398,7 @@ The page (`pages/MetaExplorerPage.tsx`) draws with the files in `view/`:
 | `view/same.ts` | `fingerprint`, `same`, `groupSame`: which cached clusters are the same |
 | `view/track.ts` | `resolveTrack`: the module's camera inside one level, from a track |
 | `view/sample.ts` | the vertex shader's arithmetic on the CPU, for the tests |
+| `view/followEngine.ts` | `Follower`: the trail over the engine's meshes, as segments to draw and the head per level |
 | `view/meta.worker.ts`, `view/protocol.ts` | the engine in a worker |
 | `view/glRenderer.ts` | WebGL2: both position sets as attributes, t as a uniform, one instance per supertile |
 | `view/metaView.ts` | input, camera, frame loop, `window.__metaExplorer` |
