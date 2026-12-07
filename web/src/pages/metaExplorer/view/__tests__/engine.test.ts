@@ -339,3 +339,32 @@ describe('cost', () => {
     }
   }, SLOW);
 });
+
+describe('the size the picture is drawn at', () => {
+  it('a plain zoom in rebuilds the meshes with finer curves, by powers of two, and zooming out does not', () => {
+    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });
+    const own = engine.mesh(1, 'Delta').index.length;
+    expect(engine.setSize(UNIT)).toBe(false);
+    expect(engine.setSize(UNIT * 0.3)).toBe(false);
+    expect(engine.mesh(1, 'Delta').index.length).toBe(own);
+    expect(engine.setSize(UNIT * 3)).toBe(true);
+    expect(engine.mesh(1, 'Delta').index.length).toBeGreaterThan(own);
+    expect(engine.setSize(UNIT * 3.5)).toBe(false);
+    expect(engine.setSize(UNIT)).toBe(true);
+    expect(engine.mesh(1, 'Delta').index.length).toBe(own);
+  });
+
+  it('the camera and the supertiles in view follow the size given', () => {
+    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });
+    expect(engine.reanchor(1.4, { x: 0, y: 0 }, { x: 200, y: -100 }, UNIT)).toBe(true);
+    const a = engine.camera(1.4, { x: 200, y: -100 }, UNIT), half = engine.camera(1.4, { x: 200, y: -100 }, UNIT / 2);
+    // the anchor stays under the same point of the screen: at half the size the centre is twice as far from it
+    const track = engine.tracks().entries.find((e) => e.level === 1)!;
+    const at = { x: track.p.x + (track.q.x - track.p.x) * 0.4, y: track.p.y + (track.q.y - track.p.y) * 0.4 };
+    expect(half.x - at.x).toBeCloseTo(2 * (a.x - at.x), 9);
+    expect(half.y - at.y).toBeCloseTo(2 * (a.y - at.y), 9);
+    expect(resolveTrack(track, 1.4, { x: 200, y: -100 }, UNIT / 2)).toEqual(half);
+    // at half the size the view takes in about four times the area, less the margin that does not scale
+    expect(engine.around(1, half, W, H, UNIT / 2).length).toBeGreaterThan(1.8 * engine.around(1, a, W, H, UNIT).length);
+  });
+});
