@@ -131,6 +131,13 @@ test('a circuit traced here opens traced in the Explorer, with the same number o
   expect(traced.title).toContain('traces the strand');
   expect(traced.state.subset.join('')).toBe('023468');
 
+  // Clear takes the trace out of the link; tapping the line again puts it back
+  await page.getByTestId('mx-trace-clear').click();
+  expect((await linkState(page, 'no')).state.traceSeed).toBeUndefined();
+  await page.mouse.click(box.x + spot!.x, box.y + spot!.y);
+  await page.waitForFunction(() => window.__metaExplorer?.trail?.status === 'closed', null, { timeout: LONG });
+  expect((await linkState(page, 'yes')).href).toBe(traced.href);
+
   await page.getByTestId('mx-open-explorer').click();
   await expect(page.getByTestId('inf-instances')).not.toHaveText('0 instances', { timeout: LONG });
   // the Explorer walks the strand from the link's seed and closes it: the same circuit, tile for tile
@@ -138,8 +145,4 @@ test('a circuit traced here opens traced in the Explorer, with the same number o
   await expect(page.getByTestId('inf-shapes')).toContainText(`${tiles.toLocaleString('en-US')} tiles`);
   expect(errors).toEqual([]);
 
-  // Clear takes the trace out of the link again
-  await page.goBack();
-  await settled(page);
-  await linkState(page, 'no');
 });
