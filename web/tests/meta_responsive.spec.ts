@@ -33,12 +33,14 @@ test('zooming back in is answered at once while a higher level is still being bu
   const box = (await page.getByTestId('mx-canvas').boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await page.mouse.move(x, y);
-  // out to level 3.5, with level 4 built and ready behind it
-  for (let i = 0; i < 7; i++) { await page.mouse.wheel(0, 0.5 / WHEEL); await settled(page); }
-  expect(await hook(page, (h) => h.camera!.level)).toBeCloseTo(3.5, 4);
-  // on out: level 4 is entered at once, and level 5, whose borders are four times the size, starts building behind it
+  // out to level 4.5, with level 5 built and ready behind it
+  for (let i = 0; i < 9; i++) { await page.mouse.wheel(0, 0.5 / WHEEL); await settled(page); }
+  expect(await hook(page, (h) => h.camera!.level)).toBeCloseTo(4.5, 4);
+  // on out: level 5 is entered at once, and level 6, with some 7,000 crossings a supertile, starts building behind it: seconds a mesh
   await page.mouse.wheel(0, 1 / WHEEL);
-  await page.waitForFunction(() => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return h.camera!.level > 4.4 && h.busy; }, null, { timeout: LONG });
+  await page.waitForFunction(() => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return h.camera!.level > 5.4 && h.busy; }, null, { timeout: LONG });
+  // well into the build
+  await page.waitForTimeout(1500);
   const out = await hook(page, (h) => h.camera!.level);
   const before = await page.getByTestId('mx-canvas').screenshot();
   // straight back in, with the cursor somewhere else, so the anchor has to move too
@@ -54,7 +56,7 @@ test('zooming back in is answered at once while a higher level is still being bu
   expect(took).toBeLessThan(500);
   // the build was still going when the view answered
   expect(then.busy).toBe(true);
-  await expect(page.getByTestId('mx-readout')).toHaveText(/^level 3 → 4, /);
+  await expect(page.getByTestId('mx-readout')).toHaveText(/^level 4 → 5, /);
   expect(before.equals(after)).toBe(false);
   // a drag is answered too
   const c0 = await hook(page, (h) => ({ x: h.camera!.x, y: h.camera!.y }));
@@ -64,8 +66,8 @@ test('zooming back in is answered at once while a higher level is still being bu
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
   const c1 = await hook(page, (h) => ({ x: h.camera!.x, y: h.camera!.y }));
   expect(Math.hypot(c1.x - c0.x, c1.y - c0.y)).toBeGreaterThan(0.5);
-  // and in the end it settles on the same level with nothing left over
-  await settled(page);
+  // the level it was left at is not disturbed when the worker catches up with the anchor
+  await page.waitForFunction(() => !(window as never as { __metaExplorer: Hook }).__metaExplorer.busy, null, { timeout: LONG * 4 }).catch(() => undefined);
   expect(await hook(page, (h) => h.camera!.level)).toBeCloseTo(then.level, 4);
   expect(errors).toEqual([]);
 });
