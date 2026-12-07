@@ -108,6 +108,8 @@ export interface MetaHook {
   /** The size curves are sampled for. */
   readonly curveUnit: number;
   readonly plain: boolean;
+  /** Lines are drawn as straight segments. */
+  readonly straight: boolean;
   readonly camera: Camera | null;
   /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
   readonly turn: number;
@@ -177,6 +179,7 @@ export class MetaView {
   private look: Look;
 
   private plain = false;
+  private straight = false;
   /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
   private zoom = 1;
   private zoomWant = 1;
@@ -311,6 +314,13 @@ export class MetaView {
   setEdges(on: boolean): void { this.edges = on; this.invalidate(); }
 
   /** Plain zoom on: the level and morph stay as they are and the wheel scales the picture. Off: the wheel morphs again, from the picture as it stands. */
+  /** Lines as straight segments, or as curves. The meshes are built again; the camera stays. */
+  setStraight(on: boolean): void {
+    this.straight = on;
+    this.sent = null;
+    this.invalidate();
+  }
+
   setPlain(on: boolean): void {
     this.plain = on;
     this.glide = null;
@@ -471,7 +481,7 @@ export class MetaView {
     if (now && !next) {
       if (inc.asked !== L) {
         inc.asked = L;
-        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain });
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight });
       }
       return;
     }
@@ -761,7 +771,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight });
   }
 
   private emit(waiting = false): void {
@@ -818,6 +828,7 @@ export class MetaView {
       get unit() { return view.size; },
       get curveUnit() { return curveUnit(view.unit, view.size); },
       get plain() { return view.plain; },
+      get straight() { return view.straight; },
       get camera() { return view.camera; },
       get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
       get level() { return Math.floor(view.level); },

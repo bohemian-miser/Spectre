@@ -160,8 +160,10 @@ export interface EngineOptions {
   readonly combo: string;
   /** Side of a level-L hexagon in pixels at t = 0. */
   readonly unit: number;
-  /** Segments per child line, the same for every line; left out, `lineSamples(unit)`. */
+  /** Segments per child line, the same for every line; left out, `lineSamples(unit)`, or one a line when straight. */
   readonly samples?: number;
+  /** Lines as straight segments. */
+  readonly straight?: boolean;
   /** Segments kept in the mesh cache; left out, `CACHE_SEGMENTS`. */
   readonly cacheSegments?: number;
   readonly seed?: number;
@@ -278,6 +280,7 @@ export class MetaEngine {
   private level0: Record[] | null = null;
   private turns = new Map<number, number>();
   private samples: Samples;
+  private straight: boolean;
   private drawnFor: number;
 
   constructor(readonly options: EngineOptions) {
@@ -285,7 +288,8 @@ export class MetaEngine {
     this.firstChain = this.chain;
     this.borders = new Borders(options.rule, options.combo);
     this.drawnFor = options.unit;
-    this.samples = options.samples ?? lineSamples(options.unit);
+    this.straight = options.straight ?? false;
+    this.samples = options.samples ?? (this.straight ? 1 : lineSamples(options.unit));
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
   }
@@ -397,11 +401,21 @@ export class MetaEngine {
    * larger, and curves then need more segments. True if the meshes have to
    * be built again.
    */
+  /** Lines as straight segments, or as curves. True if the meshes have to be built again. */
+  setStraight(on: boolean): boolean {
+    if (on === this.straight) return false;
+    this.straight = on;
+    this.samples = this.options.samples ?? (on ? 1 : lineSamples(this.drawnFor));
+    this.locals.clear();
+    this.cacheChanged = true;
+    return true;
+  }
+
   setSize(unit: number): boolean {
     const size = curveUnit(this.options.unit, unit);
     if (size === this.drawnFor) return false;
     this.drawnFor = size;
-    this.samples = this.options.samples ?? lineSamples(size);
+    this.samples = this.options.samples ?? (this.straight ? 1 : lineSamples(size));
     this.locals.clear();
     this.cacheChanged = true;
     return true;
@@ -430,7 +444,7 @@ export class MetaEngine {
     let l = this.locals.get(key);
     if (!l) {
       const started = performance.now();
-      const c = localCluster(this.borders, L, type, this.samples);
+      const c = localCluster(this.borders, L, type, this.samples, this.straight);
       const mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
       const lines: number[] = [];

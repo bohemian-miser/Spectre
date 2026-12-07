@@ -54,9 +54,9 @@ export const xfY = (m: Xf, x: number, y: number): number => m.im * x + m.re * y 
 const UNIT_SIM: Sim = { re: 1, im: 0, cx: 0, cy: 0 };
 
 /** The morph of a level-(level + 1) supertile of this type from its level-`level` children, unplaced. */
-export function localCluster(borders: Borders, level: number, type: HexType, samples: Samples): MorphCluster {
+export function localCluster(borders: Borders, level: number, type: HexType, samples: Samples, straight = false): MorphCluster {
   return buildCluster(borders, {
     key: type, node: { type, up: [] }, type, level,
-    at: IDENTITY, hand: handAt(level + 1), cluster: IDENTITY, sim: UNIT_SIM, samples,
+    at: IDENTITY, hand: handAt(level + 1), cluster: IDENTITY, sim: UNIT_SIM, samples, straight,
   });
 }
