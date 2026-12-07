@@ -1,0 +1,26 @@
+/* All pages: a dated list, one row per page. */
+.ap-page h1 { margin: 0 0 4px; font-size: 1.5rem; }
+.ap-intro { margin: 0 0 8px; color: var(--muted); }
+.ap-month h2 {
+  margin: 20px 0 4px;
+  padding-bottom: 4px;
+  font-size: 1rem;
+  border-bottom: 1px solid var(--line);
+}
+.ap-list { list-style: none; margin: 0; padding: 0; }
+.ap-row {
+  display: grid;
+  grid-template-columns: 5.5em 1fr;
+  gap: 12px;
+  padding: 8px 0;
+}
+.ap-row + .ap-row { border-top: 1px solid var(--line); }
+.ap-date {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  padding-top: 1px;
+}
+.ap-text { min-width: 0; }
+.ap-name { font-weight: 600; color: var(--accent); }
+.ap-blurb { margin: 2px 0 0; line-height: 1.45; }

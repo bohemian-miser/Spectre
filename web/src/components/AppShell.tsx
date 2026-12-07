@@ -1,25 +1,29 @@
 /**
  * `AppShell` — the site-wide chrome (DESIGN.md §7.0).
  *
- * Every page entry wraps its page in this: a top nav across the four
- * destinations plus the repo link, and a footer with the repo and the
- * Smith–Myers–Kaplan–Goodman-Strauss paper. Pages that have not shipped yet are
- * listed but inert, so the nav is complete from day one and a new page becomes
- * reachable by flipping one field in `lib/siteNav.ts`.
+ * Every page entry wraps its page in this: a top bar with the Explorer, the
+ * start page (`pages.html`, every page), the newest pages and the repo link,
+ * and a footer with the repo, the start page and the
+ * Smith–Myers–Kaplan–Goodman-Strauss paper. The current page is always in the
+ * bar, added after "All pages" when it is not one of the newest.
  *
  * The shell is presentational only — no state, no data fetching — so pages stay
- * independently renderable in tests. The only state is layout: the links that
- * do not fit on the row move into a "More" dropdown at its end.
+ * independently renderable in tests. On a narrow screen the newest pages scroll
+ * sideways behind the two pinned links, starting scrolled to the current page.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import {
+  ALL_PAGES,
   PAPER_TITLE,
   PAPER_URL,
   REPO_URL,
+  PINNED_NAV,
   SITE_NAV,
   activeNavId,
   navHref,
+  recentNav,
+  type NavItem,
 } from '../lib/siteNav';
 
 export interface AppShellProps {
@@ -33,9 +37,7 @@ export interface AppShellProps {
   readonly className?: string;
 }
 
-type NavEntry = (typeof SITE_NAV)[number];
-
-function NavLabel({ item }: { item: NavEntry }): JSX.Element {
+function NavLabel({ item }: { item: NavItem }): JSX.Element {
   return (
     <>
       <span className="long">{item.label}</span>
@@ -46,7 +48,7 @@ function NavLabel({ item }: { item: NavEntry }): JSX.Element {
 }
 
 function NavEntryLink(props: {
-  item: NavEntry;
+  item: NavItem;
   base: string;
   current: string | null;
 }): JSX.Element {
@@ -76,47 +78,6 @@ function NavEntryLink(props: {
   );
 }
 
-/**
- * How many nav entries fit on the row, leaving room for the "More" button when
- * any do not. Widths come from an invisible copy of the row (`measureRef`), so
- * entries already moved into the menu can still be measured. Without
- * ResizeObserver (jsdom) everything stays on the row.
- */
-function useNavFit(
-  navRef: RefObject<HTMLElement>,
-  measureRef: RefObject<HTMLUListElement>,
-): number {
-  const [fits, setFits] = useState(SITE_NAV.length);
-
-  useLayoutEffect(() => {
-    const nav = navRef.current;
-    const measure = measureRef.current;
-    if (!nav || !measure || typeof ResizeObserver === 'undefined') return;
-    const fit = () => {
-      const items = [...measure.children] as HTMLElement[];
-      const more = items.pop();
-      const gap = parseFloat(getComputedStyle(measure).columnGap) || 0;
-      const avail = nav.clientWidth;
-      const widths = items.map((i) => i.offsetWidth);
-      if (widths.reduce((a, w) => a + w + gap, -gap) <= avail) {
-        setFits(widths.length);
-        return;
-      }
-      let used = more?.offsetWidth ?? 0;
-      let n = 0;
-      while (n < widths.length && used + gap + widths[n] <= avail) used += gap + widths[n++];
-      setFits(n);
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(nav);
-    ro.observe(measure);
-    return () => ro.disconnect();
-  }, [navRef, measureRef]);
-
-  return fits;
-}
-
 function defaultBase(): string {
   // `import.meta.env` is defined by Vite (and by vitest's vite pipeline).
   const env = (import.meta as unknown as { env?: { BASE_URL?: string } }).env;
@@ -127,31 +88,17 @@ export function AppShell(props: AppShellProps): JSX.Element {
   const { active, base = defaultBase(), wide = false, children, className } = props;
   const current =
     active ?? (typeof window !== 'undefined' ? activeNavId(window.location.pathname) : null);
-  const navRef = useRef<HTMLElement>(null);
-  const measureRef = useRef<HTMLUListElement>(null);
-  const moreRef = useRef<HTMLLIElement>(null);
-  const fits = useNavFit(navRef, measureRef);
-  const [open, setOpen] = useState(false);
-  const shown = SITE_NAV.slice(0, fits);
-  const overflow = SITE_NAV.slice(fits);
-  const overflowActive = overflow.some((i) => i.id === current);
+  const recentRef = useRef<HTMLUListElement>(null);
+  const recent = recentNav(current);
 
-  // Close the menu on a click outside it or on Escape.
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      if (!moreRef.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('pointerdown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  // On a narrow screen the newest pages scroll; bring the current one into view.
+  useLayoutEffect(() => {
+    const list = recentRef.current;
+    const link = list?.querySelector<HTMLElement>('.site-nav-link.is-active');
+    if (!list || !link || list.scrollWidth <= list.clientWidth) return;
+    const right = link.offsetLeft + link.offsetWidth; // offsetParent is the list
+    if (right > list.scrollLeft + list.clientWidth) list.scrollLeft = right - list.clientWidth;
+  }, [current]);
 
   return (
     <div className={['site', wide ? 'is-wide' : '', className ?? ''].filter(Boolean).join(' ')}>
@@ -169,54 +116,20 @@ export function AppShell(props: AppShellProps): JSX.Element {
           <span className="site-brand-name">Spectre tiles</span>
         </a>
 
-        <nav className="site-nav" aria-label="Primary" ref={navRef}>
-          <ul>
-            {shown.map((item) => (
+        <nav className="site-nav" aria-label="Primary">
+          <ul className="site-nav-pinned">
+            {PINNED_NAV.map((item) => (
               <li key={item.id}>
                 <NavEntryLink item={item} base={base} current={current} />
               </li>
             ))}
-            {overflow.length > 0 && (
-              <li className="site-more" ref={moreRef}>
-                <button
-                  type="button"
-                  className={['site-nav-link', overflowActive ? 'is-active' : '']
-                    .filter(Boolean)
-                    .join(' ')}
-                  aria-haspopup="true"
-                  aria-expanded={open}
-                  onClick={() => setOpen((o) => !o)}
-                >
-                  More
-                  <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-                    <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" />
-                  </svg>
-                </button>
-                <ul className="site-more-menu" hidden={!open}>
-                  {overflow.map((item) => (
-                    <li key={item.id}>
-                      <NavEntryLink item={item} base={base} current={current} />
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            )}
           </ul>
-          {/* Invisible copy of the full row, measured to decide what fits. */}
-          <ul className="site-nav-measure" ref={measureRef} aria-hidden="true">
-            {SITE_NAV.map((item) => (
+          <ul className="site-nav-recent" ref={recentRef}>
+            {recent.map((item) => (
               <li key={item.id}>
-                <span className="site-nav-link">
-                  <NavLabel item={item} />
-                </span>
+                <NavEntryLink item={item} base={base} current={current} />
               </li>
             ))}
-            <li>
-              <span className="site-nav-link">
-                More
-                <svg viewBox="0 0 12 12" width="10" height="10" />
-              </span>
-            </li>
           </ul>
         </nav>
 
@@ -241,6 +154,10 @@ export function AppShell(props: AppShellProps): JSX.Element {
       <footer className="site-footer">
         <span>
           Spectre tiling explorer ·{' '}
+          <a href={navHref(ALL_PAGES, base)} data-footer-link="pages">
+            {ALL_PAGES.label}
+          </a>{' '}
+          ·{' '}
           <a href={REPO_URL} rel="noreferrer noopener">
             source on GitHub
           </a>
