@@ -30,6 +30,8 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   const L = Math.floor(v.level);
   e.setLevel(L);
   forget(L);
+  // another line style or size: every mesh is sent again and replaces the one the page has
+  if (e.setStyle(v.straight, v.unit)) meshes.clear();
   post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
   for (const l of [L, L + 1, L - 1]) {
     if (l < 0) continue;
@@ -38,8 +40,8 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
     let placed;
     try {
       // the camera at that level: this one's, or the nearest moment of the level above or below
-      const cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset);
-      placed = e.around(l, cam, v.width, v.height);
+      const cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset, v.unit);
+      placed = e.around(l, cam, v.width, v.height, v.unit);
     } catch {
       continue;
     }
@@ -92,7 +94,7 @@ scope.onmessage = (event) => {
     } else if (!engine) {
       return;
     } else if (m.type === 'anchor') {
-      const ok = engine.reanchor(m.level, m.offset, m.next);
+      const ok = engine.reanchor(m.level, m.offset, m.next, m.unit);
       anchor = m.id;
       post({ type: 'tracks', anchor, ok, tracks: engine.tracks() });
     } else if (m.type === 'reset') {

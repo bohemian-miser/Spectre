@@ -35,7 +35,9 @@ export interface LineShape {
 }
 
 /** (nax, nay) and (nbx, nby): unit normals of the sides the ends are on, pointing into the hexagon. */
-export function lineShape(px: number, py: number, qx: number, qy: number, nax: number, nay: number, nbx: number, nby: number, apart: number): LineShape {
+export function lineShape(px: number, py: number, qx: number, qy: number, nax: number, nay: number, nbx: number, nby: number, apart: number, straight = false): LineShape {
+  // straight: the segment between the two ends, its control points a third and two thirds of the way, so a parameter is a share of its length
+  if (straight) return { px, py, qx, qy, c: [px + (qx - px) / 3, py + (qy - py) / 3, px + (2 * (qx - px)) / 3, py + (2 * (qy - py)) / 3] };
   const d = Math.hypot(qx - px, qy - py) * CONTROL_SHARE[apart];
   return { px, py, qx, qy, c: [px + nax * d, py + nay * d, qx + nbx * d, qy + nby * d] };
 }

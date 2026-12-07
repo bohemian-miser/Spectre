@@ -23,11 +23,11 @@ const LONG = 120_000;
 const WHEEL = Math.log(1.0015) / Math.log(SCALE);
 declare global { interface Window { __metaExplorer?: MetaHook } }
 
-interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
+interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; curveUnit: number; straight: boolean; plain: boolean; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
   const h = window.__metaExplorer!;
-  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
+  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, curveUnit: h.curveUnit, straight: h.straight, plain: h.plain, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
 });
 const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
   page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
@@ -99,7 +99,7 @@ const inView = (s: Snap, w: number, h: number, x: number, y: number): boolean =>
 };
 
 const moduleFrame = (s: Snap, w: number, h: number) =>
-  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), lineSamples(s.unit)), s.camera, w, h, s.unit);
+  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.straight ? 1 : lineSamples(s.curveUnit), s.straight), s.camera, w, h, s.unit);
 
 test('loads and draws, with no console errors', async ({ page }) => {
   test.setTimeout(LONG * 2);
@@ -554,6 +554,162 @@ test('023468 keeps zooming out past level 4: no cap, a note while a level is bui
   await settled(page);
   expect((await snap(page)).camera.level).toBeCloseTo(5.2, 5);
   expect((await snap(page)).L).toBe(5);
+  expect(errors).toEqual([]);
+});
+
+/** How far the module's frame for this camera is from the strands the page has, and how many lines were compared. */
+async function againstModule(page: Page, s: Snap, w: number, h: number): Promise<{ worst: number; lines: number; missing: number }> {
+  const frame = moduleFrame(s, w, h);
+  const mine = new Map<string, SegmentSample[]>();
+  for (const g of await sample(page, -1, 'strand')) {
+    const k = `${g.cluster}|${g.line}`;
+    const list = mine.get(k);
+    if (list) list.push(g); else mine.set(k, [g]);
+  }
+  let worst = 0, lines = 0, missing = 0;
+  const nth = new Map<string, number>();
+  for (const l of frame.lines) {
+    if (!l.ends) continue;
+    const n = nth.get(l.cluster) ?? 0;
+    nth.set(l.cluster, n + 1);
+    const segs = mine.get(`${l.cluster}|${n}`);
+    if (!segs || segs.length !== l.xy.length / 2 - 1) { missing++; continue; }
+    segs.forEach((g, i) => {
+      worst = Math.max(worst, Math.hypot(g.at[0] - s.camera.x - l.xy[2 * i], g.at[1] - s.camera.y - l.xy[2 * i + 1]), Math.hypot(g.at[2] - s.camera.x - l.xy[2 * i + 2], g.at[3] - s.camera.y - l.xy[2 * i + 3]));
+    });
+    lines++;
+  }
+  return { worst, lines, missing };
+}
+
+test('Plain zoom holds the level and the morph: the wheel only scales, panning fills in, and Simplify resumes without a jump', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page, '?rule=128&combo=010100000');
+  const c = await centre(page, 0.45, 0.55);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.4, 4);
+  const a = await snap(page);
+  const marks = (await sample(page, 400, 'strand')).map((g) => ({ k: `${g.cluster}|${g.line}|${g.segment}`, at: g.at }));
+  await page.getByTestId('mx-zoom-plain').click();
+  await expect(page.getByTestId('mx-zoom-plain')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.move(c.x, c.y);
+  await settled(page);
+  expect((await snap(page)).plain).toBe(true);
+
+  // the wheel: the same level, the same t, the same points; only the size changes
+  for (const turn of [400, 400, -1100]) {
+    const before = await snap(page);
+    await page.mouse.wheel(0, turn);
+    await settled(page);
+    const s = await snap(page);
+    expect(s.camera.level).toBe(a.camera.level);
+    expect(s.t).toBe(a.t);
+    expect(s.unit / before.unit).toBeCloseTo(Math.pow(1.0015, -turn), 6);
+    const now = new Map((await sample(page, -1, 'strand')).map((g) => [`${g.cluster}|${g.line}|${g.segment}`, g.at]));
+    let same = 0, found = 0;
+    for (const m of marks) {
+      const at = now.get(m.k);
+      if (!at) continue;
+      found++;
+      if (at.every((v, i) => v === m.at[i])) same++;
+    }
+    // a magnified picture is drawn with finer curves, so only the unmagnified ones are compared point for point
+    if (s.curveUnit === a.curveUnit) { expect(found).toBeGreaterThan(100); expect(same).toBe(found); }
+    await expect(page.getByTestId('mx-readout')).toHaveText(`level ${a.L} → ${a.L + 1}, ${Math.min(99, Math.floor(a.t * 100 + 1e-7))}%`);
+    // what is drawn is still the module's frame for that level and t, at the new size
+    const m = await againstModule(page, s, c.w, c.h);
+    expect(m.missing).toBe(0);
+    expect(m.lines).toBeGreaterThan(30);
+    expect(m.worst).toBeLessThan(2e-5);
+  }
+  // zoomed out to less than half size, then panned: no part of the canvas is left without lines
+  await page.mouse.wheel(0, 900);
+  await settled(page);
+  const far = await snap(page);
+  expect(far.unit).toBeLessThan(a.unit * 0.45);
+  expect(far.instanceCount).toBeGreaterThan(a.instanceCount);
+  for (let i = 0; i < 3; i++) {
+    await page.mouse.down();
+    await page.mouse.move(c.x - 320, c.y - 150, { steps: 4 });
+    await page.mouse.up();
+    await page.mouse.move(c.x, c.y);
+  }
+  await settled(page);
+  const panned = await snap(page);
+  expect(panned.camera.level).toBe(a.camera.level);
+  expect(Math.hypot(panned.camera.x - far.camera.x, panned.camera.y - far.camera.y)).toBeGreaterThan(5);
+  const cells = new Set<string>();
+  for (const g of await sample(page, -1, 'strand')) {
+    const [x, y] = toScreen(panned, c.w, c.h, g.at[0], g.at[1]);
+    if (x >= 0 && y >= 0 && x < c.w && y < c.h) cells.add(`${Math.floor((x / c.w) * 6)},${Math.floor((y / c.h) * 4)}`);
+  }
+  expect(cells.size).toBe(24);
+
+  // the end of its range is said, not silent
+  await page.mouse.wheel(0, 4000);
+  await settled(page);
+  await expect(page.getByTestId('mx-zoom-end')).toHaveText('Plain zoom goes no further out.');
+  expect((await snap(page)).unit).toBeCloseTo(a.unit / 8, 6);
+  await page.mouse.wheel(0, -1400);
+  await settled(page);
+  await expect(page.getByTestId('mx-zoom-end')).toHaveCount(0);
+
+  // back to Simplify: the same picture, and the wheel morphs again from there
+  const held = await snap(page), picture = await pixels(page);
+  await page.getByTestId('mx-zoom-simplify').click();
+  await page.mouse.move(c.x, c.y);
+  await settled(page);
+  const resumed = await snap(page);
+  expect(resumed.plain).toBe(false);
+  expect(resumed.camera).toEqual(held.camera);
+  expect(resumed.unit).toBe(held.unit);
+  expect(picture.differs(await pixels(page))).toBe(false);
+  await wheel(page, 0.3, 1);
+  const on = await snap(page);
+  expect(on.camera.level).toBeCloseTo(held.camera.level + 0.3, 5);
+  expect(on.unit).toBe(held.unit);
+  expect(errors).toEqual([]);
+});
+
+test('Straight draws every line as straight segments, through the morph, and Curved brings the curves back', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page);
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.4, 4);
+  const curved = await pixels(page);
+  const curvedCount = (await snap(page)).vertexCount;
+  await page.getByTestId('mx-lines-straight').click();
+  await expect.poll(async () => (await snap(page)).straight).toBe(true);
+  await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeLessThan(curvedCount / 2);
+  await page.mouse.move(c.x, c.y);
+  await settled(page);
+  expect(curved.differs(await pixels(page))).toBe(true);
+  for (const step of [0, 0.35, 0.35, 0.5]) {
+    if (step) await wheel(page, step, 1);
+    const s = await snap(page);
+    // one segment a child line: no curve is sampled
+    const pieces = new Map<string, number>();
+    for (const g of await sample(page, -1, 'strand')) pieces.set(`${g.cluster}|${g.line}|${g.piece}`, (pieces.get(`${g.cluster}|${g.line}|${g.piece}`) ?? 0) + 1);
+    expect(pieces.size).toBeGreaterThan(200);
+    expect([...pieces.values()].every((n) => n === 1)).toBe(true);
+    const m = await againstModule(page, s, c.w, c.h);
+    expect(m.missing).toBe(0);
+    expect(m.lines).toBeGreaterThan(50);
+    expect(m.worst).toBeLessThan(2e-5);
+  }
+  expect((await snap(page)).camera.level).toBeCloseTo(2.6, 5);
+  // the camera is kept when the style changes, and the curves come back as they were
+  const before = await snap(page);
+  await page.getByTestId('mx-lines-curved').click();
+  await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeGreaterThan(before.vertexCount * 2);
+  await settled(page);
+  const after = await snap(page);
+  expect(after.straight).toBe(false);
+  expect(after.camera).toEqual(before.camera);
+  const m = await againstModule(page, after, c.w, c.h);
+  expect(m.missing).toBe(0);
+  expect(m.worst).toBeLessThan(2e-5);
   expect(errors).toEqual([]);
 });
 

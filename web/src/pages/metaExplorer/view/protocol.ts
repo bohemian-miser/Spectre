@@ -5,9 +5,9 @@ import type { CachedMetatile, Instance, PackedMesh, Tracks } from './engine';
 export type ToWorker =
   | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
-  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number }
+  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly straight: boolean }
   /** Anchor the camera on another point of the screen. */
-  | { readonly type: 'anchor'; readonly id: number; readonly level: number; readonly offset: Pt; readonly next: Pt }
+  | { readonly type: 'anchor'; readonly id: number; readonly level: number; readonly offset: Pt; readonly next: Pt; readonly unit: number }
   | { readonly type: 'reset'; readonly id: number };
 
 export type FromWorker =
