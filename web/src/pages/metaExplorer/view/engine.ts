@@ -54,6 +54,17 @@ export function lineSamples(unit: number): Exclude<Samples, number> {
   return (from, to, share) => Math.min(64, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
 }
 
+/**
+ * The size curves are sampled for when the picture is drawn at `unit`
+ * pixels a side: `base`, or the next power of two times it (up to 32) when
+ * a plain zoom has magnified the picture.
+ */
+export function curveUnit(base: number, unit: number): number {
+  let k = 1;
+  while (k < 32 && base * k < unit * 0.999) k *= 2;
+  return base * k;
+}
+
 /** Levels climbed to find the circuit a strand is on, where the borders allow. */
 export const CLIMB = 6;
 /** Segments kept in the mesh cache; past this the levels furthest from the view are dropped. */
@@ -200,11 +211,13 @@ export class MetaEngine {
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
   private readonly turns: number[] = [0];
-  private readonly samples: Samples;
+  private samples: Samples;
+  private drawnFor: number;
 
   constructor(readonly options: EngineOptions) {
     this.chain = seededChain('Delta', options.seed ?? 7);
     this.borders = new Borders(options.rule, options.combo);
+    this.drawnFor = options.unit;
     this.samples = options.samples ?? lineSamples(options.unit);
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
@@ -217,6 +230,21 @@ export class MetaEngine {
       this.turns.push(this.turns[l - 1] + Math.atan2(s.im, s.re));
     }
     return this.turns[Math.max(0, L)];
+  }
+
+  /**
+   * How many pixels a side the picture is drawn at. A plain zoom draws it
+   * larger, and curves then need more segments. True if the meshes have to
+   * be built again.
+   */
+  setSize(unit: number): boolean {
+    const size = curveUnit(this.options.unit, unit);
+    if (size === this.drawnFor) return false;
+    this.drawnFor = size;
+    this.samples = this.options.samples ?? lineSamples(size);
+    this.locals.clear();
+    this.cacheChanged = true;
+    return true;
   }
 
   /** The most crossings on the border of a level-`level` supertile. */
@@ -293,10 +321,10 @@ export class MetaEngine {
     return all.map((l, i) => ({ ...l.meta, sameAs: all[first[i]].meta.key }));
   }
 
-  /** The supertiles to draw for a camera of level L (any t), for a view `width` by `height` pixels. */
-  around(L: number, cam: Camera, width: number, height: number): Placed[] {
+  /** The supertiles to draw for a camera of level L (any t), for a view `width` by `height` pixels at `unit` pixels a side. */
+  around(L: number, cam: Camera, width: number, height: number, unit = this.options.unit): Placed[] {
     const m = this.tiling.morph(L);
-    const reach = Math.hypot(width, height) / 2 / (this.options.unit / SCALE) + 4 * SCALE;
+    const reach = Math.hypot(width, height) / 2 / (unit / SCALE) + 4 * SCALE;
     const b = m.back;
     return m.layout.within(b.re * cam.x - b.im * cam.y + b.cx, b.im * cam.x + b.re * cam.y + b.cy, reach / SCALE);
   }
@@ -326,9 +354,9 @@ export class MetaEngine {
   }
 
   /** The module's camera for a level and the anchor's place on screen (pixels from the centre, y up). */
-  camera(level: number, screen: Pt): Camera {
+  camera(level: number, screen: Pt, unit = this.options.unit): Camera {
     const offset = frameOffset(this.turn(Math.floor(level)), screen);
-    return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, this.options.unit);
+    return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, unit);
   }
 
   /** Move the camera's level; what is kept follows it. */
@@ -340,11 +368,11 @@ export class MetaEngine {
   }
 
   /** Anchor on another point of the screen without moving the view. False if that point is out of reach. */
-  reanchor(level: number, screen: Pt, next: Pt): boolean {
+  reanchor(level: number, screen: Pt, next: Pt, unit = this.options.unit): boolean {
     this.setLevel(Math.floor(level));
     const turn = this.turn(Math.floor(level));
     try {
-      this.cam = reanchor(this.tiling, { ...this.cam, level, offset: frameOffset(turn, screen) }, this.options.unit, frameOffset(turn, next));
+      this.cam = reanchor(this.tiling, { ...this.cam, level, offset: frameOffset(turn, screen) }, unit, frameOffset(turn, next));
       return true;
     } catch {
       return false;
