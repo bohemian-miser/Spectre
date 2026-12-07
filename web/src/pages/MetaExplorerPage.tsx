@@ -52,6 +52,7 @@ const lookOf = (host: HTMLElement): Look => ({
   back: cssRgb(host, 'var(--canvas-bg, var(--bg))'),
   edge: cssRgb(host, 'var(--muted)'),
   open: cssRgb(host, 'var(--text)'),
+  unknown: cssRgb(host, 'var(--muted)'),
   edgeWidth: 0.6,
   lineWidth: 1,
   openWidth: 1.7,
@@ -232,7 +233,7 @@ export default function MetaExplorerPage(): JSX.Element {
         traceRef.current.dataset.lines = String(s.trail?.lines ?? 0);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -354,14 +355,17 @@ export default function MetaExplorerPage(): JSX.Element {
           : <span className="mx-open is-off" data-testid="mx-open-explorer" aria-disabled="true">Open in Explorer</span>}
         {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
         {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
+        {state && state.working > 0 ? <span className="mx-note" data-testid="mx-working" data-count={state.working}>Working out {state.working.toLocaleString('en-US')} {state.working === 1 ? 'strand' : 'strands'}…</span> : null}
         {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
         {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
         {state?.many ? <p className="mx-note is-warn" data-testid="mx-many">This view takes in so many supertiles that the browser may run out of memory.</p> : null}
-        {state && (state.open || state.closed) ? (
-          <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed}>
-            {state.closed ? 'Each closed loop has its own colour.' : null}
-            {state.open && state.closed ? ' ' : null}
-            {state.open ? `Thick lines are still open at level ${state.openAt}.` : null}
+        {state && (state.open || state.closed || state.unknown) ? (
+          <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed} data-unknown={state.unknown}>
+            {[
+              state.closed ? 'Each closed loop has its own colour.' : '',
+              state.open ? 'Thick lines never close.' : '',
+              state.unknown ? 'Dotted grey lines are not worked out yet.' : '',
+            ].filter(Boolean).join(' ')}
           </p>
         ) : null}
       </div>

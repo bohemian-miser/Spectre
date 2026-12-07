@@ -2,7 +2,7 @@
 import type { Pt } from '../scene';
 import type { WorldChain } from '../../../core';
 import type { TrailStatus } from '../follow';
-import type { CachedMetatile, Instance, PackedMesh, Tracks } from './engine';
+import type { CachedMetatile, Instance, PackedMesh, Recoloured, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
@@ -41,6 +41,8 @@ export type FromWorker =
    * which is drawn in the same frames.
    */
   | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[]; readonly trail: TrailMessage | null }
+  /** Strands worked out since the last message: the supertiles whose colours changed, and how many strands are still being walked. */
+  | { readonly type: 'colours'; readonly list: readonly Recoloured[]; readonly waiting: number }
   | { readonly type: 'ready'; readonly level: number; readonly seq: number }
   | { readonly type: 'cache'; readonly items: readonly CachedMetatile[] }
   | { readonly type: 'idle'; readonly seq: number }
