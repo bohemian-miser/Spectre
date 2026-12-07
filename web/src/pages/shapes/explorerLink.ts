@@ -59,17 +59,35 @@ export function explorerCircuitHref(base: string, link: CircuitLink): string {
   const b = world(link.chord[1]);
   // A quarter of the way along: inside the tile, nearest this chord, nearer its start.
   const at = { x: a.x + 0.25 * (b.x - a.x), y: a.y + 0.25 * (b.y - a.y) };
+  return explorerWorldHref(base, { family: link.family, subset: link.subset, combo: link.combo, root: link.type, level: link.level, chain, traceSeed: [at.x, at.y, b.x, b.y] });
+}
+
+export interface WorldLink {
+  readonly family: TileFamilyId;
+  readonly subset: readonly number[];
+  readonly combo: string;
+  /** The world: its first tile is at the origin, where the view opens. */
+  readonly chain: WorldChain;
+  /** The zoom level the view opens at. */
+  readonly level: number;
+  readonly root?: TileTypeId;
+  /** A chord to trace from, in world coordinates: the walk leaves by the first point. */
+  readonly traceSeed?: readonly [number, number, number, number];
+}
+
+/** The Explorer's hash route for a place in a world: infinite view, its rule and combination, its world, its zoom level and, if given, its trace. */
+export function explorerWorldHref(base: string, link: WorldLink): string {
   const r = (v: number) => Math.round(v * 1000) / 1000;
   const q = encodeExplorerState({
     ...DEFAULT_LINK_STATE,
     family: link.family,
-    rootTile: link.type,
+    ...(link.root ? { rootTile: link.root } : {}),
     level: link.level,
     subset: link.subset,
     matching: comboToMatchingIndices(link.family, link.subset, link.combo),
     mode: 'infinite',
-    worldChain: encodeWorldChain(chain),
-    traceSeed: [r(at.x), r(at.y), r(b.x), r(b.y)],
+    worldChain: encodeWorldChain(link.chain),
+    ...(link.traceSeed ? { traceSeed: link.traceSeed.map(r) as unknown as readonly [number, number, number, number] } : {}),
   });
   return `${base.endsWith('/') ? base : `${base}/`}#/explorer?${q.toString()}`;
 }

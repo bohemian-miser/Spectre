@@ -19,6 +19,9 @@
 .mx-check { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
 .mx-check input { margin: 0; }
 .mx-readout { min-width: 15ch; }
+.mx-open { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--accent); font: 12px/1.5 var(--mono); text-decoration: none; }
+.mx-open:hover { border-color: var(--accent); }
+.mx-open.is-off { color: var(--muted); }
 .mx-follow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
 .mx-follow > * { pointer-events: auto; }
 .mx-follow input[type='range'] { width: 90px; }

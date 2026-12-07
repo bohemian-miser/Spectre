@@ -1,5 +1,6 @@
 /** Messages between the page and `meta.worker.ts`. */
 import type { Pt } from '../scene';
+import type { WorldChain } from '../../../core';
 import type { TrailStatus } from '../follow';
 import type { CachedMetatile, Instance, PackedMesh, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
@@ -15,7 +16,9 @@ export type ToWorker =
   | { readonly type: 'pick'; readonly level: number; readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number }
   /** Walk the trail's head on by `amount` lines of a level, keeping `hold` lines behind it (null: all). Answered with `trail`. */
   | { readonly type: 'walk'; readonly seq: number; readonly level: number; readonly amount: number; readonly hold: number | null }
-  | { readonly type: 'clearTrail' };
+  | { readonly type: 'clearTrail' }
+  /** Where the view is, for a link to the Explorer: the camera as in `view`. Answered with `where`. */
+  | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt };
 
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
@@ -28,4 +31,9 @@ export type FromWorker =
   | { readonly type: 'idle'; readonly seq: number }
   /** The trail over the supertiles the page holds, for the level shown and those either side; `walk` is the last walk answered. `id` 0: no trail. */
   | { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] }
+  /**
+   * `view`: a tile under the middle of the view as an Explorer world (`exact` false: a tile of the supertile there, not the one under the middle);
+   * null if out of reach. `trace`: the tile the trail starts on as a world, and the Explorer's trace seed in it; null with no trail.
+   */
+  | { readonly type: 'where'; readonly id: number; readonly view: { readonly chain: WorldChain; readonly exact: boolean } | null; readonly trace: { readonly chain: WorldChain; readonly seed: readonly [number, number, number, number] } | null }
   | { readonly type: 'error'; readonly error: string };

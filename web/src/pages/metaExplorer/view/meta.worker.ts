@@ -6,6 +6,7 @@
  * meshes so that an anchor request or a newer view is not kept waiting.
  */
 import { HEX_TYPES } from '../../../core';
+import { traceSeedOf, worldChainOf } from '../explorerLink';
 import type { Placed } from '../layout';
 import { MetaEngine } from './engine';
 import { Follower } from './followEngine';
@@ -123,6 +124,14 @@ scope.onmessage = (event) => {
       follower?.walk(m.level, m.amount, m.hold);
       walked = m.seq;
       postTrail();
+    } else if (m.type === 'where') {
+      const tile = engine.tileUnder(m.level, m.offset);
+      const line = follower?.startLine() ?? null;
+      post({
+        type: 'where', id: m.id,
+        view: tile ? { chain: worldChainOf(engine.chain, tile.node), exact: tile.exact } : null,
+        trace: line ? { chain: worldChainOf(engine.chain, line.node), seed: traceSeedOf(engine.borders, line) } : null,
+      });
     } else if (m.type === 'clearTrail') {
       follower?.clear();
       postTrail();
