@@ -424,36 +424,36 @@ export class MetaView {
   // ---- what the tests read --------------------------------------------------
 
   private hook(): MetaHook {
-    const self = this;
+    const view = this;
     const drawn = (): { kind: Kind; opacity: number }[] => {
-      const t = self.level - Math.floor(self.level);
-      return KINDS.filter((k) => ((k === 'inner' || k === 'outline') ? self.edges : true) && ((k === 'inner' || k === 'loop') ? t < 1 : true)).map((kind) => ({ kind, opacity: kind === 'inner' || kind === 'loop' ? 1 - t : 1 }));
+      const t = view.level - Math.floor(view.level);
+      return KINDS.filter((k) => ((k === 'inner' || k === 'outline') ? view.edges : true) && ((k === 'inner' || k === 'loop') ? t < 1 : true)).map((kind) => ({ kind, opacity: kind === 'inner' || kind === 'loop' ? 1 - t : 1 }));
     };
-    const store = () => (self.camera && self.ready.has(Math.floor(self.level)) ? self.renderer?.levels.get(Math.floor(self.level)) : undefined);
+    const store = () => (view.camera && view.ready.has(Math.floor(view.level)) ? view.renderer?.levels.get(Math.floor(view.level)) : undefined);
     return {
-      get rule() { return self.rule.join(''); },
-      get combo() { return self.combo; },
-      get unit() { return self.unit; },
+      get rule() { return view.rule.join(''); },
+      get combo() { return view.combo; },
+      get unit() { return view.unit; },
       samples: SAMPLES,
-      get camera() { return self.camera; },
-      get turn() { return self.tracks.get(Math.floor(self.level))?.turn ?? 0; },
-      get level() { return Math.floor(self.level); },
-      get t() { return self.level - Math.floor(self.level); },
-      get vertexCount() { return self.vertexCount; },
+      get camera() { return view.camera; },
+      get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
+      get level() { return Math.floor(view.level); },
+      get t() { return view.level - Math.floor(view.level); },
+      get vertexCount() { return view.vertexCount; },
       get instanceCount() { const s = store(); let n = 0; if (s) for (const i of s.instances.values()) if (s.meshes.has(i.mesh)) n++; return n; },
       get meshCount() { return store()?.meshes.size ?? 0; },
-      get busy() { return self.state.busy; },
-      get capped() { return self.state.capped; },
-      get far() { return self.far; },
-      get edges() { return self.edges; },
-      get frames() { return self.frames; },
-      get frameCpu() { return self.cpu; },
-      clearFrames() { self.frames = []; self.cpu = []; },
-      get builds() { return self.builds; },
-      get cached() { return self.cached; },
+      get busy() { return view.state.busy; },
+      get capped() { return view.state.capped; },
+      get far() { return view.far; },
+      get edges() { return view.edges; },
+      get frames() { return view.frames; },
+      get frameCpu() { return view.cpu; },
+      clearFrames() { view.frames = []; view.cpu = []; },
+      get builds() { return view.builds; },
+      get cached() { return view.cached; },
       stats() {
         const s = store();
-        const t = self.level - Math.floor(self.level);
+        const t = view.level - Math.floor(view.level);
         let strands = 0, open = 0, fading = 0;
         if (s) for (const i of s.instances.values()) {
           const m = s.meshes.get(i.mesh);
@@ -465,7 +465,7 @@ export class MetaView {
       sample(n: number, kind?: Kind) {
         const s = store();
         if (!s) return [];
-        const t = self.level - Math.floor(self.level);
+        const t = view.level - Math.floor(view.level);
         const parts: { key: string; kind: Kind; start: number; count: number }[] = [];
         let total = 0;
         for (const d of drawn()) {
