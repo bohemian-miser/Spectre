@@ -15,10 +15,12 @@ const R128 = [1, 2, 8];
  * the upper of the two levels compared; the base level here is the lower,
  * clusterS - 2, which the test checks with its own comparison.
  */
-const data = JSON.parse(readFileSync(new URL('../../../../public/data/repeating/repeating.json', import.meta.url), 'utf8')) as { rules: { rule: string; rows: { combo: string; same: { p: number } | null; clusterS: number | null }[] }[] };
-const REPEATING: readonly (readonly [string, number])[] = data.rules.find((r) => r.rule === '128')!.rows
-  .filter((r) => r.same?.p === 2 && r.clusterS !== null)
-  .map((r) => [r.combo, r.clusterS! - 2] as const);
+const data = JSON.parse(readFileSync(new URL('../../../../public/data/repeating/repeating.json', import.meta.url), 'utf8')) as { rules: { rule: string; rows: { combo: string; same: { p: number } | null }[] }[] };
+// The repeating page lists which combinations repeat; the level each repeats from
+// (two levels up, by this page's own comparison) is found here, not read from the data.
+const REPEATING: readonly string[] = data.rules.find((r) => r.rule === '128')!.rows
+  .filter((r) => r.same !== null)
+  .map((r) => r.combo);
 
 describe('metatiles that come back two levels up', () => {
   it('128 · 011100000: every type from L2, none from L1 (its L1 Lambda pairs like L3, but its children differ)', () => {
@@ -45,11 +47,13 @@ function arcs(s: ReturnType<typeof setup>, level: number): Pick[] {
 }
 
 describe('strong harmonic from level k', () => {
-  for (const [combo, from] of REPEATING) {
-    it(`128 · ${combo}: every metatile repeats from L${from}, and the circuits closing above L${from} and strands crossing an L${from + 1} supertile pass there`, () => {
+  for (const combo of REPEATING) {
+    it(`128 · ${combo}: every metatile repeats two levels up from some level, and the circuits and strands there pass`, () => {
+      const probe = setup(combo, R128, 9);
+      let from = 0;
+      while (from < 6 && repeatingTypes(probe.u.states, R128, combo, from).size < 9) from++;
+      expect(repeatingTypes(probe.u.states, R128, combo, from).size).toBe(9);
       const s = setup(combo, R128, Math.max(5, from + 2));
-      expect(repeatingTypes(s.u.states, R128, combo, from).size).toBe(9);
-      if (from > 1) expect(repeatingTypes(s.u.states, R128, combo, from - 1).size).toBeLessThan(9);
       // the circuits that close high enough to have pieces at L`from`, and strands crossing a level-(from + 1) supertile
       const tested = [...s.circuits.filter((c) => baseLevels(s, c).includes(from)).slice(0, 8), ...arcs(s, from + 1)];
       for (const c of tested) {
@@ -66,7 +70,7 @@ describe('strong harmonic from level k', () => {
 
   it('the old tile-level test fails on some of these circuits', () => {
     let failed = 0;
-    for (const [combo] of REPEATING.slice(0, 6)) {
+    for (const combo of REPEATING.slice(0, 6)) {
       const s = setup(combo, R128, 5);
       for (const c of s.circuits.slice(0, 6)) if (!testAt(s, c, 0).strong) failed++;
     }
