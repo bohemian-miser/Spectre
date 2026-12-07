@@ -16,7 +16,12 @@ export const RULE = [0, 2, 3, 4, 6, 8];
 /** Circuits offered, by the level they close at. */
 export const TOP = 6;
 
-export interface Pick { readonly level: number; readonly length: number; readonly passes: [number, number, number][] }
+/**
+ * A circuit closing in a level-`level` supertile of `type` (a Delta unless
+ * named), as its child passes; or, `open`, the stretch of an open strand
+ * that crosses that supertile, as the child passes of the arc.
+ */
+export interface Pick { readonly level: number; readonly length: number; readonly passes: [number, number, number][]; readonly type?: HexType; readonly open?: boolean }
 
 export interface Setup { readonly states: readonly State[]; readonly u: Unfolder; readonly circuits: readonly Pick[] }
 
@@ -42,7 +47,8 @@ export interface TilePass { readonly t: HexType; readonly x: readonly number[]; 
 /** The circuit's tiles in order, each with the level-n line it lies in. */
 export function tilesOf(s: Setup, pick: Pick, n: number, counter: LineCounter): TilePass[] {
   const out: TilePass[] = [];
-  const world = { root: 'Delta' as HexType, level: pick.level, startId: '' };
+  const top = pick.type ?? 'Delta';
+  const world = { root: top, level: pick.level, startId: '' };
   const down = (level: number, type: HexType, enter: number, path: number[], line: number): void => {
     if (level === 0) {
       const o = offsets(s.states[0][type]);
@@ -52,7 +58,7 @@ export function tilesOf(s: Setup, pick: Pick, n: number, counter: LineCounter): 
     }
     for (const [slot, e] of s.u.childPasses(level, type, enter)) down(level - 1, childType(type, slot)!, e, [...path, slot], line);
   };
-  for (const v of s.u.rawAt(pick.level, 'Delta', pick.passes, n)) {
+  for (const v of s.u.rawAt(pick.level, top, pick.passes, n)) {
     const line = counter.index.get(lineKey(v.type, v.enter, v.exit))!;
     down(n, v.type, v.enter, [...v.path], line);
   }
@@ -68,19 +74,22 @@ export interface Result {
 
 export function analyse(s: Setup, pick: Pick, n: number): Result {
   const counter = new LineCounter(s.u, n);
-  const v = counter.circuit(pick.level, 'Delta', pick.passes);
+  const top = pick.type ?? 'Delta';
+  const v = counter.circuit(pick.level, top, pick.passes);
   const vd = verdict(s.states, n, v, s.u);
   const tiles = pick.length <= 30000 ? tilesOf(s, pick, n, counter) : [];
   // walk two levels up on the circuit's own pieces from the first crossing's stand-in
-  const raw: RawVisit[] = s.u.rawAt(pick.level, 'Delta', pick.passes, n);
+  const raw: RawVisit[] = s.u.rawAt(pick.level, top, pick.passes, n);
   let up: Result['up'] = null;
+  // an open strand has no circuit to walk two levels up
+  if (pick.open) return { verdict: vd, tiles, up };
   const first = raw.find((r) => {
     const e = edgeOfPos(offsets(s.states[n][r.type]), r.enter);
     return vd.lifts.match.get(r.type, e.j, e.i) !== undefined;
   });
   if (first && n + 2 < s.states.length) {
     const e = edgeOfPos(offsets(s.states[n][first.type]), first.enter);
-    const w = walkPieces(s.states, n + 2, new PieceGraph('Delta'), first.path.join('.'), e.j, vd.lifts.match.get(first.type, e.j, e.i)!, 2e6);
+    const w = walkPieces(s.states, n + 2, new PieceGraph(top), first.path.join('.'), e.j, vd.lifts.match.get(first.type, e.j, e.i)!, 2e6);
     const counts = new Array<number>(v.length).fill(0);
     let length = 0;
     if (w.closed) {

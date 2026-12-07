@@ -65,6 +65,38 @@ export class Unfolder {
     return a;
   }
 
+  /**
+   * The strand through child `slot` of a level-`level` T, which crosses that
+   * child from its border position `enter` to `exit`, followed through T:
+   * either the circuit it closes in T, as child passes starting with this
+   * one, or the arc of T it lies on, by T's border positions.
+   */
+  lift(level: number, T: HexType, slot: number, enter: number, exit: number): { closed: true; passes: [number, number, number][] } | { closed: false; enter: number; exit: number } {
+    this.comp(level, T);
+    const pos = this.posOf.get(`${level}.${T}`)!;
+    const across = this.across(level, T);
+    const mate = (s: number, p: number) => this.states[level - 1][childType(T, s)!].mate[p];
+    const passes: [number, number, number][] = [[slot, enter, exit]];
+    let s = slot, p = exit, out = -1;
+    for (;;) {
+      const k = s * 16777216 + p;
+      if (pos.has(k)) { out = pos.get(k)!; break; }
+      const x = across.get(k);
+      if (!x) throw new Error(`a strand ends inside a level-${level} ${T}`);
+      if (x.slot === slot && x.pos === enter) return { closed: true, passes };
+      passes.push([x.slot, x.pos, mate(x.slot, x.pos)]);
+      s = x.slot; p = mate(x.slot, x.pos);
+    }
+    s = slot; p = enter;
+    for (;;) {
+      const k = s * 16777216 + p;
+      if (pos.has(k)) return { closed: false, enter: pos.get(k)!, exit: out };
+      const x = across.get(k);
+      if (!x) throw new Error(`a strand ends inside a level-${level} ${T}`);
+      s = x.slot; p = mate(x.slot, x.pos);
+    }
+  }
+
   /** The circuits closing in a level-`level` T: each as its child passes, cyclic. */
   circuits(level: number, T: HexType): [number, number, number][][] {
     const c = this.comp(level, T);
