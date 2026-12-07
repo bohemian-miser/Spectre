@@ -1,0 +1,329 @@
+/**
+ * What the Meta Explorer page asks of the geometry, with no DOM and no
+ * WebGL: it runs in a worker (`meta.worker.ts`) and in the unit tests.
+ *
+ *  - Meshes. One per (type, level): `localCluster` packed as line segments
+ *    with both position sets (`packMesh`). `cached()` lists them, with which
+ *    are the same as which (`same.ts`).
+ *  - Instances. The supertiles placed round the camera, each as the two maps
+ *    of `local.ts` and one colour per line of its mesh.
+ *  - The camera. An `AnchoredCamera` of the module; the page gets, per
+ *    level, the anchor's material point and where it is at t = 1
+ *    (`Track`), which is all `resolve` needs inside one level.
+ *  - Limits. A level is shown only while a supertile's border has at most
+ *    `DRAW_BUDGET` crossings.
+ */
+import type { HexType } from '../../../core';
+import { HEX_TYPES } from '../../../core';
+import { seededChain, type Chain } from '../address';
+import { Borders } from '../borders';
+import type { MorphCluster } from '../cluster';
+import type { Placed } from '../layout';
+import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
+import { SCALE } from '../shape';
+import { strandId, type StrandId } from '../strandId';
+import { MetaTiling } from '../tiling';
+import { fromXf, localCluster, toXf } from './local';
+import { fingerprint, groupSame, type Fingerprint } from './same';
+
+/** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
+export const VERTEX_FLOATS = 11;
+/** A supertile is drawn while its border has at most this many crossings. */
+export const DRAW_BUDGET = 500;
+/** Borders are worked out, to tell circuits apart, one level past the first with more crossings than this. */
+export const ID_BUDGET = 2000;
+/** Levels climbed to find the circuit a strand is on, where the borders allow. */
+export const CLIMB = 6;
+/** Segments kept in the mesh cache; past this the levels furthest from the view are dropped. */
+export const CACHE_SEGMENTS = 1_500_000;
+
+export interface Range { readonly start: number; readonly count: number }
+
+export interface PackedMesh {
+  readonly key: string;
+  readonly type: HexType;
+  /** Four vertices per segment, `VERTEX_FLOATS` floats each, in each supertile's own frames. */
+  readonly verts: Float32Array;
+  /** Six per segment. */
+  readonly index: Uint32Array;
+  /** In segments, in drawing order: child edges inside, circuits closed inside, the supertile's edges, strands. */
+  readonly inner: Range;
+  readonly loops: Range;
+  readonly outline: Range;
+  readonly strands: Range;
+  /** Lines with a colour: strands first, then circuits closed inside. */
+  readonly strandCount: number;
+  readonly loopCount: number;
+  readonly buildMs: number;
+}
+
+export interface Instance {
+  readonly key: string;
+  readonly mesh: string;
+  /** re, im, tx, ty of the map for the t = 0 points and for the t = 1 points. */
+  readonly from: readonly [number, number, number, number];
+  readonly to: readonly [number, number, number, number];
+  /** r, g, b, a per line of the mesh; a = 0 marks a strand that has not closed. */
+  readonly colours: Uint8Array;
+  readonly open: number;
+}
+
+export interface Track {
+  readonly level: number;
+  /** The anchor's material point at this level, and where it is at t = 1. */
+  readonly p: Pt;
+  readonly q: Pt;
+}
+
+export interface Tracks {
+  readonly entries: readonly Track[];
+  /** The first level that is not drawn (zoom-out stops below it); null if the next level is drawn. */
+  readonly cap: number | null;
+  /** Strands still open at this level are drawn as open. */
+  readonly openAt: number;
+}
+
+export interface EngineOptions {
+  readonly rule: readonly number[];
+  readonly combo: string;
+  /** Side of a level-L hexagon in pixels at t = 0. */
+  readonly unit: number;
+  /** Segments per child line. */
+  readonly samples: number;
+  readonly seed?: number;
+}
+
+/** Segments of a cluster, packed for the vertex shader. */
+export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh {
+  let segs = c.inner.length / 2;
+  for (const s of c.sides) segs += s.length - 1;
+  for (const l of c.strands) segs += l.from.length / 2 - 1;
+  for (const l of c.loops) segs += l.from.length / 2 - 1;
+  const verts = new Float32Array(segs * 4 * VERTEX_FLOATS);
+  const index = new Uint32Array(segs * 6);
+  let n = 0;
+  const seg = (f: ArrayLike<number>, t: ArrayLike<number>, a: number, b: number, line: number): void => {
+    for (let k = 0; k < 4; k++) {
+      const o = (n * 4 + k) * VERTEX_FLOATS;
+      verts[o] = f[2 * a]; verts[o + 1] = f[2 * a + 1];
+      verts[o + 2] = f[2 * b]; verts[o + 3] = f[2 * b + 1];
+      verts[o + 4] = t[2 * a]; verts[o + 5] = t[2 * a + 1];
+      verts[o + 6] = t[2 * b]; verts[o + 7] = t[2 * b + 1];
+      verts[o + 8] = k >> 1; verts[o + 9] = k & 1 ? 1 : -1;
+      verts[o + 10] = line;
+    }
+    const v = n * 4;
+    index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], n * 6);
+    n++;
+  };
+  const range = (fill: () => void): Range => { const start = n; fill(); return { start, count: n - start }; };
+  const inner = range(() => { for (let i = 0; i < c.inner.length; i += 2) seg(c.from, c.to, c.inner[i], c.inner[i + 1], -1); });
+  const loops = range(() => c.loops.forEach((l, j) => { for (let i = 0; i + 1 < l.from.length / 2; i++) seg(l.from, l.to, i, i + 1, c.strands.length + j); }));
+  const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
+  const strands = range(() => c.strands.forEach((l, j) => { for (let i = 0; i + 1 < l.from.length / 2; i++) seg(l.from, l.to, i, i + 1, j); }));
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: c.strands.length, loopCount: c.loops.length, buildMs };
+}
+
+/** A colour for a closed circuit: the same for every line of it, different for most others. */
+export function circuitColour(id: Extract<StrandId, { closed: true }>): [number, number, number] {
+  let h = 2166136261;
+  const text = `${id.level}|${id.type}|${id.circuit}|${id.in}`;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
+  const hue = ((h >>> 0) % 360) / 60, light = 0.46 + (((h >>> 9) & 7) / 7) * 0.14, sat = 0.78;
+  const chroma = (1 - Math.abs(2 * light - 1)) * sat, x = chroma * (1 - Math.abs((hue % 2) - 1)), m = light - chroma / 2;
+  const [r, g, b] = hue < 1 ? [chroma, x, 0] : hue < 2 ? [x, chroma, 0] : hue < 3 ? [0, chroma, x] : hue < 4 ? [0, x, chroma] : hue < 5 ? [x, 0, chroma] : [chroma, 0, x];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+/** One cached metatile, for the cache panel: the level-`level` supertile of a type as a hexagon and its lines. */
+export interface CachedMetatile {
+  readonly key: string;
+  readonly type: HexType;
+  /** The supertile's level: the cluster morphs level − 1 children into it. */
+  readonly level: number;
+  readonly perEdge: readonly number[];
+  /** Per line: edge and crossing of each end (j, i, j, i). */
+  readonly lines: readonly number[];
+  readonly loops: number;
+  readonly segments: number;
+  readonly buildMs: number;
+  /** Key of the first cached metatile this one is the same as; its own key if none. */
+  readonly sameAs: string;
+}
+
+interface Local { readonly L: number; readonly mesh: PackedMesh; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
+
+export class MetaEngine {
+  readonly chain: Chain;
+  readonly borders: Borders;
+  /** Layouts and the camera's own clusters. One segment a child line: the camera reads only the mesh. */
+  readonly tiling: MetaTiling;
+  cam: AnchoredCamera;
+  private readonly locals = new Map<string, Local>();
+  private readonly placed = new Map<number, Map<string, Instance>>();
+  private readonly counts: number[] = [];
+  private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
+  private cacheChanged = false;
+
+  constructor(readonly options: EngineOptions) {
+    this.chain = seededChain('Delta', options.seed ?? 7);
+    this.borders = new Borders(options.rule, options.combo);
+    this.tiling = new MetaTiling(this.chain, this.borders, 1);
+    this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
+  }
+
+  /** The most crossings on the border of a level-`level` supertile; Infinity for levels whose borders are not worked out. */
+  crossings(level: number): number {
+    for (let l = this.counts.length; l <= level; l++) {
+      if (l > 0 && this.counts[l - 1] > ID_BUDGET) { this.counts.push(Infinity); continue; }
+      const s = this.borders.state(l);
+      this.counts.push(Math.max(...HEX_TYPES.map((T) => s[T].mate.length)));
+    }
+    return this.counts[level];
+  }
+
+  /** Whether the morph from level L to L + 1 is drawn. */
+  drawable(L: number): boolean {
+    return L >= 0 && this.crossings(L) <= DRAW_BUDGET && this.crossings(L + 1) <= DRAW_BUDGET;
+  }
+
+  /** Levels climbed above L + 1 to name a strand's circuit. */
+  climbAt(L: number): number {
+    let c = 0;
+    while (c < CLIMB && Number.isFinite(this.crossings(L + 2 + c))) c++;
+    return c;
+  }
+
+  meshKey(L: number, type: HexType): string { return `${L}.${type}`; }
+
+  private local(L: number, type: HexType): Local {
+    const key = this.meshKey(L, type);
+    let l = this.locals.get(key);
+    if (!l) {
+      const started = performance.now();
+      const c = localCluster(this.borders, L, type, this.options.samples);
+      const mesh = packMesh(key, c, 0);
+      const buildMs = performance.now() - started;
+      const lines: number[] = [];
+      for (const st of c.strands) {
+        const a = this.borders.end(L + 1, type, st.ends!.p), b = this.borders.end(L + 1, type, st.ends!.q);
+        lines.push(a.j, a.i, b.j, b.i);
+      }
+      const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
+      l = { L, mesh: { ...mesh, buildMs }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
+      this.locals.set(key, l);
+      this.cacheChanged = true;
+      this.trim(L);
+    }
+    return l;
+  }
+
+  mesh(L: number, type: HexType): PackedMesh { return this.local(L, type).mesh; }
+
+  /** Drop the levels furthest from L while the cache is over its size. */
+  private trim(L: number): void {
+    let total = 0;
+    for (const l of this.locals.values()) total += l.meta.segments;
+    while (total > CACHE_SEGMENTS) {
+      let far: Local | null = null;
+      for (const l of this.locals.values()) if (Math.abs(l.L - L) > 1 && (!far || Math.abs(l.L - L) > Math.abs(far.L - L))) far = l;
+      if (!far) return;
+      this.locals.delete(far.meta.key);
+      total -= far.meta.segments;
+    }
+  }
+
+  /** True once after the cache has changed. */
+  takeCacheChange(): boolean { const c = this.cacheChanged; this.cacheChanged = false; return c; }
+
+  /** Everything in the mesh cache, each compared with every other. */
+  cached(): CachedMetatile[] {
+    const all = [...this.locals.values()].sort((a, b) => a.L - b.L || HEX_TYPES.indexOf(a.meta.type) - HEX_TYPES.indexOf(b.meta.type));
+    const first = groupSame(all.map((l) => l.print));
+    return all.map((l, i) => ({ ...l.meta, sameAs: all[first[i]].meta.key }));
+  }
+
+  /** The supertiles to draw for a camera of level L (any t), for a view `width` by `height` pixels. */
+  around(L: number, cam: Camera, width: number, height: number): Placed[] {
+    const m = this.tiling.morph(L);
+    const reach = Math.hypot(width, height) / 2 / (this.options.unit / SCALE) + 4 * SCALE;
+    const b = m.back;
+    return m.layout.within(b.re * cam.x - b.im * cam.y + b.cx, b.im * cam.x + b.re * cam.y + b.cy, reach / SCALE);
+  }
+
+  instance(L: number, p: Placed): Instance {
+    let level = this.placed.get(L);
+    if (!level) this.placed.set(L, (level = new Map()));
+    let inst = level.get(p.key);
+    if (inst) return inst;
+    const { mesh, ends } = this.local(L, p.node.type);
+    const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
+    const climb = this.climbAt(L);
+    let open = 0;
+    ends.forEach((pos, i) => {
+      const id = strandId(this.chain, this.borders, L + 1, p.node, pos, climb);
+      if (id.closed) colours.set([...circuitColour(id), 255], 4 * i);
+      else open++;
+    });
+    const key = p.node.up.map((l) => l.slot).join('.');
+    for (let j = 0; j < mesh.loopCount; j++) {
+      colours.set([...circuitColour({ closed: true, level: L + 1, type: p.node.type, circuit: j, in: key }), 255], 4 * (mesh.strandCount + j));
+    }
+    const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
+    inst = { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open };
+    level.set(p.key, inst);
+    return inst;
+  }
+
+  /** The module's camera for a level and screen offset of the anchor. */
+  camera(level: number, offset: Pt): Camera {
+    return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, this.options.unit);
+  }
+
+  /** Move the camera's level; what is kept follows it. */
+  setLevel(L: number): void {
+    if (Math.floor(this.cam.level) === L) return;
+    this.cam = zoomAnchored(this.tiling, this.cam, L);
+    this.tiling.keep(Math.max(0, L - 2), L + 2);
+    for (const k of [...this.placed.keys()]) if (k < L - 1 || k > L + 1) this.placed.delete(k);
+  }
+
+  /** Anchor on another point of the screen without moving the view. False if that point is out of reach. */
+  reanchor(level: number, offset: Pt, next: Pt): boolean {
+    this.setLevel(Math.floor(level));
+    try {
+      this.cam = reanchor(this.tiling, { ...this.cam, level, offset }, this.options.unit, next);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  reset(): void {
+    this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, this.options.unit);
+    this.tiling.keep(0, 2);
+    this.placed.clear();
+  }
+
+  /** The anchor at the camera's level and the levels either side, where they are drawn and in reach. */
+  tracks(): Tracks {
+    if (this.tracked && this.tracked.cam === this.cam) return this.tracked.out;
+    const L = Math.floor(this.cam.level);
+    const entries: Track[] = [];
+    for (const l of [L - 1, L, L + 1]) {
+      if (!this.drawable(l)) continue;
+      try {
+        const at = zoomAnchored(this.tiling, this.cam, l);
+        const p = at.anchor[l - at.base];
+        const q = fromMaterial(this.tiling.morph(l), 1, p.x, p.y);
+        if (q) entries.push({ level: l, p, q });
+      } catch {
+        // out of reach at that level: no track, and the page does not go there
+      }
+    }
+    const out: Tracks = { entries, cap: this.drawable(L + 1) ? null : L + 1, openAt: L + 1 + this.climbAt(L) };
+    this.tracked = { cam: this.cam, out };
+    return out;
+  }
+}
