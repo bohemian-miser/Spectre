@@ -336,3 +336,41 @@ test('023468 · 110000001: a circuit that closes is walked once round and then d
   expect(up.segments).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('128 · 010100000: following goes on past where the root has to move, with the trail still on the line', async ({ page }) => {
+  test.setTimeout(900_000);
+  const errors = await open(page, LINE);
+  // out to level 2, where a line is a longer step, and at full speed
+  const box = (await page.getByTestId('mx-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 2.3 / (Math.log(1.0015) / Math.log(Math.sqrt(4 + Math.sqrt(15)))));
+  await settled(page);
+  await page.getByTestId('mx-pace-full').check();
+  const spot = await lineNearCentre(page);
+  await page.mouse.click(spot.x, spot.y);
+  await untilLines(page, 6);
+  const roots = (): Promise<number> => page.evaluate(() => window.__metaExplorer!.roots);
+  expect(await roots()).toBe(0);
+  // the view follows the head until the root has moved under it three times: some 120 units, where it used to stop at 3,000
+  const seen: { roots: number; lines: number; camera: number; offLine: number; head: number }[] = [];
+  for (let want = 1; want <= 3; want++) {
+    await page.waitForFunction((n) => window.__metaExplorer!.roots >= n, want, { timeout: 280_000 });
+    await page.waitForFunction(() => { const h = window.__metaExplorer!; return h.trailSegments().length > 0 && h.head() !== null; }, null, { timeout: LONG });
+    const r = await read(page);
+    seen.push({ roots: await roots(), lines: r.trail!.lines, camera: Math.hypot(r.camera.x, r.camera.y), offLine: r.offLine, head: Math.hypot(r.head!.x - r.size.w / 2, r.head!.y - r.size.h / 2) });
+    expect(r.trail!.status).toBe('walking');
+    // the trail, in the new frames, still lies on the drawn line, and the camera is back near the frame's origin
+    expect(r.segments).toBeGreaterThan(5);
+    expect(r.offLine).toBeLessThan(1e-3);
+    expect(Math.hypot(r.camera.x, r.camera.y)).toBeLessThan(70);
+  }
+  console.log(`following the line across moves of the root: ${JSON.stringify(seen)}`);
+  // and it is still going: more lines after the last move; at the usual pace the view catches the head up again
+  const after = seen[2].lines;
+  await untilLines(page, after + 20);
+  await page.getByTestId('mx-pace-full').uncheck();
+  await expect.poll(async () => { const q = await read(page); return q.head ? Math.hypot(q.head.x - q.size.w / 2, q.head.y - q.size.h / 2) : Infinity; }, { timeout: LONG }).toBeLessThan(160);
+  expect(seen[2].lines).toBeGreaterThan(seen[0].lines);
+  await expect(page.getByTestId('mx-far')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

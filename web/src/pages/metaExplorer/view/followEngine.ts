@@ -8,7 +8,6 @@
  * placed in the level's frame. The third meta float is the trail coordinate
  * of that end instead of a line index; the page colours by it.
  */
-import { nodeKey } from '../address';
 import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, type TrailStatus } from '../follow';
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
@@ -53,8 +52,13 @@ export class Follower {
   private id = 0;
   private readonly src: StrandSource;
 
+  /**
+   * The trail is kept against the engine's first chain, which names a
+   * supertile the same wherever the root has moved to; nodes are rewritten
+   * (`toFirst`, `fromFirst`) where the trail meets the layouts.
+   */
   constructor(private readonly engine: MetaEngine) {
-    this.src = { chain: engine.chain, borders: engine.borders, lines: (level, type) => engine.lines(level, type) };
+    this.src = { chain: engine.firstChain, borders: engine.borders, lines: (level, type) => engine.lines(level, type) };
   }
 
   /**
@@ -67,7 +71,7 @@ export class Follower {
     if (!placed) return false;
     const lines = this.engine.lines(level, placed.node.type);
     if (!(loop ? lines.loops : lines.strands)[index]) return false;
-    const at = posAt(this.src, level, placed.node, loop, index, f);
+    const at = posAt(this.src, level, this.engine.toFirst(level + 1, placed.node), loop, index, f);
     this.trail = new Trail(this.src, at.u >= 0.5 ? at : { ...reversed(at), u: 1 - at.u });
     this.id++;
     return true;
@@ -103,7 +107,7 @@ export class Follower {
     const runs: { lit: Lit; from: Xf; to: Xf; p: Placed }[] = [];
     let segments = 0;
     for (const p of placed) {
-      const lits = trail.litIn(level, p.node);
+      const lits = trail.litIn(level, this.engine.toFirst(level + 1, p.node));
       if (lits.length === 0) continue;
       const from = fromXf(p), to = toXf(sim, p);
       for (const lit of lits) {
@@ -147,7 +151,8 @@ export class Follower {
     if (!h) return null;
     const s = seat(this.src, h);
     const m = this.engine.tiling.morph(level);
-    const p = m.layout.byKey.get(nodeKey(s.parent));
+    // the head may have run on past what the view has laid out
+    const p = this.engine.locate(level + 1, this.engine.fromFirst(level + 1, s.parent));
     if (!p) return null;
     const lines = this.engine.lines(level, s.parent.type);
     const line = (s.loop ? lines.loops : lines.strands)[s.index];

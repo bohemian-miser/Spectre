@@ -8,7 +8,7 @@
 import { HEX_TYPES } from '../../../core';
 import { traceSeedOf, worldChainOf } from '../explorerLink';
 import type { Placed } from '../layout';
-import { MetaEngine } from './engine';
+import { MetaEngine, REROOT_AT } from './engine';
 import { Follower } from './followEngine';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -50,7 +50,29 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   forget(L);
   // drawn at another size: every mesh is sent again and replaces the one the page has
   if (e.setSize(v.unit)) meshes.clear();
-  post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
+  // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
+  const here = e.camera(v.level, v.offset, v.unit);
+  if (Math.hypot(here.x, here.y) > REROOT_AT && e.reroot(L, here)) {
+    const levels = [];
+    for (const l of [...held.keys()]) {
+      try {
+        const cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset, v.unit);
+        const placed = e.around(l, cam, v.width, v.height, v.unit);
+        levels.push({ level: l, keep: placed.map((p) => p.key), add: placed.map((p) => e.instance(l, p)) });
+        held.set(l, new Set(placed.map((p) => p.key)));
+        viewed.set(l, placed);
+      } catch {
+        levels.push({ level: l, keep: [], add: [] });
+        held.delete(l);
+        viewed.delete(l);
+      }
+    }
+    post({ type: 'rebase', anchor, tracks: e.tracks(), levels });
+    // the trail is drawn in the same frames: sent again straight after
+    if (follower?.has()) postTrail();
+  } else {
+    post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
+  }
   // a plain zoom stays on its level, and may take in a great many supertiles: the levels either side are not prepared
   for (const l of v.plain ? [L] : [L, L + 1, L - 1]) {
     if (l < 0) continue;
@@ -152,7 +174,7 @@ scope.onmessage = (event) => {
       post({
         type: 'where', id: m.id,
         view: tile ? { chain: worldChainOf(engine.chain, tile.node), exact: tile.exact } : null,
-        trace: line ? { chain: worldChainOf(engine.chain, line.node), seed: traceSeedOf(engine.borders, line) } : null,
+        trace: line ? { chain: worldChainOf(engine.firstChain, line.node), seed: traceSeedOf(engine.borders, line) } : null,
       });
     } else if (m.type === 'clearTrail') {
       follower?.clear();
