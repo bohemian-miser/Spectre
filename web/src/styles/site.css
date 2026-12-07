@@ -46,10 +46,12 @@ body,
   color: var(--accent);
 }
 
-/* One row, like the sister site: the links never wrap. Whatever does not fit
-   moves into the "More" dropdown at the end of the row (AppShell useNavFit). */
+/* One row: the links never wrap. Explorer and "All pages" stay put; when the
+   newest pages do not fit (a phone) they scroll sideways behind them. */
 .site-nav {
-  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -60,6 +62,18 @@ body,
   list-style: none;
   margin: 0;
   padding: 0;
+}
+.site-nav-pinned {
+  flex-shrink: 0;
+}
+.site-nav-recent {
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.site-nav-recent::-webkit-scrollbar {
+  display: none;
 }
 
 .site-nav-link {
@@ -104,50 +118,6 @@ body,
   display: none;
 }
 
-.site-nav-measure {
-  /* fixed, not absolute: a fixed box does not widen the page, so a phone does not zoom out to fit it */
-  position: fixed;
-  top: 0;
-  left: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
-.site-more {
-  position: relative;
-}
-.site-more-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 180px;
-  margin: 0;
-  padding: 6px;
-  list-style: none;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-.site-more-menu[hidden] {
-  display: none;
-}
-.site-more-menu .site-nav-link {
-  display: flex;
-  border-radius: calc(var(--radius) - 2px);
-}
-/* The menu has room for the full names whatever the row is using. */
-.site-more-menu .site-nav-link .long {
-  display: inline;
-}
-.site-more-menu .site-nav-link .short {
-  display: none;
-}
-
 .site-repo {
   display: flex;
   flex-shrink: 0;
@@ -159,7 +129,7 @@ body,
   color: var(--text);
 }
 
-/* Twelve destinations do not fit at full length on most screens. */
+/* Full names where there is room for them. */
 @media (max-width: 1500px) {
   .site-nav-link .long {
     display: none;
@@ -177,8 +147,8 @@ body,
   .site-brand-name {
     display: none;
   }
-  .site-nav > ul,
-  .site-nav-measure {
+  .site-nav,
+  .site-nav > ul {
     gap: 0;
   }
   .site-nav-link {

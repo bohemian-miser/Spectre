@@ -16,9 +16,9 @@ test('/ renders the Explorer with a visible tiling SVG', async ({ page }) => {
   await expect(svg.locator('use')).toHaveCount(71);
 
   await expect(page.locator('.explorer-sidebar')).toBeVisible();
-  await expect(page.locator('a[data-nav-id="legacy"]')).toHaveAttribute(
+  await expect(page.locator('a[data-nav-id="pages"]')).toHaveAttribute(
     'href',
-    /legacy\.html$/,
+    /pages\.html$/,
   );
 });
 
