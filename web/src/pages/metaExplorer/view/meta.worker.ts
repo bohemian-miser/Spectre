@@ -6,7 +6,7 @@
  * meshes so that an anchor request or a newer view is not kept waiting.
  */
 import { HEX_TYPES } from '../../../core';
-import { MetaEngine } from './engine';
+import { MetaEngine, REROOT_AT } from './engine';
 import type { FromWorker, ToWorker } from './protocol';
 
 type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker, transfer?: Transferable[]): void };
@@ -34,7 +34,25 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   forget(L);
   // drawn at another size: every mesh is sent again and replaces the one the page has
   if (e.setSize(v.unit)) meshes.clear();
-  post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
+  // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
+  const here = e.camera(v.level, v.offset, v.unit);
+  if (Math.hypot(here.x, here.y) > REROOT_AT && e.reroot(L, here)) {
+    const levels = [];
+    for (const l of [...held.keys()]) {
+      try {
+        const cam = e.camera(l === L ? v.level : l < L ? L - 1e-9 : l, v.offset, v.unit);
+        const placed = e.around(l, cam, v.width, v.height, v.unit);
+        levels.push({ level: l, keep: placed.map((p) => p.key), add: placed.map((p) => e.instance(l, p)) });
+        held.set(l, new Set(placed.map((p) => p.key)));
+      } catch {
+        levels.push({ level: l, keep: [], add: [] });
+        held.delete(l);
+      }
+    }
+    post({ type: 'rebase', anchor, tracks: e.tracks(), levels });
+  } else {
+    post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
+  }
   // a plain zoom stays on its level, and may take in a great many supertiles: the levels either side are not prepared
   for (const l of v.plain ? [L] : [L, L + 1, L - 1]) {
     if (l < 0) continue;

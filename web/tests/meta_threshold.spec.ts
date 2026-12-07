@@ -195,7 +195,8 @@ for (const [name, query, levels] of CASES) for (const [fx, fy] of CURSORS) {
       const kinds = [
         v.endJump > 0.5 ? `camera (line ends move ${v.endJump.toFixed(2)} px)` : '',
         v.curveGap > 0.5 ? `resample (curves ${v.curveGap.toFixed(2)} px apart)` : '',
-        v.unmatched > 0 || v.lines !== v.after ? `set (${v.lines} lines before, ${v.after} after, ${v.unmatched} unmatched)` : '',
+        // a line with an end on the rim of the region compared can count on one side only; one without a partner is what matters
+        v.unmatched > 0 || Math.abs(v.lines - v.after) > 2 ? `set (${v.lines} lines before, ${v.after} after, ${v.unmatched} unmatched)` : '',
         v.edgeGap > 0.5 ? `edges (${v.edgeGap.toFixed(2)} px apart)` : '',
         v.styleChanged > 0 ? `style (${v.styleChanged} lines change colour or width)` : '',
       ].filter(Boolean);
@@ -203,7 +204,7 @@ for (const [name, query, levels] of CASES) for (const [fx, fy] of CURSORS) {
       expect.soft(v.lines, `level ${L}: lines in view`).toBeGreaterThan(3);
       expect.soft(v.edges, `level ${L}: edge ends in view`).toBeGreaterThan(20);
       worst.endJump = Math.max(worst.endJump, v.endJump); worst.curveGap = Math.max(worst.curveGap, v.curveGap); worst.edgeGap = Math.max(worst.edgeGap, v.edgeGap);
-      worst.unmatched += v.unmatched + Math.abs(v.lines - v.after); worst.styleChanged += v.styleChanged;
+      worst.unmatched += v.unmatched + Math.max(0, Math.abs(v.lines - v.after) - 2); worst.styleChanged += v.styleChanged;
       worst.changed = Math.max(worst.changed, px.changed / Math.max(1, px.ink));
     }
     console.log(`${name}, cursor ${fx}, ${fy}\n  ${report.join('\n  ')}`);
