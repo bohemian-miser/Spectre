@@ -134,6 +134,29 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   }
 }
 
+/**
+ * Works out the strands the engine has not finished with, a slice at a time,
+ * whenever no view is being answered, for as long as there are any. The
+ * page is told which supertiles changed colour and how many strands are left.
+ */
+async function walkStrands(e: MetaEngine): Promise<void> {
+  let told = -1;
+  while (engine === e) {
+    if (running || next || e.strandsWaiting() === 0) {
+      if (e.strandsWaiting() === 0 && told !== 0) { told = 0; post({ type: 'colours', list: [], waiting: 0 }); }
+      await new Promise((done) => setTimeout(done, 40));
+      continue;
+    }
+    const changed = e.resolveStrands(20_000, 12).filter((c) => held.get(c.level)?.has(c.key));
+    const waiting = e.strandsWaiting();
+    if (changed.length > 0 || waiting !== told) {
+      told = waiting;
+      scope.postMessage({ type: 'colours', list: changed, waiting }, changed.map((c) => c.colours.buffer));
+    }
+    await pause();
+  }
+}
+
 async function pump(): Promise<void> {
   if (running) return;
   running = true;
@@ -156,6 +179,7 @@ scope.onmessage = (event) => {
   try {
     if (m.type === 'init') {
       engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit });
+      void walkStrands(engine);
       follower = new Follower(engine);
       meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0;
       post({ type: 'tracks', anchor, ok: true, tracks: engine.tracks() });

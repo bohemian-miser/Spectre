@@ -24,7 +24,7 @@ function screen(engine: MetaEngine, level: number, offset: { x: number; y: numbe
     for (const [kind, r] of [['outline', mesh.outline], ['strand', mesh.strands], ['loop', mesh.loops]] as const) {
       for (let i = r.start; i < r.start + r.count; i++) {
         const g = sampleSegment(mesh, inst, kind, i, t, true);
-        const colour = kind === 'outline' ? 'edge' : g.open ? 'open' : g.colour!.join(',');
+        const colour = kind === 'outline' ? 'edge' : g.open ? 'open' : g.unknown ? 'unknown' : g.colour!.join(',');
         for (const [x, y] of [[g.at[0], g.at[1]], [g.at[2], g.at[3]]]) {
           const dx = (x - cam.x) * scale, dy = (y - cam.y) * scale;
           const sx = c * dx - s * dy, sy = s * dx + c * dy;
