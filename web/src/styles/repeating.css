@@ -1,11 +1,11 @@
 /* Repeating metatiles (pages/RepeatingPage.tsx) */
-.rp-counts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.rp-counts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 12px; margin: 0; }
 .rp-counts dt { font-weight: 600; }
 .rp-counts dd { margin: 0; }
 .rp-rules { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; padding: 0; list-style: none; color: var(--muted); }
 .rp-key { margin: 0; padding-left: 18px; color: var(--muted); max-width: 80ch; }
 .rp-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-.rp-toggle { display: inline-flex; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.rp-toggle { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
 .rp-toggle button { padding: 4px 10px; border: 0; background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
 .rp-toggle button + button { border-left: 1px solid var(--line); }
 .rp-toggle button.is-on { background: var(--accent); color: var(--bg); }
@@ -23,10 +23,13 @@
 .rp-badge.is-back { color: var(--accent); }
 .rp-badge.is-mirror { color: var(--muted); }
 .rp-thumb-types { display: flex; gap: 0; margin-top: 4px; padding-left: 26px; }
-.rp-thumb-types .hexicon { width: 36px; margin: 0; }
+.rp-thumb-types .hexicon { width: 48px; margin: 0; }
 .rp-thumbs { display: grid; gap: 2px; }
 .rp-thumbs__level { display: flex; align-items: center; gap: 0; }
 .rp-thumbs__level.is-tiles { padding-bottom: 3px; border-bottom: 1px dashed var(--line); }
 .rp-thumbs__label { width: 26px; flex: none; color: var(--muted); font-family: var(--mono); font-size: 0.8rem; }
-.rp-thumbs .metatile { width: 36px; height: 36px; flex: none; border-radius: 3px; }
+.rp-thumbs .metatile { width: 48px; height: 48px; flex: none; border-radius: 3px; }
+.rp-thumbs .metatile__line { stroke-width: 0.05; }
+.rp-thumbs .metatile__end { display: none; }
+.rp-thumbs .metatile-side__num { display: none; }
 .rp-links { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }

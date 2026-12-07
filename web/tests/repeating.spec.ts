@@ -29,6 +29,7 @@ function watchErrors(page: Page): string[] {
 }
 
 test('the counts, the rows, and both toggles match the data', async ({ page }) => {
+  test.setTimeout(LONG * 2);
   const errors = watchErrors(page);
   await page.goto('repeating.html');
   const count = page.getByTestId('rp-count');

@@ -117,16 +117,16 @@ export default function RepeatingPage(): JSX.Element {
       {!data && !error && <p>Loading…</p>}
       {data && (
         <>
-          <dl className="rp-counts" data-testid="rp-count" data-total={all.length} data-same={count((x) => !!x.same)} data-same-back={count((x) => backToTiles(x.same))} data-same-some={count((x) => someBack(x.same))} data-mirror={count((x) => !!x.mirror)} data-mirror-back={count((x) => backToTiles(x.mirror))} data-mirror-some={count((x) => someBack(x.mirror))} data-mirror-only={count((x) => !!x.mirror && !x.same)}>
+          <dl className="rp-counts" data-testid="rp-count" data-total={all.length} data-same={count((x) => !!x.same)} data-same-back={count((x) => backToTiles(x.same))} data-same-some={count((x) => someBack(x.same))} data-mirror={count((x) => !!x.mirror)} data-mirror-back={count((x) => backToTiles(x.mirror))} data-mirror-some={count((x) => someBack(x.mirror))} data-mirror-only={count((x) => !!x.mirror && !x.same)} data-mirror-shorter={count((x) => !!x.mirror && !!x.same && x.mirror.p < x.same.p)}>
             <dt>Same</dt>
             <dd>{count((x) => !!x.same)} of {all.length} combinations settle · {count((x) => someBack(x.same))} with some types back to their tiles · {count((x) => backToTiles(x.same))} with all nine</dd>
             <dt>Up to reflection</dt>
-            <dd>{count((x) => !!x.mirror)} settle · {count((x) => someBack(x.mirror))} with some types back to their tiles · {count((x) => backToTiles(x.mirror))} with all nine · {count((x) => !!x.mirror && !x.same)} only up to reflection</dd>
+            <dd>{count((x) => !!x.mirror)} settle · {count((x) => someBack(x.mirror))} with some types back to their tiles · {count((x) => backToTiles(x.mirror))} with all nine · {count((x) => !!x.mirror && !x.same)} only up to reflection · {count((x) => !!x.mirror && !!x.same && x.mirror.p < x.same.p)} with a shorter period up to reflection</dd>
           </dl>
           <ul className="rp-rules">
             {data.rules.map((r) => (
               <li key={r.rule} data-testid={`rp-rule-${r.rule}`} data-same={r.rows.filter((x) => x.same).length} data-mirror={r.rows.filter((x) => x.mirror).length} data-total={r.total}>
-                <span className="mono">{r.rule}</span>: {r.rows.filter((x) => x.same).length} / {r.rows.filter((x) => x.mirror).length} of {r.total}
+                <span className="mono">{r.rule}</span>: {r.rows.filter((x) => x.same).length} same, {r.rows.filter((x) => x.mirror).length} up to reflection, of {r.total}
               </li>
             ))}
           </ul>
