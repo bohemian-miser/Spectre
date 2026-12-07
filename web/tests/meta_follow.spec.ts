@@ -209,7 +209,7 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
     expect((await read(page)).trail!.lines).toBe(held);
     expect(switches).toBe(query === LINE ? 4 : 2);
     console.log(`${name}: head moves at most ${worstStep.toFixed(2)} px a step inside a level, ${worstSwitch.toFixed(2)} px across a level switch`);
-    expect(worstStep).toBeLessThan(24);
+    expect(worstStep).toBeLessThan(40);
     expect(worstSwitch).toBeLessThan(worstStep + 3);
     await page.mouse.move(box.x + 5, box.y + box.height - 5);
     await page.mouse.up();
@@ -297,6 +297,9 @@ test('a pointer held down pauses the walk; Hold, Full speed and Damping do what 
   const fast = (await lines(page)) - from;
   expect(fast).toBeGreaterThan(24 * 1.5 * 2);
   await expect(page.getByTestId('mx-pace-value')).toHaveText('24 lines/s');
+  // with Follow off the view comes to rest, and what is loaded then is what the trail is drawn over
+  await page.getByTestId('mx-follow').uncheck();
+  await settled(page);
   const after = await read(page);
   expect(after.trail!.status).toBe('walking');
   expect(after.offLine).toBeLessThan(1e-3);

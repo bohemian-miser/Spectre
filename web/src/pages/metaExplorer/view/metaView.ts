@@ -43,10 +43,16 @@ export const MIN_PACE = 1;
 export const MAX_PACE = 1000;
 /**
  * The view's time constant toward the head, in milliseconds at damping 1.
- * The pan is critically damped and carries the head's own speed (`lead`), so
- * a head moving steadily sits in the middle instead of a fixed lag ahead.
+ * A frame of length s closes the share α = 1 − e^(−s/τ) of the gap to the
+ * head, and then moves on by the head's own measured speed for the rest,
+ * v·s·(1 − α): a head moving steadily stays in the middle, at any frame
+ * rate, where closing the gap alone would trail it by v·τ.
  */
 const FOLLOW_MS = 140;
+/** The head's speed is averaged over about this long, in milliseconds. */
+const SPEED_MS = 250;
+/** A frame longer than this counts as this long: the walk and the pan do not leap after a stall. */
+const LONGEST_FRAME = 250;
 /** Below this many pixels from the centre the head is where it should be. */
 const SETTLED = 0.4;
 
@@ -185,8 +191,9 @@ export class MetaView {
   private lastFollow = 0;
   /** The view is still on its way to the head. Cleared when a finished walk's head is reached, or the view is grabbed. */
   private chasing = false;
-  /** The pan's running speed, in pixels a second: what it takes to keep up with the head. */
+  /** The head's speed over the picture, in pixels a second, averaged; and where the head was left on screen by the last frame. */
   private lead: Pt = { x: 0, y: 0 };
+  private headLeft: Pt | null = null;
   private offscreen = false;
   /** The head's place in the last frame drawn, in pixels from the centre, y up. */
   private headShown: Pt | null = null;
@@ -249,7 +256,7 @@ export class MetaView {
   setEdges(on: boolean): void { this.edges = on; this.invalidate(); }
   setLook(look: Look): void { this.look = look; this.invalidate(); }
 
-  setFollow(on: boolean): void { this.follow = on; this.chasing = on && this.trail !== null; this.lead = { x: 0, y: 0 }; this.invalidate(); }
+  setFollow(on: boolean): void { this.follow = on; this.chasing = on && this.trail !== null; this.lead = { x: 0, y: 0 }; this.headLeft = null; this.invalidate(); }
   /** Lines a second of the level shown; null for full speed. */
   setPace(pace: number | null): void { this.pace = pace === null ? null : Math.min(MAX_PACE, Math.max(MIN_PACE, pace)); this.invalidate(); }
   /** Most lines of trail kept behind the head while following; 0 keeps them all. */
@@ -301,7 +308,7 @@ export class MetaView {
         if (!this.trail || this.trail.id !== m.id) {
           if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
           this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, levels: new Map() };
-          this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 };
+          this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
         }
         const t = this.trail;
         t.status = m.status; t.lines = m.lines; t.tau = m.tau;
@@ -472,9 +479,9 @@ export class MetaView {
   private followStep(now: number): boolean {
     const tr = this.trail;
     if (!tr) return false;
-    const dt = Math.min(64, Math.max(0, now - this.lastFollow));
+    const dt = Math.min(LONGEST_FRAME, Math.max(0, now - this.lastFollow));
     this.lastFollow = now;
-    if (this.pointers.size > 0) { this.lead = { x: 0, y: 0 }; return false; }
+    if (this.pointers.size > 0) { this.lead = { x: 0, y: 0 }; this.headLeft = null; return false; }
     const L = Math.floor(this.level), t = this.level - L;
     const head = this.headOnScreen();
     const inView = head !== null && Math.abs(head.x) <= this.width / 2 && Math.abs(head.y) <= this.height / 2;
@@ -492,16 +499,22 @@ export class MetaView {
       more = true;
     }
     if (this.follow && this.chasing && head) {
-      const s = dt / 1000, w = 1000 / (FOLLOW_MS * this.damping);
-      this.lead = { x: this.lead.x + w * w * head.x * s, y: this.lead.y + w * w * head.y * s };
+      const s = dt / 1000;
+      if (this.headLeft && s > 0) {
+        // how far the head has gone over the picture since the last frame left it
+        const mix = 1 - Math.exp(-dt / SPEED_MS);
+        this.lead = { x: this.lead.x + ((head.x - this.headLeft.x) / s - this.lead.x) * mix, y: this.lead.y + ((head.y - this.headLeft.y) / s - this.lead.y) * mix };
+      }
+      const a = 1 - Math.exp(-dt / (FOLLOW_MS * this.damping));
+      const dx = head.x * a + this.lead.x * s * (1 - a), dy = head.y * a + this.lead.y * s * (1 - a);
       if (Math.hypot(head.x, head.y) > SETTLED || Math.hypot(this.lead.x, this.lead.y) > 2) {
-        const k = Math.min(1, 2 * w * s);
-        this.panBy(-(head.x * k + this.lead.x * s), -(head.y * k + this.lead.y * s));
+        this.panBy(-dx, -dy);
+        this.headLeft = this.far ? null : { x: head.x - dx, y: head.y - dy };
         if (this.far) this.lead = { x: 0, y: 0 };
         more = true;
-      } else if (tr.status !== 'walking') {
-        this.chasing = false;
-        this.lead = { x: 0, y: 0 };
+      } else {
+        this.headLeft = head;
+        if (tr.status !== 'walking') { this.chasing = false; this.lead = { x: 0, y: 0 }; }
       }
       // keep the anchor near the view: a zoom is about the anchor
       if (!this.pending && Math.hypot(this.offset.x, this.offset.y) > Math.max(this.width, this.height)) this.anchorAt({ x: 0, y: 0 });
