@@ -21,7 +21,7 @@ const meta = JSON.parse(readFileSync(resolve(here, '../public/data/classificatio
 const rules = meta.blocks.filter((b) => b.family === 'hex').map((b) => b.rule);
 
 const MIN_DEPTH = 10;
-const SPANS = 3;
+const SPANS = 4;
 const MAX_DEPTH = 30;
 const t0 = Date.now();
 const blocks: RepeatingRule[] = [];
@@ -33,8 +33,8 @@ for (const rule of rules) {
   for (let i = 0; i < total; i++) {
     const combo = comboDigitsFromIndex(counts, i).map((d) => d.toString(36)).join('');
     const v = classify(subset, combo, { minDepth: MIN_DEPTH, maxDepth: MAX_DEPTH, spans: SPANS });
-    const row: RepeatingRow = { combo, checked: v.checked, crossings: v.crossings[v.checked], same: v.same, mirror: v.mirror, clusterS: v.clusterS };
-    const top = Math.max(...[v.same, v.mirror].map((x) => (x ? x.s + x.p - 1 : -1)));
+    const row: RepeatingRow = { combo, checked: v.checked, crossings: v.crossings[v.checked], same: v.same, mirror: v.mirror };
+    const top = Math.max(...[v.same, v.mirror].map((x) => (x ? x.from + x.p - 1 : -1)));
     if (top >= 0) {
       const m = new Metatiles(subset, combo);
       row.levels = Array.from({ length: top + 1 }, (_, L) => ({

@@ -52,19 +52,20 @@ export function lineSamples(unit: number): Exclude<Samples, number> {
     Math.hypot(l.px - 2 * l.c[0] + l.c[2], l.py - 2 * l.c[1] + l.c[3]),
     Math.hypot(l.c[0] - 2 * l.c[2] + l.qx, l.c[1] - 2 * l.c[3] + l.qy));
   const need = (l: LineShape): number => Math.sqrt((0.75 * bend(l) * unit) / CURVE_TOLERANCE);
-  return (from, to, share) => Math.min(64, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
+  return (from, to, share) => Math.min(1024, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
 }
 
 /** `tileUnder` goes down a level only while the point is within this many sides of the first supertile of that level. */
 export const TILE_REACH = 4000;
 /**
  * The size curves are sampled for when the picture is drawn at `unit`
- * pixels a side: `base`, or the next power of two times it (up to 32) when
- * a plain zoom has magnified the picture.
+ * pixels a side: `base`, or the next power of two times it (up to 1,024)
+ * when a plain zoom has magnified the picture. Past that the curves are
+ * drawn with the segments they had at 1,024 times.
  */
 export function curveUnit(base: number, unit: number): number {
   let k = 1;
-  while (k < 32 && base * k < unit * 0.999) k *= 2;
+  while (k < 1024 && base * k < unit * 0.999) k *= 2;
   return base * k;
 }
 
@@ -330,6 +331,12 @@ export class MetaEngine {
     const reach = Math.hypot(width, height) / 2 / (unit / SCALE) + 4 * SCALE;
     const b = m.back;
     return m.layout.within(b.re * cam.x - b.im * cam.y + b.cx, b.im * cam.x + b.re * cam.y + b.cy, reach / SCALE);
+  }
+
+  /** A camera of level L, in the frame of level L + 1: where the supertiles nearest the view's centre are. */
+  centreAbove(L: number, cam: Camera): Pt {
+    const b = this.tiling.morph(L).back;
+    return { x: b.re * cam.x - b.im * cam.y + b.cx, y: b.im * cam.x + b.re * cam.y + b.cy };
   }
 
   instance(L: number, p: Placed): Instance {

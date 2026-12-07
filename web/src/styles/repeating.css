@@ -33,3 +33,6 @@
 .rp-thumbs .metatile__end { display: none; }
 .rp-thumbs .metatile-side__num { display: none; }
 .rp-links { display: flex; flex-direction: column; gap: 2px; white-space: nowrap; }
+.rp-digits { display: inline-flex; gap: 1px; vertical-align: middle; }
+.rp-digit { display: inline-flex; flex-direction: column; align-items: center; width: 14px; }
+.rp-digit .hexicon { margin: 0; }
