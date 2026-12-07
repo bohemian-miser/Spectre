@@ -201,7 +201,7 @@ export class MetaView {
    * the old one; the new anchor is taken up once its tracks reach the level
    * shown, at the place on screen its point has by then.
    */
-  private incoming: { tracks: Map<number, Track>; openAt: number; asked: number } | null = null;
+  private incoming: { tracks: Map<number, Track>; openAt: number; asked: number; at: Pt | null } | null = null;
   private readonly ready = new Set<number>();
   private glide: { from: number; to: number; start: number } | null = null;
 
@@ -369,9 +369,12 @@ export class MetaView {
       const answered = this.pending !== null && m.anchor === this.pending.id ? this.pending : null;
       if (answered) this.pending = null;
       if ((answered && !answered.reset && m.ok) || (this.incoming && !answered)) {
-        // a new anchor: the view has been free to move meanwhile, so it is taken up where its point is now
+        // a new anchor: the view has been free to move meanwhile. Its point goes back where it was asked for
+        // (and where drags since have carried it), so a zoom is about that point from the moment it was asked for,
+        // whenever the answer comes: the camera reached does not depend on how long the worker took.
         this.anchor = m.anchor;
-        this.incoming = { tracks: fresh, openAt: m.tracks.openAt, asked: this.incoming?.asked ?? -1 };
+        const at = answered ? { x: answered.next.x + answered.pan.x, y: answered.next.y + answered.pan.y } : this.incoming?.at ?? null;
+        this.incoming = { tracks: fresh, openAt: m.tracks.openAt, asked: this.incoming?.asked ?? -1, at };
         this.adopt();
       } else {
         if (answered?.reset) {
@@ -468,8 +471,8 @@ export class MetaView {
   }
 
   /**
-   * Take up the anchor the worker has moved to, without moving the view:
-   * its point is put where the camera, still on the old anchor, shows it.
+   * Take up the anchor the worker has moved to: its point is put where it
+   * was asked for, carried by any drag since.
    * If its tracks do not reach the level shown yet, the worker is asked for
    * that level and the old anchor goes on being used.
    */
@@ -485,7 +488,9 @@ export class MetaView {
       }
       return;
     }
-    if (now && next) {
+    if (now && next && inc.at) {
+      this.offset = { x: inc.at.x, y: inc.at.y };
+    } else if (now && next) {
       const cam = resolveTrack(now, this.level, this.offset, this.size);
       const scale = this.size * Math.pow(SCALE, -t);
       const dx = (next.p.x + (next.q.x - next.p.x) * t - cam.x) * scale, dy = (next.p.y + (next.q.y - next.p.y) * t - cam.y) * scale;
@@ -519,6 +524,7 @@ export class MetaView {
   private panBy(dx: number, dy: number): void {
     this.offset = { x: this.offset.x + dx, y: this.offset.y + dy };
     if (this.pending) this.pending.pan = { x: this.pending.pan.x + dx, y: this.pending.pan.y + dy };
+    if (this.incoming?.at) this.incoming.at = { x: this.incoming.at.x + dx, y: this.incoming.at.y + dy };
     this.invalidate();
   }
 

@@ -127,7 +127,7 @@ test('a circuit traced here opens traced in the Explorer, with the same number o
   };
   const first = await traceCircuit();
   expect(first).toBeGreaterThan(2);
-  await expect(page.getByTestId('mx-trace')).toHaveText(new RegExp(`^traced: ${first.toLocaleString('en-US')} lines — closed circuit · level 0$`));
+  expect(await page.evaluate(() => { const t = (window as never as { __metaExplorer: { trail: { status: string; lines: number } | null } }).__metaExplorer.trail; return t ? `${t.status} ${t.lines}` : 'none'; })).toBe(`closed ${first}`);
 
   const traced = await linkState(page, 'yes');
   expect(traced.state.traceSeed).toBeDefined();

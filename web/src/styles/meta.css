@@ -1,8 +1,8 @@
 /* Meta Explorer (pages/MetaExplorerPage.tsx) */
 /* one column that cannot be widened by what is in it: the cache panel scrolls inside it */
 .mx-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px 12px 24px; align-content: start; }
-/* the header, the picker and the canvas share the window's height: folding the picker gives its space to the canvas */
-.mx-stage { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - var(--site-header-h, 50px) - 20px); min-height: 520px; min-width: 0; }
+/* the canvas is nearly the window's height whatever is above it; the rest is reached by scrolling */
+.mx-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .mx-stage > * { flex: 0 0 auto; }
 .mx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; position: relative; }
 .mx-top h1 { margin: 0; font-size: 1.25rem; }
@@ -12,10 +12,12 @@
 .mx-undrawn { font-size: 0.85rem; color: var(--warn); }
 .mx-combo { min-width: 0; max-width: 100%; }
 
-.mx-host { position: relative; flex: 1 1 0; min-height: 240px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas-bg, var(--bg)); touch-action: none; user-select: none; }
+.mx-host { position: relative; flex: 0 0 auto; height: calc(100vh - 56px); height: calc(100svh - 56px); min-height: 360px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas-bg, var(--bg)); touch-action: none; user-select: none; }
 .mx-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
 .mx-canvas:active { cursor: grabbing; }
-.mx-tools { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
+.mx-host:fullscreen { width: 100vw; height: 100vh; border: 0; border-radius: 0; }
+.mx-tools .mx-full { margin-left: auto; }
+.mx-tools { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; pointer-events: none; }
 .mx-tools > * { pointer-events: auto; }
 .mx-tools button, .mx-controls button, .mx-check, .mx-readout, .mx-note { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--text); font: 12px/1.5 var(--mono); }
 .mx-tools button, .mx-controls button { min-width: 30px; cursor: pointer; }
@@ -27,7 +29,8 @@
 .mx-pair button:first-child { border-radius: var(--radius) 0 0 var(--radius); margin-left: 0; }
 .mx-pair button:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
 .mx-pair button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); position: relative; z-index: 1; }
-.mx-readout { min-width: 15ch; }
+.mx-readout { min-width: 15ch; white-space: nowrap; }
+.mx-tools > * { flex: 0 0 auto; }
 .mx-open { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 88%, transparent); color: var(--accent); font: 12px/1.5 var(--mono); text-decoration: none; }
 .mx-open:hover { border-color: var(--accent); }
 .mx-open.is-off { color: var(--muted); }
@@ -37,6 +40,8 @@
 .mx-controls input[type='number'] { width: 6ch; font: inherit; }
 .mx-tools button:disabled { opacity: 0.5; cursor: default; }
 .mx-note { margin: 0; }
+/* two lines high whatever is in it: a note or the key coming or going moves nothing */
+.mx-status { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 6px; height: 62px; overflow: hidden; min-width: 0; }
 .mx-note.is-warn { border-color: var(--warn); }
 .mx-key { margin: 0; padding: 2px 4px; color: var(--muted); font-size: 12px; }
 

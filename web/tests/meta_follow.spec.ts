@@ -105,7 +105,13 @@ const read = (page: Page): Promise<TrailRead> => page.evaluate(() => {
   return { trail: h.trail, head: h.head(), level: h.level, t: h.t, camera: { x: h.camera!.x, y: h.camera!.y }, segments: segs.length, offLine, first, tauSpan: segs.length ? hi - lo : 0, length, size: { w: w.width, h: w.height } };
 });
 
-const lines = async (page: Page): Promise<number> => Number(await page.getByTestId('mx-trace').getAttribute('data-lines'));
+const lines = async (page: Page): Promise<number> => page.evaluate(() => window.__metaExplorer?.trail?.lines ?? 0);
+/** What the trail is doing, from the hook: nothing on the page says it in words. */
+const doing = async (page: Page): Promise<string> => page.evaluate(() => {
+  const t = window.__metaExplorer?.trail;
+  return !t ? 'none' : t.status !== 'walking' ? t.status : !t.here ? 'elsewhere' : t.offscreen ? 'offscreen' : 'walking';
+});
+const levelShown = async (page: Page): Promise<number> => page.evaluate(() => Math.floor(window.__metaExplorer!.camera!.level));
 const untilLines = (page: Page, n: number): Promise<unknown> => page.waitForFunction((want) => (window.__metaExplorer?.trail?.lines ?? 0) >= want, n, { timeout: LONG });
 
 /** The colour of the canvas at a point of the page. */
@@ -127,13 +133,15 @@ async function pixel(page: Page, x: number, y: number): Promise<[number, number,
 for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001', START]] as const) {
   test(`${name}: a tap starts a trail on the tapped line and the view follows its head`, async ({ page }) => {
     const errors = await open(page, query);
-    await expect(page.getByTestId('mx-trace')).toHaveText('traced: tap a strand');
+    expect(await doing(page)).toBe('none');
+    await expect(page.getByTestId('mx-trace')).toHaveCount(0);
     await expect(page.getByTestId('mx-follow')).toBeChecked();
     await expect(page.getByTestId('mx-trace-clear')).toBeDisabled();
     const spot = await lineNearCentre(page);
     await page.mouse.click(spot.x, spot.y);
     await untilLines(page, 6);
-    await expect(page.getByTestId('mx-trace')).toHaveText(/^traced: [\d,]+ lines — following… · level 0$/);
+    await expect.poll(() => doing(page)).toBe('walking');
+    expect(await levelShown(page)).toBe(0);
     await expect(page.getByTestId('mx-trace-clear')).toBeEnabled();
     const r = await read(page);
     expect(r.trail!.status).toBe('walking');
@@ -182,7 +190,8 @@ for (const [name, query] of [['128 · 010100000', LINE], ['023468 · 110000001',
     expect([...seen].sort()).toEqual(query === LINE ? [0, 1, 2] : [0, 1]);
     // the view keeps the head near the middle the whole way
     expect(worstOff).toBeLessThan(200);
-    await expect(page.getByTestId('mx-trace')).toHaveText(/following… · level 0$/);
+    await expect.poll(() => doing(page)).toBe('walking');
+    expect(await levelShown(page)).toBe(0);
 
     // held still (a pointer down pauses the walk and the pan), the head is one point of the picture:
     // zooming about it in tenths of a level moves it a few pixels a step, and no further at a level switch
@@ -233,7 +242,8 @@ test('Follow off: the view stays, the tapped line is coloured, and Clear takes t
   const r = await read(page);
   expect(r.camera).toEqual(before.camera);
   expect(r.offLine).toBeLessThan(1e-3);
-  await expect(page.getByTestId('mx-trace')).toHaveText(/^traced: [\d,]+ lines — (colouring…|pan to keep colouring) · level 0$/);
+  expect(['walking', 'offscreen']).toContain(await doing(page));
+  expect(await levelShown(page)).toBe(0);
   // a pixel of the trail: saturated, where the plain line was not
   const at = await page.evaluate(() => {
     const h = window.__metaExplorer!;
@@ -250,9 +260,9 @@ test('Follow off: the view stays, the tapped line is coloured, and Clear takes t
   const stopped = await lines(page);
   await page.waitForTimeout(700);
   expect(await lines(page)).toBe(stopped);
-  await expect(page.getByTestId('mx-trace')).toHaveText(/pan to keep colouring/);
+  expect(await doing(page)).toBe('offscreen');
   await page.getByTestId('mx-trace-clear').click();
-  await expect(page.getByTestId('mx-trace')).toHaveText('traced: tap a strand');
+  await expect.poll(() => doing(page)).toBe('none');
   await settled(page);
   expect((await read(page)).segments).toBe(0);
   const plain = await pixel(page, at.x, at.y);
@@ -325,7 +335,8 @@ test('023468 · 110000001: a circuit that closes is walked once round and then d
   expect(spot.loop).toBe(true);
   await page.mouse.click(spot.x, spot.y);
   await page.waitForFunction(() => window.__metaExplorer?.trail?.status === 'closed', null, { timeout: LONG });
-  await expect(page.getByTestId('mx-trace')).toHaveText(/^traced: [\d,]+ lines — closed circuit · level 3$/);
+  await expect.poll(() => doing(page), { timeout: LONG }).toBe('closed');
+  expect(await levelShown(page)).toBe(3);
   await settled(page);
   const r = await read(page);
   expect(r.offLine).toBeLessThan(1e-3);
