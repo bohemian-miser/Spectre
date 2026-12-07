@@ -22,9 +22,10 @@ import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
 /** The view's centre may be this far from the first tile, in units of the level shown. */
 export const PAN_LIMIT = 3000;
-/** A plain zoom draws the picture at most this much larger, and at least this much smaller: an eighth the size is 64 times the supertiles. */
-const PLAIN_IN = 32;
-const PLAIN_OUT = 1 / 8;
+/** From this many supertiles in view the page shows how many are drawn so far, and redraws a few times a second while they arrive. */
+const COUNTED = 1000;
+/** From this many it says that memory may run out. It still draws them. */
+const MANY = 200_000;
 /** How close to the next level a camera may come while that level is not entered. */
 const BELOW = 1e-9;
 
@@ -40,8 +41,10 @@ export interface ViewState {
   readonly building: number | null;
   /** Plain zoom: the level and morph are held, and the wheel only scales the picture. */
   readonly plain: boolean;
-  /** Set while a plain zoom is at the end of its range: 'in' or 'out'. */
-  readonly zoomEnd: 'in' | 'out' | null;
+  /** While a view of a thousand supertiles or more is filling in: how many are drawn so far. */
+  readonly drawing: number | null;
+  /** The view takes in so many supertiles that the browser may run out of memory. */
+  readonly many: boolean;
   /** Set while a pan or zoom-in was refused for being too far from the first tile. */
   readonly far: boolean;
   /** Strands still open at this level are drawn as open. */
@@ -90,7 +93,7 @@ export interface MetaHook {
   sample(n: number, kind?: Kind): SegmentSample[];
 }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, zoomEnd: null, far: false, openAt: 0, open: false, closed: false, error: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, far: false, openAt: 0, open: false, closed: false, error: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -121,7 +124,9 @@ export class MetaView {
   private seq = 0;
   private idleSeq = 0;
   private sent: { L: number; x: number; y: number; w: number; h: number; anchor: number; size: number } | null = null;
-  private zoomEnd: 'in' | 'out' | null = null;
+  /** How many supertiles the level shown takes in, by the worker's last count. */
+  private total = 0;
+  private later = 0;
   private width = 1;
   private height = 1;
   private raf = 0;
@@ -199,6 +204,7 @@ export class MetaView {
     this.plain = on;
     this.glide = null;
     this.setWant(this.level);
+    this.sent = null;
     this.invalidate();
   }
 
@@ -233,7 +239,14 @@ export class MetaView {
     } else if (m.type === 'instances') {
       r.setInstances(m.level, m.keep, m.add);
       const b = (this.builds[m.level] ??= { mesh: 0, segments: 0, meshes: 0, instances: 0, placed: 0 });
-      b.instances += m.ms; b.placed = m.keep.length;
+      b.instances += m.ms; b.placed = m.total;
+      if (m.level === Math.floor(this.level)) this.total = m.total;
+      // a great many arrive a chunk at a time: the count is shown at once, the picture redrawn a few times a second
+      if (m.total >= COUNTED && m.keep === null) {
+        this.emit();
+        if (!this.later) this.later = window.setTimeout(() => { this.later = 0; this.invalidate(); }, 300);
+        return;
+      }
     } else if (m.type === 'ready') {
       this.ready.add(m.level);
     } else if (m.type === 'cache') {
@@ -376,10 +389,7 @@ export class MetaView {
     }
     // the one end of the zoom: level 0
     if (this.want < 0) { this.setWant(0); this.glide = null; }
-    // plain zoom: the picture drawn larger or smaller, within what can be drawn at once
-    if (this.zoomWant > PLAIN_IN) { this.zoomWant = PLAIN_IN; this.zoomEnd = 'in'; }
-    else if (this.zoomWant < PLAIN_OUT) { this.zoomWant = PLAIN_OUT; this.zoomEnd = 'out'; }
-    else if (this.zoomWant > PLAIN_OUT && this.zoomWant < PLAIN_IN) this.zoomEnd = null;
+    // plain zoom: the picture drawn larger or smaller, as far as is asked
     const zoomed = !this.pending && this.zoomWant !== this.zoom;
     if (zoomed) this.zoom = this.zoomWant;
     if (this.plain) this.setWant(this.level);
@@ -421,7 +431,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain });
   }
 
   private emit(waiting = false): void {
@@ -441,14 +451,15 @@ export class MetaView {
       busy: this.renderer !== null && (waiting || this.pending !== null || !this.ready.has(L) || this.idleSeq !== this.seq),
       building: !this.ready.has(L) ? L + 1 : waiting ? (this.want > this.level ? L + 2 : L) : null,
       plain: this.plain,
-      zoomEnd: this.plain ? this.zoomEnd : null,
+      drawing: this.renderer !== null && this.total >= COUNTED && this.idleSeq !== this.seq ? this.renderer.levels.get(L)?.instances.size ?? 0 : null,
+      many: this.total >= MANY,
       far: this.far,
       openAt: this.openAt,
       open, closed,
       error: this.error,
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.zoomEnd === next.zoomEnd && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
     this.state = next;
     this.onState(next);
   }
@@ -528,6 +539,7 @@ export class MetaView {
 
   dispose(): void {
     cancelAnimationFrame(this.raf);
+    window.clearTimeout(this.later);
     this.observer.disconnect();
     for (const s of this.stop) s();
     this.worker?.terminate();
