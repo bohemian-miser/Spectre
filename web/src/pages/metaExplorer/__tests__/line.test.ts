@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { HEX_TYPES } from '../../../core';
 import { across, nodeKey, seededChain, type Chain } from '../address';
+import { TERMS } from '../canonical';
 import { Borders } from '../borders';
 import type { MorphCluster } from '../cluster';
 import { LINE_COMBO, LINE_RULE, lineChain } from '../line';
@@ -62,7 +63,8 @@ describe.each(chains)('infinite line on %s', (_name, makeChain) => {
 
       const m = tiling.morph(L);
       const clusters = m.near(0, 0, 2.6 * SCALE);
-      expect(clusters.length).toBeGreaterThanOrEqual(7);
+      // a disc of radius 2.6 hexagon sides holds six centres when it is centred on a corner and seven or more elsewhere
+      expect(clusters.length).toBeGreaterThanOrEqual(6);
       const byKey = new Map(clusters.map((c) => [c.key, c]));
       const hi = borders.state(L + 1), lo = borders.state(L);
       let points = 0, lines = 0, childLines = 0;
@@ -154,7 +156,8 @@ describe.each(chains)('infinite line on %s', (_name, makeChain) => {
     expect(mean(high.map((c) => c.ms))).toBeLessThan(3 * mean(low.map((c) => c.ms)) + 20);
     for (const c of cost) expect(c.held).toBeLessThanOrEqual(4);
     // the chain is read a bounded way above the view, and the borders are two sets repeating
-    for (let L = 0; L < TOP; L++) expect(cost[L].known).toBeLessThanOrEqual(L + 30);
+    // (the similarity between two levels reads TERMS links: canonical.ts)
+    for (let L = 0; L < TOP; L++) expect(cost[L].known).toBeLessThanOrEqual(L + TERMS + 4);
     expect(borders.distinctCount()).toBeLessThanOrEqual(3);
     // coordinates stay small in every frame
     for (const cl of tiling.morph(TOP - 1).near(0, 0, 2.6 * SCALE)) for (let i = 0; i < cl.from.length; i++) expect(Math.abs(cl.from[i]) + Math.abs(cl.to[i])).toBeLessThan(60);
