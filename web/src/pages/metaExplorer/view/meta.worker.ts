@@ -27,6 +27,14 @@ let walked = 0;
 let anchor = 0;
 let next: Extract<ToWorker, { type: 'view' }> | null = null;
 let running = false;
+/**
+ * The page drops levels by its own rule and says so (`dropped`). `drops` is
+ * the last such it has told of: every message about a level carries it, so
+ * the page can tell what was sent before the worker knew. `stale` stops the
+ * view being answered, which is then answered again from the start.
+ */
+let drops = 0;
+let stale = false;
 /** What the page holds, per level: mesh keys and supertile keys. */
 const meshes = new Map<number, Set<string>>();
 const held = new Map<number, Set<string>>();
@@ -77,7 +85,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
     }
     // the trail is drawn in the same frames: it goes in the same message
     const trail = follower?.has() ? trailMessage(follower) : null;
-    scope.postMessage({ type: 'rebase', anchor, tracks: e.tracks(), levels, trail }, trail ? trail.levels.map((l) => l.verts.buffer) : []);
+    scope.postMessage({ type: 'rebase', anchor, tracks: e.tracks(), levels, trail, drops }, trail ? trail.levels.map((l) => l.verts.buffer) : []);
   } else {
     post({ type: 'tracks', anchor, ok: true, tracks: e.tracks() });
   }
@@ -100,10 +108,10 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
       if (!placed.some((p) => p.node.type === T) || sent.has(e.meshKey(l, T))) continue;
       const mesh = e.mesh(l, T);
       sent.add(mesh.key);
-      post({ type: 'mesh', level: l, mesh });
+      post({ type: 'mesh', level: l, mesh, drops });
       await pause();
       // another combination, or a newer view: that one asks for what it needs, and what is built is kept
-      if (engine !== e || next) return;
+      if (engine !== e || next || stale) return;
     }
     // what the page holds of this level, less what has left the view; then the new ones, nearest first, a chunk at a time
     const have = held.get(l) ?? new Set<string>();
@@ -120,19 +128,19 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
       const started = performance.now();
       const add = todo.slice(i, i + CHUNK).map((p) => e.instance(l, p));
       for (const a of add) have.add(a.key);
-      post({ type: 'instances', level: l, keep: first ? [...wanted] : null, add, total: placed.length, ms: performance.now() - started });
+      post({ type: 'instances', level: l, keep: first ? [...wanted] : null, add, total: placed.length, ms: performance.now() - started, drops });
       if (i + CHUNK < todo.length) {
         await pause();
         // another combination, or a newer view: that one goes on from what has been sent
-        if (engine !== e || next) return;
+        if (engine !== e || next || stale) return;
       }
     }
     viewed.set(l, placed);
     if (follower?.has()) postTrail([l]);
-    post({ type: 'ready', level: l, seq: v.seq });
+    post({ type: 'ready', level: l, seq: v.seq, drops });
     if (e.takeCacheChange()) post({ type: 'cache', items: e.cached() });
     await pause();
-    if (engine !== e) return;
+    if (engine !== e || stale) return;
   }
   if (restyled && follower?.has()) postTrail();
 }
@@ -167,7 +175,8 @@ async function pump(): Promise<void> {
     while (next && engine) {
       const v = next;
       next = null;
-      await show(engine, v);
+      // answered again from the start if the page dropped a level meanwhile
+      do { stale = false; await show(engine, v); } while (stale && !next && engine);
       if (!next) post({ type: 'idle', seq: v.seq });
     }
   } catch (err) {
@@ -184,10 +193,14 @@ scope.onmessage = (event) => {
       engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit });
       void walkStrands(engine);
       follower = new Follower(engine);
-      meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0;
+      meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0; drops = 0; stale = false;
       post({ type: 'tracks', anchor, ok: true, tracks: engine.tracks() });
     } else if (!engine) {
       return;
+    } else if (m.type === 'dropped') {
+      drops = m.n;
+      for (const l of m.levels) { meshes.delete(l); held.delete(l); viewed.delete(l); }
+      if (running) stale = true;
     } else if (m.type === 'anchor') {
       const ok = engine.reanchor(m.level, m.offset, m.next, m.unit);
       anchor = m.id;

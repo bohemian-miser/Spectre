@@ -6,6 +6,8 @@ import type { CachedMetatile, Instance, PackedMesh, Recoloured, Tracks } from '.
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
+  /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
+  | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
   | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
   | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean }
@@ -26,24 +28,24 @@ export type TrailMessage = { readonly type: 'trail'; readonly id: number; readon
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
   | { readonly type: 'tracks'; readonly anchor: number; readonly ok: boolean; readonly tracks: Tracks }
-  | { readonly type: 'mesh'; readonly level: number; readonly mesh: PackedMesh }
+  | { readonly type: 'mesh'; readonly level: number; readonly mesh: PackedMesh; readonly drops: number }
   /**
    * Supertiles of a level, sent a few hundred at a time, nearest the view's
    * centre first. `keep`, on the first message for a view, is every key to
    * go on drawing (null: all the page has); `add` are new ones; `total` is
    * how many the view takes in all.
    */
-  | { readonly type: 'instances'; readonly level: number; readonly keep: readonly string[] | null; readonly add: readonly Instance[]; readonly total: number; readonly ms: number }
+  | { readonly type: 'instances'; readonly level: number; readonly keep: readonly string[] | null; readonly add: readonly Instance[]; readonly total: number; readonly ms: number; readonly drops: number }
   /**
    * The root has moved: every coordinate the page holds is in an old frame.
    * The tracks and, for each level the page has, all its supertiles, to be
    * taken in together so that no frame mixes the two; with them the trail,
    * which is drawn in the same frames.
    */
-  | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[]; readonly trail: TrailMessage | null }
+  | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[]; readonly trail: TrailMessage | null; readonly drops: number }
   /** Strands worked out since the last message: the supertiles whose colours changed, and how many strands are still being walked. */
   | { readonly type: 'colours'; readonly list: readonly Recoloured[]; readonly waiting: number }
-  | { readonly type: 'ready'; readonly level: number; readonly seq: number }
+  | { readonly type: 'ready'; readonly level: number; readonly seq: number; readonly drops: number }
   | { readonly type: 'cache'; readonly items: readonly CachedMetatile[] }
   | { readonly type: 'idle'; readonly seq: number }
   /** The trail over the supertiles the page holds, for the level shown and those either side; `walk` is the last walk answered. `id` 0: no trail. */
