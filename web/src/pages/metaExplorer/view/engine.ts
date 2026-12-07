@@ -17,7 +17,7 @@
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
-import { nodeKey, parentOf, seededChain, type Chain, type Node } from '../address';
+import { childOf, nodeKey, parentOf, seededChain, type Chain, type Node } from '../address';
 import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
 import type { LineShape } from '../curves';
@@ -29,7 +29,7 @@ import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { fingerprint, groupSame, type Fingerprint } from './same';
-import { motionAt, motionBack, rerootAt, simPoint } from './reroot';
+import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { frameOffset } from './track';
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
@@ -56,6 +56,8 @@ export function lineSamples(unit: number): Exclude<Samples, number> {
   return (from, to, share) => Math.min(1024, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
 }
 
+/** `tileUnder` goes down a level only while the point is within this many sides of the first supertile of that level. */
+export const TILE_REACH = 4000;
 /**
  * The size curves are sampled for when the picture is drawn at `unit`
  * pixels a side: `base`, or the next power of two times it (up to 1,024)
@@ -203,7 +205,7 @@ export interface CachedMetatile {
   readonly sameAs: string;
 }
 
-interface Local { readonly L: number; readonly mesh: PackedMesh; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
+interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
 
 export class MetaEngine {
   /** The chain the layouts are built out from. It moves with the camera (`reroot`). */
@@ -211,6 +213,10 @@ export class MetaEngine {
   readonly borders: Borders;
   /** Layouts and the camera's own clusters. One segment a child line: the camera reads only the mesh. */
   tiling: MetaTiling;
+  /** The first chain. A node written against it means the same supertile wherever the root is (`toFirst`, `fromFirst`). */
+  readonly firstChain: Chain;
+  /** A level from which the chain is the first chain again. */
+  private joins = 0;
   /** How many times the root has moved. */
   roots = 0;
   /** A level whose frame's angle on screen is known, and that angle. The others follow from it through the sims. */
@@ -231,6 +237,7 @@ export class MetaEngine {
 
   constructor(readonly options: EngineOptions) {
     this.chain = seededChain('Delta', options.seed ?? 7);
+    this.firstChain = this.chain;
     this.borders = new Borders(options.rule, options.combo);
     this.drawnFor = options.unit;
     this.samples = options.samples ?? lineSamples(options.unit);
@@ -284,11 +291,47 @@ export class MetaEngine {
     }
     this.names.clear();
     this.chain = r.chain;
+    this.joins = r.chain.top;
     this.tiling = new MetaTiling(r.chain, this.borders, 1);
     this.placed.clear();
     this.tracked = null;
     this.roots++;
     return true;
+  }
+
+  /**
+   * A level-`level` supertile in the layout of its level, laid out if it was
+   * not: found by going up to the chain and down again a level at a time,
+   * each child near where its parent's hexagon is. For a supertile well
+   * outside the view, such as the one a trail's head has run on to.
+   */
+  locate(level: number, node: Node): Placed | null {
+    const direct = this.tiling.layout(level).byKey.get(nodeKey(node));
+    if (direct) return direct;
+    const line: Node[] = [node];
+    while (line[line.length - 1].up.length > 0) line.push(parentOf(this.chain, level + line.length - 1, line[line.length - 1]));
+    let centre: Pt = { x: 0, y: 0 };
+    let hit: Placed | null = null;
+    for (let i = line.length - 2; i >= 0; i--) {
+      const l = level + i;
+      centre = simPoint(this.tiling.morph(l).sim, centre);
+      const layout = this.tiling.layout(l);
+      layout.ensure(centre.x, centre.y, 4.5);
+      hit = layout.byKey.get(nodeKey(line[i])) ?? null;
+      if (!hit) return null;
+      centre = { x: fx(hit.at), y: fy(hit.at) };
+    }
+    return hit;
+  }
+
+  /** A level-`level` node of the layouts, written against the first chain. */
+  toFirst(level: number, node: Node): Node {
+    return this.chain === this.firstChain ? node : renode(level, node, this.chain, this.firstChain, this.joins);
+  }
+
+  /** A level-`level` node written against the first chain, as the layouts have it now. */
+  fromFirst(level: number, node: Node): Node {
+    return this.chain === this.firstChain ? node : renode(level, node, this.firstChain, this.chain, this.joins);
   }
 
   /** A name for a level-`level` supertile that does not depend on where the root is: its lattice cell, followed through the moves. */
@@ -360,7 +403,7 @@ export class MetaEngine {
       }
       const corners = c.corners.flatMap((v) => [c.to[2 * v], c.to[2 * v + 1]]);
       const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, corners, paths, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
-      l = { L, mesh: { ...mesh, buildMs }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
       this.locals.set(key, l);
       this.cacheChanged = true;
       this.trim(L);
@@ -369,6 +412,9 @@ export class MetaEngine {
   }
 
   mesh(L: number, type: HexType): PackedMesh { return this.local(L, type).mesh; }
+
+  /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
+  lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
 
   /** Drop the levels furthest from L while the cache is over its size. */
   private trim(L: number): void {
@@ -449,6 +495,45 @@ export class MetaEngine {
     return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, unit);
   }
 
+  /**
+   * A tile under a point of the screen (pixels from the centre, y up) at a
+   * level, and whether it is the tile under the point. Layouts are built out
+   * from the first tile, a level's distances SCALE times the level above's;
+   * past `TILE_REACH` the descent stops and the answer is a tile of the
+   * lowest supertile found under the point. Null if the point is out of reach.
+   */
+  tileUnder(level: number, screen: Pt, unit = this.options.unit): { node: Node; exact: boolean } | null {
+    try {
+      const L = Math.floor(level);
+      let at = anchored(this.tiling, this.camera(level, screen, unit), unit);
+      let l = L;
+      while (l > 0) {
+        const p = at.anchor[0];
+        if (Math.hypot(p.x, p.y) * SCALE > TILE_REACH) break;
+        at = zoomAnchored(this.tiling, at, l - 1);
+        l--;
+      }
+      const p = at.anchor[0];
+      let best: Placed | null = null, d = Infinity;
+      for (const q of this.tiling.layout(l).within(p.x, p.y, 1.05)) {
+        const e = Math.hypot(fx(q.at) - p.x, fy(q.at) - p.y);
+        if (e < d) { d = e; best = q; }
+      }
+      if (!best) return null;
+      let node = best.node;
+      for (let k = l; k > 0; k--) {
+        let child: Node | null = null;
+        for (let slot = 0; slot < 8 && !child; slot++) child = childOf(this.chain, k, node, slot);
+        node = child!;
+      }
+      return { node, exact: l === 0 };
+    } catch {
+      return null;
+    } finally {
+      this.tiling.keep(Math.max(0, Math.floor(this.cam.level) - 2), Math.floor(this.cam.level) + 2);
+    }
+  }
+
   /** Move the camera's level; what is kept follows it. */
   setLevel(L: number): void {
     if (Math.floor(this.cam.level) === L) return;
@@ -471,7 +556,8 @@ export class MetaEngine {
 
   reset(): void {
     // back to the first tile: the first chain, and its frames
-    this.chain = seededChain('Delta', this.options.seed ?? 7);
+    this.chain = this.firstChain;
+    this.joins = 0;
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.turnFrom = { level: 0, angle: 0 };
     this.turns = new Map();

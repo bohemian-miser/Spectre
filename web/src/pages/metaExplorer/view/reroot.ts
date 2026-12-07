@@ -39,6 +39,17 @@ export const simPoint = (s: Sim, p: Pt): Pt => ({ x: s.re * p.x - s.im * p.y + s
 export interface FlatChain extends Chain { readonly base: Chain; readonly top: number }
 const isFlat = (c: Chain): c is FlatChain => 'base' in c && 'top' in c;
 
+/**
+ * A node written against one chain, written against another chain of the
+ * same tiling. `top` is a level from which the two chains are the same.
+ */
+export function renode(level: number, n: Node, from: Chain, to: Chain, top: number): Node {
+  const up: Link[] = [];
+  for (let i = 0; level + i < top || i < n.up.length; i++) up.push(i < n.up.length ? n.up[i] : from.linkAt(level + i));
+  while (up.length > 0 && up[up.length - 1].slot === to.linkAt(level + up.length - 1).slot) up.pop();
+  return { type: n.type, up };
+}
+
 export interface Reroot {
   readonly chain: FlatChain;
   /** The level re-rooted at. */
