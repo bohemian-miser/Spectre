@@ -25,6 +25,7 @@ import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { fingerprint, groupSame, type Fingerprint } from './same';
+import { frameOffset } from './track';
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
 export const VERTEX_FLOATS = 11;
@@ -73,6 +74,8 @@ export interface Track {
   /** The anchor's material point at this level, and where it is at t = 1. */
   readonly p: Pt;
   readonly q: Pt;
+  /** How far the level's frame is drawn turned, in radians, so that level switches do not turn the picture. */
+  readonly turn: number;
 }
 
 export interface Tracks {
@@ -171,12 +174,22 @@ export class MetaEngine {
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
+  private readonly turns: number[] = [0];
 
   constructor(readonly options: EngineOptions) {
     this.chain = seededChain('Delta', options.seed ?? 7);
     this.borders = new Borders(options.rule, options.combo);
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
+  }
+
+  /** The angle the level-L frame is drawn at: each frame is turned against the one below by the angle of its `sim`. */
+  turn(L: number): number {
+    for (let l = this.turns.length; l <= L; l++) {
+      const s = this.tiling.layout(l).sim!;
+      this.turns.push(this.turns[l - 1] + Math.atan2(s.im, s.re));
+    }
+    return this.turns[Math.max(0, L)];
   }
 
   /** The most crossings on the border of a level-`level` supertile; Infinity for levels whose borders are not worked out. */
@@ -288,8 +301,9 @@ export class MetaEngine {
     return inst;
   }
 
-  /** The module's camera for a level and screen offset of the anchor. */
-  camera(level: number, offset: Pt): Camera {
+  /** The module's camera for a level and the anchor's place on screen (pixels from the centre, y up). */
+  camera(level: number, screen: Pt): Camera {
+    const offset = frameOffset(this.turn(Math.floor(level)), screen);
     return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, this.options.unit);
   }
 
@@ -302,10 +316,11 @@ export class MetaEngine {
   }
 
   /** Anchor on another point of the screen without moving the view. False if that point is out of reach. */
-  reanchor(level: number, offset: Pt, next: Pt): boolean {
+  reanchor(level: number, screen: Pt, next: Pt): boolean {
     this.setLevel(Math.floor(level));
+    const turn = this.turn(Math.floor(level));
     try {
-      this.cam = reanchor(this.tiling, { ...this.cam, level, offset }, this.options.unit, next);
+      this.cam = reanchor(this.tiling, { ...this.cam, level, offset: frameOffset(turn, screen) }, this.options.unit, frameOffset(turn, next));
       return true;
     } catch {
       return false;
@@ -329,7 +344,7 @@ export class MetaEngine {
         const at = zoomAnchored(this.tiling, this.cam, l);
         const p = at.anchor[l - at.base];
         const q = fromMaterial(this.tiling.morph(l), 1, p.x, p.y);
-        if (q) entries.push({ level: l, p, q });
+        if (q) entries.push({ level: l, p, q, turn: this.turn(l) });
       } catch {
         // out of reach at that level: no track, and the page does not go there
       }

@@ -22,11 +22,11 @@ const LONG = 120_000;
 const WHEEL = Math.log(1.0015) / Math.log(SCALE);
 declare global { interface Window { __metaExplorer?: MetaHook } }
 
-interface Snap { camera: Camera; L: number; t: number; unit: number; samples: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; capped: number | null }
+interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; samples: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; capped: number | null }
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
   const h = window.__metaExplorer!;
-  return { camera: h.camera!, L: h.level, t: h.t, unit: h.unit, samples: h.samples, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), capped: h.capped };
+  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, samples: h.samples, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), capped: h.capped };
 });
 const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
   page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
@@ -82,9 +82,20 @@ async function pixels(page: Page): Promise<Pixels> {
       for (let i = 4 * data.w * 50; i < 4 * data.w * (data.h - 70); i++) if (data.rgba[i] !== o.rgba[i]) return true;
       return false;
     },
-    at: (x, y) => { const i = 4 * (Math.round(y) * data.w + Math.round(x)); return [data.rgba[i], data.rgba[i + 1], data.rgba[i + 2]]; },
+    at: (x, y) => { const i = 4 * (Math.floor(y) * data.w + Math.floor(x)); return [data.rgba[i], data.rgba[i + 1], data.rgba[i + 2]]; },
   };
 }
+
+/** Where a point of the camera's frame is on the canvas, in pixels from its top left. */
+function toScreen(s: Snap, w: number, h: number, x: number, y: number): [number, number] {
+  const scale = s.unit * Math.pow(SCALE, -s.t);
+  const dx = (x - s.camera.x) * scale, dy = (y - s.camera.y) * scale;
+  return [w / 2 + Math.cos(s.turn) * dx - Math.sin(s.turn) * dy, h / 2 - (Math.sin(s.turn) * dx + Math.cos(s.turn) * dy)];
+}
+const inView = (s: Snap, w: number, h: number, x: number, y: number): boolean => {
+  const [px, py] = toScreen(s, w, h, x, y);
+  return px >= 0 && py >= 0 && px <= w && py <= h;
+};
 
 const moduleFrame = (s: Snap, w: number, h: number) =>
   frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.samples), s.camera, w, h, s.unit);
@@ -107,10 +118,9 @@ test('loads and draws, with no console errors', async ({ page }) => {
   const c = await centre(page);
   const px = await pixels(page);
   const back = px.at(3, c.h - 60);
-  const scale = s.unit * Math.pow(SCALE, -s.t);
   let on = 0, tried = 0;
   for (const g of await sample(page, -1, 'strand')) {
-    const x = c.w / 2 + ((g.at[0] + g.at[2]) / 2 - s.camera.x) * scale, y = c.h / 2 - ((g.at[1] + g.at[3]) / 2 - s.camera.y) * scale;
+    const [x, y] = toScreen(s, c.w, c.h, (g.at[0] + g.at[2]) / 2, (g.at[1] + g.at[3]) / 2);
     if (x < 5 || y < 50 || x > c.w - 5 || y > c.h - 50) continue;
     tried++;
     const p = px.at(x, y);
@@ -151,7 +161,6 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
     counts.push(s.vertexCount); instances.push(s.instanceCount);
 
     // one line: inside the view, every end of a strand piece meets exactly one other end
-    const scale = s.unit * Math.pow(SCALE, -s.t);
     const ends = new Map<string, number>();
     const first = new Map<string, SegmentSample>(), lastOf = new Map<string, SegmentSample>();
     for (const g of strands) { const k = `${g.cluster}|${g.line}`; if (!first.has(k)) first.set(k, g); lastOf.set(k, g); }
@@ -160,18 +169,20 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
     for (const g of first.values()) pts.push([g.at[0], g.at[1]]);
     for (const g of lastOf.values()) pts.push([g.at[2], g.at[3]]);
     for (const [x, y] of pts) ends.set(key(x, y), (ends.get(key(x, y)) ?? 0) + 1);
-    let inView = 0, joined = 0;
+    let seen = 0, joined = 0;
     for (const [x, y] of pts) {
-      if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
-      inView++;
+      if (!inView(s, c.w, c.h, x, y)) continue;
+      seen++;
       let n = 0;
       for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) n += ends.get(`${Math.round(x * 5e3) + dx},${Math.round(y * 5e3) + dy}`) ?? 0;
       if (n === 2) joined++;
     }
-    expect(inView).toBeGreaterThan(4);
-    expect(joined).toBe(inView);
+    expect(seen).toBeGreaterThan(4);
+    expect(joined).toBe(seen);
   }
   expect(last).toBeGreaterThan(6.4);
+  // the hint says only what is on screen: no closed loops here
+  await expect(page.getByTestId('mx-key')).toHaveText(/^Thick lines are still open at level \d+\.$/);
   // the work does not grow with the level
   expect(Math.max(...counts)).toBeLessThan(250_000);
   expect(Math.max(...counts.slice(8)) / Math.min(...counts.slice(8))).toBeLessThan(1.5);
@@ -254,7 +265,6 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   expect(worst).toBeLessThan(2e-5);
 
   // no cracks: every outline point in view is also an outline point of a neighbouring supertile
-  const scale = s.unit * Math.pow(SCALE, -s.t);
   const cell = (v: number): number => Math.round(v * 2e4);
   const owners = new Map<string, Set<string>>();
   const outline = all.filter((g) => g.kind === 'outline');
@@ -265,7 +275,7 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   }
   let seen = 0, shared = 0;
   for (const g of outline) for (const [x, y] of [[g.at[0], g.at[1]], [g.at[2], g.at[3]]]) {
-    if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
+    if (!inView(s, c.w, c.h, x, y)) continue;
     seen++;
     const who = new Set<string>();
     for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const o of owners.get(`${cell(x) + dx},${cell(y) + dy}`) ?? []) who.add(o);
@@ -275,6 +285,72 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   expect(shared).toBe(seen);
   expect(errors).toEqual([]);
 });
+
+for (const [name, query, switches] of [['the infinite line', '?rule=128&combo=010100000', [1, 2, 3, 4]], ['023468 · 110000001', '?rule=023468&combo=110000001', [1, 2]]] as const) {
+  test(`nothing jumps at a level switch: ${name}`, async ({ page }) => {
+    test.setTimeout(LONG * 4);
+    const errors = await open(page, query);
+    const c = await centre(page, 0.62, 0.4);
+    await page.mouse.move(c.x, c.y);
+    let level = 0;
+    const to = async (target: number): Promise<void> => { await page.mouse.wheel(0, (target - level) / WHEEL); level = target; await settled(page); };
+    const shot = async (): Promise<string> => (await page.getByTestId('mx-canvas').screenshot()).toString('base64');
+    for (const L of switches) {
+      await to(L - 0.00002);
+      const before = await snap(page), a = await shot();
+      await to(L + 0.00002);
+      const after = await snap(page), b = await shot();
+      expect(before.L).toBe(L - 1);
+      expect(after.L).toBe(L);
+      // the frames differ by a turn, and the view is turned to match
+      expect(Math.abs(Math.sin(after.turn - before.turn))).toBeGreaterThan(0.05);
+      // compared in the page: the two pictures, and the old picture under the middle of every strand segment of the new level
+      const d = await page.evaluate(async ([x, y, scaleBase]) => {
+        const load = async (b64: string) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const cv = document.createElement('canvas');
+          cv.width = img.width; cv.height = img.height;
+          const g = cv.getContext('2d')!;
+          g.drawImage(img, 0, 0);
+          return { w: img.width, h: img.height, d: g.getImageData(0, 0, img.width, img.height).data };
+        };
+        const A = await load(x as string), B = await load(y as string);
+        let moved = 0, ink = 0;
+        for (let i = 4 * A.w * 50; i < 4 * A.w * (A.h - 70); i += 4) {
+          if (Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]) > 90) moved++;
+          if (A.d[i] + A.d[i + 1] + A.d[i + 2] < 600) ink++;
+        }
+        const h = window.__metaExplorer!, cam = h.camera!, scale = h.unit * Math.pow(scaleBase as number, -h.t), turn = h.turn;
+        const at = (P: typeof A, px: number, py: number): number[] => { const i = 4 * (Math.floor(py) * P.w + Math.floor(px)); return [P.d[i], P.d[i + 1], P.d[i + 2]]; };
+        let tried = 0, same = 0;
+        for (const g of h.sample(Infinity, 'strand')) {
+          const dx = ((g.at[0] + g.at[2]) / 2 - cam.x) * scale, dy = ((g.at[1] + g.at[3]) / 2 - cam.y) * scale;
+          const px = A.w / 2 + Math.cos(turn) * dx - Math.sin(turn) * dy, py = A.h / 2 - (Math.sin(turn) * dx + Math.cos(turn) * dy);
+          if (px < 5 || py < 55 || px > A.w - 5 || py > A.h - 75) continue;
+          tried++;
+          // within a pixel: the two levels draw one curve through different vertices (SPEC, "Drawing resolution")
+          const q = at(B, px, py);
+          let hit = false;
+          for (const ex of [-1, 0, 1]) for (const ey of [-1, 0, 1]) {
+            const p = at(A, px + ex, py + ey);
+            if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) < 120) hit = true;
+          }
+          if (hit) same++;
+        }
+        return { moved, ink, tried, same };
+      }, [a, b, SCALE] as const);
+      expect(d.ink).toBeGreaterThan(5000);
+      // a turned picture would change about twice its ink; what changes here is the anti-aliased rims of lines
+      expect(d.moved).toBeLessThan(0.2 * d.ink);
+      // every line of the new level was there before, in the same colour
+      expect(d.tried).toBeGreaterThan(40);
+      expect(d.same / d.tried).toBeGreaterThan(0.995);
+    }
+    expect(errors).toEqual([]);
+  });
+}
 
 test('drag pans; wheeling out and back returns to the same camera', async ({ page }) => {
   test.setTimeout(LONG * 3);
@@ -416,6 +492,7 @@ test('023468 stops zooming out where the borders get too big, and says so', asyn
   expect(mid.stats.minLineOpacity).toBeCloseTo(1 - mid.t, 12);
   expect(mid.stats.closed).toBeGreaterThan(0);
   await expect(page.getByTestId('mx-capped')).toHaveCount(0);
+  await expect(page.getByTestId('mx-key')).toContainText('Each closed loop has its own colour.');
   expect(errors).toEqual([]);
 });
 

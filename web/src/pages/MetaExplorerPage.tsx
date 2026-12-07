@@ -144,7 +144,7 @@ export default function MetaExplorerPage(): JSX.Element {
         readoutRef.current.dataset.level = String(s.level);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.capped !== s.capped || last.far !== s.far || last.openAt !== s.openAt || last.error !== s.error) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.capped !== s.capped || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -199,7 +199,13 @@ export default function MetaExplorerPage(): JSX.Element {
           {state?.capped != null ? <p className="mx-note is-warn" data-testid="mx-capped">Zoom-out stops at level {state.capped}: the next hexagons have more than {DRAW_BUDGET} crossings each.</p> : null}
           {state?.far ? <p className="mx-note is-warn" data-testid="mx-far">Too far from the first tile to go further here.</p> : null}
         </div>
-        <p className="mx-key" data-testid="mx-key">Each closed loop has its own colour. Thick lines are still open at level {state?.openAt ?? 0}.</p>
+        {state && (state.open || state.closed) ? (
+          <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed}>
+            {state.closed ? 'Each closed loop has its own colour.' : null}
+            {state.open && state.closed ? ' ' : null}
+            {state.open ? `Thick lines are still open at level ${state.openAt}.` : null}
+          </p>
+        ) : null}
       </div>
 
       <section className="mx-cache-sec" aria-labelledby="mx-cache-h">

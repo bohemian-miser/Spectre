@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { HEX_TYPES } from '../../../../core';
 import { linkOf, nodeKey, parentOf } from '../../address';
 import { LINE_COMBO, LINE_RULE } from '../../line';
+import { linePoint } from '../../curves';
 import { frameAt, type Camera } from '../../scene';
+import { SCALE } from '../../shape';
 import { MetaTiling } from '../../tiling';
 import { DRAW_BUDGET, MetaEngine, type Instance, type PackedMesh } from '../engine';
 import { localCluster } from '../local';
@@ -115,16 +117,90 @@ describe('the camera on the page is the module\'s camera', () => {
     }
   }, SLOW);
 
-  it('a level boundary reads the same from both tracks', () => {
-    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, samples: 6 });
-    engine.reanchor(0.5, { x: 0, y: 0 }, { x: -200, y: 90 });
-    const [a, b] = engine.tracks().entries;
-    expect([a.level, b.level]).toEqual([0, 1]);
-    // the end of level 0's morph, through sim, is level 1 at t = 0: same picture, so the same screen place for the anchor
-    const end = resolveTrack(a, 1 - 1e-12, { x: 0, y: 0 }, UNIT), start = resolveTrack(b, 1, { x: 0, y: 0 }, UNIT);
-    const back = engine.tiling.morph(0).back;
-    expect(back.re * end.x - back.im * end.y + back.cx).toBeCloseTo(start.x, 9);
-    expect(back.im * end.x + back.re * end.y + back.cy).toBeCloseTo(start.y, 9);
+  it('nothing moves on screen at a level switch, wherever the anchor is', () => {
+    for (const [rule, combo] of [[RULE, '110000001'], [LINE_RULE, LINE_COMBO]] as const) {
+      const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 6 });
+      const anchor = { x: -200, y: 90 };
+      expect(engine.reanchor(0.5, { x: 0, y: 0 }, anchor)).toBe(true);
+      for (let L = 0; L < 5; L++) {
+        engine.setLevel(L);
+        const tracks = engine.tracks().entries;
+        const a = tracks.find((e) => e.level === L)!, b = tracks.find((e) => e.level === L + 1);
+        // 023468 is not drawn past level 4
+        if (!b) { expect(L).toBeGreaterThanOrEqual(3); break; }
+        // the frames are turned against each other; were the view not turned too, the picture would jump
+        expect(Math.abs(Math.sin(b.turn - a.turn))).toBeGreaterThan(0.05);
+        const end = resolveTrack(a, L + 1 - 1e-12, anchor, UNIT), start = resolveTrack(b, L + 1, anchor, UNIT);
+        const back = engine.tiling.morph(L).back;
+        const screen = (turn: number, cam: Camera, scale: number, x: number, y: number): [number, number] => {
+          const dx = (x - cam.x) * scale, dy = (y - cam.y) * scale;
+          return [Math.cos(turn) * dx - Math.sin(turn) * dy, Math.sin(turn) * dx + Math.cos(turn) * dy];
+        };
+        for (const [x, y] of [[0, 0], [3.2, -1.1], [-7, 4.5], [a.q.x, a.q.y]]) {
+          const before = screen(a.turn, end, UNIT / SCALE, x, y);
+          const after = screen(b.turn, start, UNIT, back.re * x - back.im * y + back.cx, back.im * x + back.re * y + back.cy);
+          expect(Math.hypot(before[0] - after[0], before[1] - after[1])).toBeLessThan(1e-6);
+        }
+        // and the anchor is where it was put
+        const at = screen(a.turn, end, UNIT / SCALE, a.q.x, a.q.y);
+        expect(Math.hypot(at[0] - anchor.x, at[1] - anchor.y)).toBeLessThan(1e-6);
+      }
+    }
+  }, SLOW);
+});
+
+describe('a whole level is the plain metatile view', () => {
+  it.each([['the line', LINE_RULE, LINE_COMBO, [0, 1, 2, 3, 6]], ['023468 · 110000001', RULE, '110000001', [0, 1, 2]]] as const)('%s: at t = 0 every drawn line lies on a line of a level-L metatile, and every metatile line is drawn', (_n, rule, combo, levels) => {
+    const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 24 });
+    for (const L of levels) {
+      engine.setLevel(L);
+      // the level-L metatiles, each line sampled closely
+      const cellOf = (x: number, y: number): string => `${Math.round(x * 50)},${Math.round(y * 50)}`;
+      const view = new Set<string>();
+      const pt = [0, 0];
+      const tiles = engine.tiling.tiles(L, 0, 0, 9);
+      let metaLines = 0;
+      for (const m of tiles) for (const l of m.lines) {
+        metaLines++;
+        for (let k = 0; k <= 400; k++) { linePoint(l.shape, k / 400, pt, 0); view.add(cellOf(pt[0], pt[1])); }
+      }
+      const near = (set: Set<string>, x: number, y: number): boolean => {
+        const cx = Math.round(x * 50), cy = Math.round(y * 50);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (set.has(`${cx + dx},${cy + dy}`)) return true;
+        return false;
+      };
+      // what is drawn at t = 0
+      const drawn = new Set<string>();
+      let points = 0, off = 0, pieces = 0;
+      for (const p of engine.around(L, { level: L, x: 0, y: 0 }, 1400, 900)) {
+        const inst = engine.instance(L, p), mesh = engine.mesh(L, p.node.type);
+        for (const kind of ['strand', 'loop'] as const) {
+          const r = kind === 'strand' ? mesh.strands : mesh.loops;
+          for (let i = r.start; i < r.start + r.count; i++) {
+            const g = sampleSegment(mesh, inst, kind, i, 0);
+            for (let k = 0; k <= 4; k++) drawn.add(cellOf(g.at[0] + ((g.at[2] - g.at[0]) * k) / 4, g.at[1] + ((g.at[3] - g.at[1]) * k) / 4));
+            if (Math.hypot(g.at[0], g.at[1]) > 6) continue;
+            points++;
+            if (!near(view, g.at[0], g.at[1])) off++;
+          }
+        }
+        pieces += localCluster(engine.borders, L, p.node.type, 2).strands.reduce((n, st) => n + st.pieces.length, 0);
+      }
+      expect(points).toBeGreaterThan(1000);
+      expect(off).toBe(0);
+      // every metatile line, near the middle, is under something drawn
+      let missing = 0, looked = 0;
+      for (const m of tiles) for (const l of m.lines) for (let k = 0; k <= 40; k++) {
+        linePoint(l.shape, k / 40, pt, 0);
+        if (Math.hypot(pt[0], pt[1]) > 5) continue;
+        looked++;
+        if (!near(drawn, pt[0], pt[1])) missing++;
+      }
+      expect(looked).toBeGreaterThan(500);
+      expect(missing).toBe(0);
+      expect(metaLines).toBeGreaterThan(20);
+      expect(pieces).toBeGreaterThan(metaLines);
+    }
   }, SLOW);
 });
 

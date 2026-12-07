@@ -17,6 +17,7 @@ layout(location = 4) in vec4 iTo;
 layout(location = 5) in float iBase;
 uniform float uT;
 uniform vec2 uCam;
+uniform vec2 uTurn;
 uniform float uScale;
 uniform vec2 uHalf;
 uniform float uWidth;
@@ -30,9 +31,10 @@ out float vLen;
 out float vHalf;
 out vec3 vColour;
 vec2 place(vec4 m, vec2 p) { return vec2(m.x * p.x - m.y * p.y + m.z, m.y * p.x + m.x * p.y + m.w); }
+vec2 screen(vec2 p) { vec2 v = (p - uCam) * uScale; return vec2(uTurn.x * v.x - uTurn.y * v.y, uTurn.y * v.x + uTurn.x * v.y); }
 void main() {
-  vec2 a = (mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT) - uCam) * uScale;
-  vec2 b = (mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT) - uCam) * uScale;
+  vec2 a = screen(mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT));
+  vec2 b = screen(mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT));
   float w = uWidth;
   vec3 colour = uColour.rgb;
   if (uLines == 1) {
@@ -91,6 +93,8 @@ export interface DrawArgs {
   readonly t: number;
   readonly x: number;
   readonly y: number;
+  /** The angle the frame is drawn at, in radians. */
+  readonly turn: number;
   /** CSS pixels per unit, and the canvas size in CSS pixels. */
   readonly scale: number;
   readonly width: number;
@@ -149,7 +153,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(program)));
   const U = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
   const u = {
-    t: U('uT'), cam: U('uCam'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
+    t: U('uT'), cam: U('uCam'), turn: U('uTurn'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
     lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
   };
   const levels = new Map<number, LevelStore>();
@@ -250,6 +254,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.uniform1f(u.t, a.t);
     gl.uniform2f(u.cam, a.x, a.y);
+    gl.uniform2f(u.turn, Math.cos(a.turn), Math.sin(a.turn));
     gl.uniform1f(u.scale, a.scale * a.dpr);
     gl.uniform2f(u.half, W / 2, H / 2);
     gl.uniform3f(u.back, k.back[0], k.back[1], k.back[2]);

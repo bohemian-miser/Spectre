@@ -21,7 +21,7 @@ import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
 /** Segments each child line is drawn with. */
-export const SAMPLES = 12;
+export const SAMPLES = 16;
 /** The view's centre may be this far from the first tile, in units of the level shown. */
 export const PAN_LIMIT = 3000;
 /** How close to the next level a camera may come while that level is not entered. */
@@ -41,6 +41,9 @@ export interface ViewState {
   readonly far: boolean;
   /** Strands still open at this level are drawn as open. */
   readonly openAt: number;
+  /** Whether the supertiles loaded for this level have open strands, and lines on closed circuits. */
+  readonly open: boolean;
+  readonly closed: boolean;
   readonly error: string | null;
 }
 
@@ -52,6 +55,8 @@ export interface MetaHook {
   readonly unit: number;
   readonly samples: number;
   readonly camera: Camera | null;
+  /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
+  readonly turn: number;
   readonly level: number;
   readonly t: number;
   /** Vertices sent to the GPU in the last frame. */
@@ -75,7 +80,7 @@ export interface MetaHook {
   sample(n: number, kind?: Kind): SegmentSample[];
 }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, capped: null, far: false, openAt: 0, error: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, capped: null, far: false, openAt: 0, open: false, closed: false, error: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -131,11 +136,11 @@ export class MetaView {
   ) {
     this.look = look;
     this.renderer = createMetaRenderer(canvas);
-    const r = host.getBoundingClientRect();
+    const r = canvas.getBoundingClientRect();
     this.width = Math.max(1, r.width); this.height = Math.max(1, r.height);
     this.unit = Math.round(Math.min(150, Math.max(70, Math.min(this.width, this.height) / 4.5)));
     this.observer = new ResizeObserver(() => {
-      const b = host.getBoundingClientRect();
+      const b = canvas.getBoundingClientRect();
       this.width = Math.max(1, b.width); this.height = Math.max(1, b.height);
       this.invalidate();
     });
@@ -225,7 +230,7 @@ export class MetaView {
 
   /** Where a point of the page is, in pixels from the centre of the view, y up. */
   private at(clientX: number, clientY: number): Pt {
-    const b = this.host.getBoundingClientRect();
+    const b = this.canvas.getBoundingClientRect();
     return { x: clientX - b.left - b.width / 2, y: -(clientY - b.top - b.height / 2) };
   }
 
@@ -366,8 +371,8 @@ export class MetaView {
     const scale = this.unit * Math.pow(SCALE, -t);
     if (this.camera && !this.pending) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
-      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look })
-      : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
+      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look })
+      : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
     const moved = this.level !== before || this.glide !== null;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
     this.moving = moved;
@@ -386,6 +391,15 @@ export class MetaView {
 
   private emit(waiting = false): void {
     const L = Math.floor(this.level);
+    let open = false, closed = false;
+    const s = this.ready.has(L) ? this.renderer?.levels.get(L) : undefined;
+    if (s) for (const i of s.instances.values()) {
+      const m = s.meshes.get(i.mesh);
+      if (!m) continue;
+      if (i.open > 0) open = true;
+      if (i.open < m.mesh.strandCount || m.mesh.loopCount > 0) closed = true;
+      if (open && closed) break;
+    }
     const next: ViewState = {
       webgl: this.renderer !== null,
       level: this.level, L, t: this.level - L,
@@ -393,10 +407,11 @@ export class MetaView {
       capped: this.capHit && this.cap !== null ? this.cap : null,
       far: this.far,
       openAt: this.openAt,
+      open, closed,
       error: this.error,
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.capped === next.capped && a.far === next.far && a.openAt === next.openAt && a.error === next.error) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.capped === next.capped && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
     this.state = next;
     this.onState(next);
   }
@@ -416,6 +431,7 @@ export class MetaView {
       get unit() { return self.unit; },
       samples: SAMPLES,
       get camera() { return self.camera; },
+      get turn() { return self.tracks.get(Math.floor(self.level))?.turn ?? 0; },
       get level() { return Math.floor(self.level); },
       get t() { return self.level - Math.floor(self.level); },
       get vertexCount() { return self.vertexCount; },
