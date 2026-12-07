@@ -17,6 +17,8 @@ import { findRepeat } from './metaExplorer/view/repeats';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
+/** Where the browser keeps whether the picker's tiles are shown. */
+const TILES_KEY = 'spectre.meta.tiles';
 const START: Choice = { rule: '023468', combo: '110000001' };
 const LINE: Choice = { rule: '128', combo: '010100000' };
 
@@ -199,6 +201,16 @@ export default function MetaExplorerPage(): JSX.Element {
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
   const [showCache, setShowCache] = useState(false);
+  // the picker's tiles can be folded away; the choice is kept for next time where the browser allows
+  const [tiles, setTiles] = useState<boolean>(() => {
+    try { return window.localStorage.getItem(TILES_KEY) !== 'hidden'; } catch { return true; }
+  });
+  const toggleTiles = useCallback(() => {
+    setTiles((on) => {
+      try { window.localStorage.setItem(TILES_KEY, on ? 'hidden' : 'shown'); } catch { /* not kept: the picker still folds */ }
+      return !on;
+    });
+  }, []);
   const [follow, setFollow] = useState(true);
   const [pace, setPace] = useState<number | null>(DEFAULT_PACE);
   const [hold, setHold] = useState(0);
@@ -261,11 +273,13 @@ export default function MetaExplorerPage(): JSX.Element {
 
   return (
     <div className="mx-page">
+      <div className="mx-stage">
       <div className="mx-top">
         <h1>Meta Explorer</h1>
         <span className="mx-now" data-testid="mx-now">{choice.rule} · {choice.combo}</span>
         <button type="button" data-testid="mx-preset-start" aria-pressed={isStart} onClick={() => show(START)}>{START.rule} · {START.combo}</button>
         <button type="button" data-testid="mx-preset-line" aria-pressed={isLine} onClick={() => show(LINE)}>Infinite line: {LINE.rule} · {LINE.combo}</button>
+        <button type="button" data-testid="mx-tiles-toggle" aria-expanded={tiles} onClick={toggleTiles}>{tiles ? 'Hide tiles' : 'Show tiles'}</button>
         {drawable ? null : (
           <span className="mx-undrawn" data-testid="mx-undrawn">
             {picker.subset.length > 0 && !TAIL_FREE.has(pickedRule) ? 'This rule leaves loose ends; the picture stays on the last combination.' : 'Some tile has no pairing yet; the picture stays on the last combination.'}
@@ -280,6 +294,7 @@ export default function MetaExplorerPage(): JSX.Element {
           families={HEX}
           nonCrossingOnly
           tilesInRow
+          tiles={tiles}
           onChange={(next) => {
             const matching = normalizeMatchingVector('hex', next.subset, next.matching);
             setPicker({ subset: next.subset, matching });
@@ -350,6 +365,8 @@ export default function MetaExplorerPage(): JSX.Element {
             {state.open ? `Thick lines are still open at level ${state.openAt}.` : null}
           </p>
         ) : null}
+      </div>
+
       </div>
 
       <section className="mx-cache-sec" aria-labelledby="mx-cache-h">

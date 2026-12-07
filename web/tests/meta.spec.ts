@@ -683,63 +683,6 @@ test('Plain zoom holds the level and the morph: the wheel only scales, panning f
   expect(errors).toEqual([]);
 });
 
-test.describe('Plain zoom, far out', () => {
-  // a small window: the supertiles in view grow with its area and with the square of the zoom, and CI draws them in software
-  test.use({ viewport: { width: 560, height: 520 } });
-
-  test('Plain zoom has no end: out to a fortieth of the size, drawn as it arrives and counted, and back', async ({ page }) => {
-    test.setTimeout(LONG * 8);
-    const errors = await open(page, '?rule=128&combo=010100000');
-    const c = await centre(page);
-    await page.mouse.move(c.x, c.y);
-    await wheel(page, 0.2, 1);
-    const a = await snap(page);
-    await page.getByTestId('mx-zoom-plain').click();
-    // in a window this small the click may have scrolled the page: find the canvas again
-    await page.getByTestId('mx-canvas').scrollIntoViewIfNeeded();
-    const now = await centre(page);
-    await page.mouse.move(now.x, now.y);
-    await settled(page);
-    expect((await snap(page)).plain).toBe(true);
-    // the count is on screen only while the view fills: note every value it shows
-    await page.evaluate(() => {
-      const seen: string[] = [];
-      (window as never as { __drawing: string[] }).__drawing = seen;
-      new MutationObserver(() => {
-        const el = document.querySelector('[data-testid=mx-drawing]');
-        if (el?.textContent && seen[seen.length - 1] !== el.textContent) seen.push(el.textContent);
-      }).observe(document.querySelector('[data-testid=mx-tools]')!, { childList: true, subtree: true, characterData: true });
-    });
-    await page.mouse.wheel(0, Math.log(40) / Math.log(1.0015));
-    const note = page.getByTestId('mx-drawing');
-    await expect.poll(async () => (await snap(page)).unit, { timeout: LONG }).toBeLessThan(a.unit / 39);
-    await settled(page);
-    const tiny = await snap(page);
-    // not refused: the size asked for, the level and the morph as they were, and everything the view takes in
-    expect(tiny.unit).toBeCloseTo(a.unit / 40, 4);
-    expect(tiny.camera.level).toBe(a.camera.level);
-    expect(tiny.t).toBe(a.t);
-    expect(tiny.instanceCount).toBeGreaterThan(40 * a.instanceCount);
-    const shown = await page.evaluate(() => (window as never as { __drawing: string[] }).__drawing);
-    expect(shown.length).toBeGreaterThan(1);
-    for (const text of shown) expect(text).toMatch(/^Drawing [\d,]+ supertiles…$/);
-    const counts = shown.map((text) => Number(text.replace(/[^\d]/g, '')));
-    // it counts up, and ends short of or at what is drawn
-    expect(counts[counts.length - 1]).toBeGreaterThan(counts[0]);
-    expect(counts[counts.length - 1]).toBeLessThanOrEqual(tiny.instanceCount);
-    await expect(note).toHaveCount(0);
-    await expect(page.getByTestId('mx-zoom-end')).toHaveCount(0);
-    console.log(`Plain zoom at a fortieth, ${c.w}×${c.h} canvas: ${tiny.instanceCount} supertiles (${a.instanceCount} at full size), ${tiny.vertexCount} vertices a frame`);
-    // and back in, past the page's own size
-    await page.mouse.wheel(0, -Math.log(60) / Math.log(1.0015));
-    await settled(page);
-    const big = await snap(page);
-    expect(big.unit).toBeCloseTo(a.unit * 1.5, 3);
-    expect(big.instanceCount).toBeLessThan(a.instanceCount + 5);
-    expect(big.camera.level).toBe(a.camera.level);
-    expect(errors).toEqual([]);
-  });
-});
 
 test('the cache panel: every level kept, the tile first, earliest labels, and columns that stop once levels repeat', async ({ page }) => {
   test.setTimeout(LONG * 5);
@@ -816,4 +759,63 @@ test('the cache panel: every level kept, the tile first, earliest labels, and co
   expect(await tiles.count()).toBe(await num('data-count'));
   await expect(page.locator('.mx-cache__head').first()).toHaveText('tile');
   expect(errors).toEqual([]);
+});
+
+// last in the file: it draws tens of thousands of supertiles, and a browser drawing in software can be slow to start the next test after it
+test.describe('Plain zoom, far out', () => {
+  // a small window: the supertiles in view grow with its area and with the square of the zoom, and CI draws them in software
+  test.use({ viewport: { width: 560, height: 520 } });
+
+  test('Plain zoom has no end: out to a fortieth of the size, drawn as it arrives and counted, and back', async ({ page }) => {
+    test.setTimeout(LONG * 8);
+    const errors = await open(page, '?rule=128&combo=010100000');
+    const c = await centre(page);
+    await page.mouse.move(c.x, c.y);
+    await wheel(page, 0.2, 1);
+    const a = await snap(page);
+    await page.getByTestId('mx-zoom-plain').click();
+    // in a window this small the click may have scrolled the page: find the canvas again
+    await page.getByTestId('mx-canvas').scrollIntoViewIfNeeded();
+    const now = await centre(page);
+    await page.mouse.move(now.x, now.y);
+    await settled(page);
+    expect((await snap(page)).plain).toBe(true);
+    // the count is on screen only while the view fills: note every value it shows
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      (window as never as { __drawing: string[] }).__drawing = seen;
+      new MutationObserver(() => {
+        const el = document.querySelector('[data-testid=mx-drawing]');
+        if (el?.textContent && seen[seen.length - 1] !== el.textContent) seen.push(el.textContent);
+      }).observe(document.querySelector('[data-testid=mx-tools]')!, { childList: true, subtree: true, characterData: true });
+    });
+    await page.mouse.wheel(0, Math.log(40) / Math.log(1.0015));
+    const note = page.getByTestId('mx-drawing');
+    await expect.poll(async () => (await snap(page)).unit, { timeout: LONG }).toBeLessThan(a.unit / 39);
+    await settled(page);
+    const tiny = await snap(page);
+    // not refused: the size asked for, the level and the morph as they were, and everything the view takes in
+    expect(tiny.unit).toBeCloseTo(a.unit / 40, 4);
+    expect(tiny.camera.level).toBe(a.camera.level);
+    expect(tiny.t).toBe(a.t);
+    expect(tiny.instanceCount).toBeGreaterThan(40 * a.instanceCount);
+    const shown = await page.evaluate(() => (window as never as { __drawing: string[] }).__drawing);
+    expect(shown.length).toBeGreaterThan(1);
+    for (const text of shown) expect(text).toMatch(/^Drawing [\d,]+ supertiles…$/);
+    const counts = shown.map((text) => Number(text.replace(/[^\d]/g, '')));
+    // it counts up, and ends short of or at what is drawn
+    expect(counts[counts.length - 1]).toBeGreaterThan(counts[0]);
+    expect(counts[counts.length - 1]).toBeLessThanOrEqual(tiny.instanceCount);
+    await expect(note).toHaveCount(0);
+    await expect(page.getByTestId('mx-zoom-end')).toHaveCount(0);
+    console.log(`Plain zoom at a fortieth, ${c.w}×${c.h} canvas: ${tiny.instanceCount} supertiles (${a.instanceCount} at full size), ${tiny.vertexCount} vertices a frame`);
+    // and back in, past the page's own size
+    await page.mouse.wheel(0, -Math.log(60) / Math.log(1.0015));
+    await settled(page);
+    const big = await snap(page);
+    expect(big.unit).toBeCloseTo(a.unit * 1.5, 3);
+    expect(big.instanceCount).toBeLessThan(a.instanceCount + 5);
+    expect(big.camera.level).toBe(a.camera.level);
+    expect(errors).toEqual([]);
+  });
 });

@@ -20,6 +20,9 @@ export type ToWorker =
   /** Where the view is, for a link to the Explorer: the camera as in `view`. Answered with `where`. */
   | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt; readonly unit: number };
 
+/** The trail as far as it has been walked, over the levels the page holds, in those levels' frames. */
+export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] };
+
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
   | { readonly type: 'tracks'; readonly anchor: number; readonly ok: boolean; readonly tracks: Tracks }
@@ -34,14 +37,15 @@ export type FromWorker =
   /**
    * The root has moved: every coordinate the page holds is in an old frame.
    * The tracks and, for each level the page has, all its supertiles, to be
-   * taken in together so that no frame mixes the two.
+   * taken in together so that no frame mixes the two; with them the trail,
+   * which is drawn in the same frames.
    */
-  | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[] }
+  | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[]; readonly trail: TrailMessage | null }
   | { readonly type: 'ready'; readonly level: number; readonly seq: number }
   | { readonly type: 'cache'; readonly items: readonly CachedMetatile[] }
   | { readonly type: 'idle'; readonly seq: number }
   /** The trail over the supertiles the page holds, for the level shown and those either side; `walk` is the last walk answered. `id` 0: no trail. */
-  | { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] }
+  | TrailMessage
   /**
    * `view`: a tile under the middle of the view as an Explorer world (`exact` false: a tile of the supertile there, not the one under the middle);
    * null if out of reach. `trace`: the tile the trail starts on as a world, and the Explorer's trace seed in it; null with no trail.
