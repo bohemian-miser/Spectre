@@ -74,17 +74,18 @@ The level-(L + 1) frame lies over the level-L frame by a similarity
   when they have hand −1. |a| = SCALE and its angle is ∓5.905°. This is the
   limit of the substitution's own inflation, read off the supertiles' key
   points.
-- u is a power of e^(iπ/3). The lattice has that symmetry, so u only
-  accounts for how the chain's two supertiles happen to be turned. It is the
-  power that puts the six corners of the chain's level-(L + 1) hexagon
-  nearest the corners of its cluster.
-- c is chosen so that, over the chain's level-(L + 1) supertile and the two
-  rings of supertiles round it (19 in all), the hexagons sit on average on
-  the mean of their children's centres.
+- u is a power of e^(iπ/3): the turn of the chain's cluster in the level-L
+  frame.
+- c puts the hexagon of the chain's level-(L + 1) supertile at the point of
+  its own cluster that its address gives (`canonical.ts`,
+  `centreInCluster`). The same rule then holds for every supertile of the
+  level, so `sim` is the same map whichever supertile the chain is rooted
+  at.
 
-Measured over six chains and four levels, no hexagon within 16 cells of the
-chain is more than 1.6 child sides from the mean of its children's centres.
-That this stays bounded at any distance is not proved here.
+`CANONICAL.md` has the formula, the proof that it is the only placement
+that does not depend on a root, and the bounds: no hexagon is more than
+1.134 child sides from the mean of its children's centres, at any distance
+and any level.
 
 ### Switching level
 
@@ -261,8 +262,9 @@ number of levels and back gives the same camera bit for bit.
 **Reach.** A layout is built outward from the chain's supertile, so the cost
 of a view grows with its distance from the chain at that level, and with
 SCALE per level when zooming in far from the chain. Re-basing the chain on
-the supertile under the camera is not implemented; it would also move `c`,
-and so shift mid-morph pictures by up to a child side or so.
+the supertile under the camera is not implemented. It moves no picture:
+`sim` does not depend on the root, and the frames change by lattice motions
+(`canonical.ts`, `chainThrough`).
 
 ## 7. Edge cases
 
@@ -331,6 +333,7 @@ The tests compare points on the curves.
 | `lattice.ts` | the hexagon lattice in integers: points, motions, `edgeEnds`, `crossingOn`, `inGap` |
 | `borders.ts` | `Borders(rule, combination)`: `state(level)`, `composition(level, type)`, `lines`, `circuits` |
 | `shape.ts` | `SCALE`, `INFLATION`, `handAt`, `clusterShape(type, hand)`, `Sim` |
+| `canonical.ts` | `canonicalSim`, `internal`, `centreInCluster`, `hexagonInCluster`, `positionOf`, `chainThrough`: a hexagon's place from its address (`CANONICAL.md`) |
 | `layout.ts` | `Layout(chain, level)`: `within(x, y, radius)`, `byKey`, `byCell`, `sim` |
 | `curves.ts` | `lineShape`, `linePoint` |
 | `cluster.ts` | `buildCluster` → `MorphCluster`: `from`, `to`, `tris`, `sides`, `crossings`, `cells`, `inner`, `strands`, `loops`; `carry` |
