@@ -70,6 +70,8 @@ export interface MetaHook {
   readonly edges: boolean;
   /** Milliseconds between frames while the picture was moving; `clearFrames` empties it. */
   readonly frames: readonly number[];
+  /** Milliseconds of this thread spent in each of those frames: camera, uniforms and draw calls. */
+  readonly frameCpu: readonly number[];
   clearFrames(): void;
   /** Per level: milliseconds to build its meshes and to place its supertiles, and their sizes. */
   readonly builds: Readonly<Record<number, BuildNote>>;
@@ -120,6 +122,7 @@ export class MetaView {
   private camera: Camera | null = null;
   private vertexCount = 0;
   private frames: number[] = [];
+  private cpu: number[] = [];
   private builds: Record<number, BuildNote> = {};
   private cached: readonly CachedMetatile[] = [];
   private readonly pointers = new Map<number, Pt>();
@@ -338,6 +341,7 @@ export class MetaView {
 
   private frame(now: number): void {
     if (!this.renderer) return;
+    const started = performance.now();
     const before = this.level;
     if (this.glide) {
       const k = Math.min(1, Math.max(0, (now - this.glide.start) / 260));
@@ -375,6 +379,7 @@ export class MetaView {
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
     const moved = this.level !== before || this.glide !== null;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
+    if (moved) { this.cpu.push(performance.now() - started); if (this.cpu.length > 2000) this.cpu.shift(); }
     this.moving = moved;
     this.lastFrame = now;
     this.emit(waiting);
@@ -442,7 +447,8 @@ export class MetaView {
       get far() { return self.far; },
       get edges() { return self.edges; },
       get frames() { return self.frames; },
-      clearFrames() { self.frames = []; },
+      get frameCpu() { return self.cpu; },
+      clearFrames() { self.frames = []; self.cpu = []; },
       get builds() { return self.builds; },
       get cached() { return self.cached; },
       stats() {
