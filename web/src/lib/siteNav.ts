@@ -347,6 +347,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'See which edge a strand leaves a supertile by, for each edge it enters on.',
   },
   {
+    id: 'meta',
+    label: 'Meta Explorer',
+    short: 'Meta',
+    entry: 'meta.html',
+    status: 'ready',
+    added: '2026-12-07',
+    blurb: 'Zoom out through the hexagon tiling and watch each cluster of hexagons become one hexagon.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',

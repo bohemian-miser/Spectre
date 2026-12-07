@@ -1,0 +1,465 @@
+import { expect, test, type Page } from '@playwright/test';
+import { Borders, MetaTiling, SCALE, frameAt, seededChain, type Camera } from '../src/pages/metaExplorer';
+import type { MetaHook } from '../src/pages/metaExplorer/view/metaView';
+import type { SegmentSample } from '../src/pages/metaExplorer/view/sample';
+
+/**
+ * Meta Explorer: the page draws the module's geometry with WebGL, and every
+ * control drives it. The checks read `window.__metaExplorer`, which gives
+ * the positions worked out from the floats the GPU has, and compare them
+ * with the module run here, in Node, for the same camera; and they read the
+ * canvas's pixels where those positions say a line is.
+ */
+test.use({
+  viewport: { width: 1100, height: 820 },
+  launchOptions: {
+    ...(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {}),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  },
+});
+
+const LONG = 120_000;
+const WHEEL = Math.log(1.0015) / Math.log(SCALE);
+declare global { interface Window { __metaExplorer?: MetaHook } }
+
+interface Snap { camera: Camera; L: number; t: number; unit: number; samples: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; capped: number | null }
+
+const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
+  const h = window.__metaExplorer!;
+  return { camera: h.camera!, L: h.level, t: h.t, unit: h.unit, samples: h.samples, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), capped: h.capped };
+});
+const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
+  page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
+
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(() => { const h = window.__metaExplorer; return !!h && h.camera !== null && h.vertexCount > 0 && !h.busy; }, null, { timeout: LONG });
+  // two frames, so that what was last sent is drawn
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
+}
+
+async function open(page: Page, query = ''): Promise<string[]> {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text()) && !m.location().url.endsWith('favicon.ico')) errors.push(m.text()); });
+  await page.goto(`meta.html${query}`);
+  await settled(page);
+  return errors;
+}
+
+/** The middle of the canvas, where the wheel is turned. */
+async function centre(page: Page, fx = 0.5, fy = 0.5): Promise<{ x: number; y: number; w: number; h: number }> {
+  const b = (await page.getByTestId('mx-canvas').boundingBox())!;
+  return { x: b.x + b.width * fx, y: b.y + b.height * fy, w: b.width, h: b.height };
+}
+
+/** Wheel by a number of levels in steps, waiting for each to be drawn. */
+async function wheel(page: Page, levels: number, steps: number): Promise<void> {
+  for (let i = 0; i < steps; i++) {
+    await page.mouse.wheel(0, levels / steps / WHEEL);
+    await settled(page);
+  }
+}
+
+interface Pixels { at(x: number, y: number): [number, number, number]; differs(o: Pixels): boolean; readonly w: number; readonly h: number; readonly rgba: number[] }
+
+/** The canvas's pixels, as the browser shows them. `differs` leaves out the strips the tools and the key lie over. */
+async function pixels(page: Page): Promise<Pixels> {
+  const raw = await page.getByTestId('mx-canvas').screenshot();
+  const data = await page.evaluate(async (b64) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${b64}`;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    return { w: img.width, h: img.height, rgba: Array.from(g.getImageData(0, 0, img.width, img.height).data) };
+  }, raw.toString('base64'));
+  return {
+    ...data,
+    differs: (o) => {
+      if (o.w !== data.w || o.h !== data.h) return true;
+      for (let i = 4 * data.w * 50; i < 4 * data.w * (data.h - 70); i++) if (data.rgba[i] !== o.rgba[i]) return true;
+      return false;
+    },
+    at: (x, y) => { const i = 4 * (Math.round(y) * data.w + Math.round(x)); return [data.rgba[i], data.rgba[i + 1], data.rgba[i + 2]]; },
+  };
+}
+
+const moduleFrame = (s: Snap, w: number, h: number) =>
+  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.samples), s.camera, w, h, s.unit);
+
+test('loads and draws, with no console errors', async ({ page }) => {
+  test.setTimeout(LONG * 2);
+  const errors = await open(page);
+  const s = await snap(page);
+  expect(s.rule).toBe('023468');
+  expect(s.combo).toBe('110000001');
+  expect(s.camera).toEqual({ level: 0, x: 0, y: 0 });
+  expect(s.vertexCount).toBeGreaterThan(1000);
+  await expect(page.getByTestId('mx-readout')).toHaveText('level 0 → 1, 0%');
+  await expect(page.getByTestId('mx-now')).toHaveText('023468 · 110000001');
+  await expect(page).toHaveURL(/rule=023468&combo=110000001/);
+  // the site's menu lists the page
+  await expect(page.locator('.site-header')).toContainText('Meta');
+
+  // the canvas has lines where the hook says strands are
+  const c = await centre(page);
+  const px = await pixels(page);
+  const back = px.at(3, c.h - 60);
+  const scale = s.unit * Math.pow(SCALE, -s.t);
+  let on = 0, tried = 0;
+  for (const g of await sample(page, -1, 'strand')) {
+    const x = c.w / 2 + ((g.at[0] + g.at[2]) / 2 - s.camera.x) * scale, y = c.h / 2 - ((g.at[1] + g.at[3]) / 2 - s.camera.y) * scale;
+    if (x < 5 || y < 50 || x > c.w - 5 || y > c.h - 50) continue;
+    tried++;
+    const p = px.at(x, y);
+    if (Math.abs(p[0] - back[0]) + Math.abs(p[1] - back[1]) + Math.abs(p[2] - back[2]) > 60) on++;
+  }
+  expect(tried).toBeGreaterThan(20);
+  expect(on).toBe(tried);
+  expect(errors).toEqual([]);
+});
+
+test('the infinite line: zoom out through six levels and it stays one line, nothing fading', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page);
+  await page.getByTestId('mx-preset-line').click();
+  await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '010100000');
+  await settled(page);
+  const c = await centre(page, 0.55, 0.5);
+  await page.mouse.move(c.x, c.y);
+  const counts: number[] = [], instances: number[] = [];
+  let last = -1;
+  for (let step = 0; step <= 26; step++) {
+    if (step > 0) await wheel(page, 0.25, 1);
+    const s = await snap(page);
+    expect(s.combo).toBe('010100000');
+    expect(s.camera.level).toBeGreaterThan(last);
+    last = s.camera.level;
+    expect(s.camera.level).toBeCloseTo(step * 0.25, 5);
+    await expect(page.getByTestId('mx-readout')).toHaveText(`level ${s.L} → ${s.L + 1}, ${Math.min(99, Math.floor(s.t * 100 + 1e-7))}%`);
+    // every strand is open, none is a closed loop, and no line is drawn at less than full opacity
+    expect(s.stats.strands).toBeGreaterThan(50);
+    expect(s.stats.open).toBe(s.stats.strands);
+    expect(s.stats.closed).toBe(0);
+    expect(s.stats.fading).toBe(0);
+    expect(s.stats.minLineOpacity).toBe(1);
+    const strands = await sample(page, -1, 'strand');
+    expect(strands.every((g) => g.open && g.opacity === 1)).toBe(true);
+    expect(await sample(page, -1, 'loop')).toEqual([]);
+    counts.push(s.vertexCount); instances.push(s.instanceCount);
+
+    // one line: inside the view, every end of a strand piece meets exactly one other end
+    const scale = s.unit * Math.pow(SCALE, -s.t);
+    const ends = new Map<string, number>();
+    const first = new Map<string, SegmentSample>(), lastOf = new Map<string, SegmentSample>();
+    for (const g of strands) { const k = `${g.cluster}|${g.line}`; if (!first.has(k)) first.set(k, g); lastOf.set(k, g); }
+    const key = (x: number, y: number): string => `${Math.round(x * 5e3)},${Math.round(y * 5e3)}`;
+    const pts: [number, number][] = [];
+    for (const g of first.values()) pts.push([g.at[0], g.at[1]]);
+    for (const g of lastOf.values()) pts.push([g.at[2], g.at[3]]);
+    for (const [x, y] of pts) ends.set(key(x, y), (ends.get(key(x, y)) ?? 0) + 1);
+    let inView = 0, joined = 0;
+    for (const [x, y] of pts) {
+      if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
+      inView++;
+      let n = 0;
+      for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) n += ends.get(`${Math.round(x * 5e3) + dx},${Math.round(y * 5e3) + dy}`) ?? 0;
+      if (n === 2) joined++;
+    }
+    expect(inView).toBeGreaterThan(4);
+    expect(joined).toBe(inView);
+  }
+  expect(last).toBeGreaterThan(6.4);
+  // the work does not grow with the level
+  expect(Math.max(...counts)).toBeLessThan(250_000);
+  expect(Math.max(...counts.slice(8)) / Math.min(...counts.slice(8))).toBeLessThan(1.5);
+  expect(Math.max(...instances)).toBeLessThan(200);
+  expect(errors).toEqual([]);
+});
+
+test('mid-morph the GPU has the module\'s points, strictly between their ends, and neighbours share their borders', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = await open(page);
+  const c = await centre(page, 0.4, 0.6);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.4, 4);
+  const s = await snap(page);
+  expect(s.L).toBe(1);
+  expect(s.t).toBeGreaterThan(0.3);
+  expect(s.t).toBeLessThan(0.5);
+
+  // every vertex is (1 − t)·from + t·to, and is neither end
+  const all = await sample(page, -1);
+  expect(all.length).toBeGreaterThan(5000);
+  let moved = 0, offLine = 0, atAnEnd = 0, wrongOpacity = 0;
+  for (const g of all) {
+    for (let i = 0; i < 4; i++) {
+      if (Math.abs(g.at[i] - (g.from[i] * (1 - s.t) + g.to[i] * s.t)) > 1e-9) offLine++;
+      if (Math.abs(g.to[i] - g.from[i]) > 1e-3) {
+        moved++;
+        if (!(g.at[i] > Math.min(g.from[i], g.to[i]) && g.at[i] < Math.max(g.from[i], g.to[i]))) atAnEnd++;
+      }
+    }
+    if (g.opacity !== (g.kind === 'inner' ? 1 - s.t : 1)) wrongOpacity++;
+  }
+  expect(moved).toBeGreaterThan(10000);
+  expect(offLine).toBe(0);
+  expect(atAnEnd).toBe(0);
+  expect(wrongOpacity).toBe(0);
+  expect(new Set(all.map((g) => g.kind))).toEqual(new Set(['inner', 'outline', 'strand']));
+
+  // the module, run here for the same camera
+  const frame = moduleFrame(s, c.w, c.h);
+  expect(frame.level).toBe(s.L);
+  expect(frame.t).toBe(s.t);
+  const mine = new Map<string, SegmentSample[]>();
+  for (const g of all) {
+    if (g.kind !== 'strand' && g.kind !== 'outline') continue;
+    const k = g.kind === 'strand' ? `${g.cluster}|s${g.line}` : `${g.cluster}|o`;
+    const list = mine.get(k);
+    if (list) list.push(g); else mine.set(k, [g]);
+  }
+  let worst = 0, lines = 0, points = 0, missing = 0;
+  const nth = new Map<string, number>();
+  for (const l of frame.lines) {
+    if (!l.ends) continue;
+    const n = nth.get(l.cluster) ?? 0;
+    nth.set(l.cluster, n + 1);
+    const segs = mine.get(`${l.cluster}|s${n}`);
+    if (!segs || segs.length !== l.xy.length / 2 - 1) { missing++; continue; }
+    segs.forEach((g, i) => {
+      worst = Math.max(worst,
+        Math.hypot(g.at[0] - s.camera.x - l.xy[2 * i], g.at[1] - s.camera.y - l.xy[2 * i + 1]),
+        Math.hypot(g.at[2] - s.camera.x - l.xy[2 * i + 2], g.at[3] - s.camera.y - l.xy[2 * i + 3]));
+      points += 2;
+    });
+    lines++;
+  }
+  const edgeAt = new Map<string, number>();
+  for (const e of frame.outline) {
+    const segs = mine.get(`${e.cluster}|o`)!;
+    let at = edgeAt.get(e.cluster) ?? 0;
+    for (let i = 0; i + 2 < e.xy.length; i += 2, at++) {
+      worst = Math.max(worst, Math.hypot(segs[at].at[0] - s.camera.x - e.xy[i], segs[at].at[1] - s.camera.y - e.xy[i + 1]), Math.hypot(segs[at].at[2] - s.camera.x - e.xy[i + 2], segs[at].at[3] - s.camera.y - e.xy[i + 3]));
+      points += 2;
+    }
+    edgeAt.set(e.cluster, at);
+  }
+  expect(missing).toBe(0);
+  expect(lines).toBeGreaterThan(100);
+  expect(points).toBeGreaterThan(5000);
+  // the GPU's floats are single precision: a few millionths of a hexagon side, a thousandth of a pixel
+  expect(worst).toBeLessThan(2e-5);
+
+  // no cracks: every outline point in view is also an outline point of a neighbouring supertile
+  const scale = s.unit * Math.pow(SCALE, -s.t);
+  const cell = (v: number): number => Math.round(v * 2e4);
+  const owners = new Map<string, Set<string>>();
+  const outline = all.filter((g) => g.kind === 'outline');
+  for (const g of outline) for (const [x, y] of [[g.at[0], g.at[1]], [g.at[2], g.at[3]]]) {
+    const k = `${cell(x)},${cell(y)}`;
+    const set = owners.get(k);
+    if (set) set.add(g.cluster); else owners.set(k, new Set([g.cluster]));
+  }
+  let seen = 0, shared = 0;
+  for (const g of outline) for (const [x, y] of [[g.at[0], g.at[1]], [g.at[2], g.at[3]]]) {
+    if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
+    seen++;
+    const who = new Set<string>();
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const o of owners.get(`${cell(x) + dx},${cell(y) + dy}`) ?? []) who.add(o);
+    if (who.size >= 2) shared++;
+  }
+  expect(seen).toBeGreaterThan(300);
+  expect(shared).toBe(seen);
+  expect(errors).toEqual([]);
+});
+
+test('drag pans; wheeling out and back returns to the same camera', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = await open(page);
+  const c = await centre(page, 0.6, 0.45);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 0.3, 1);
+  const a = await snap(page);
+  const before = await pixels(page);
+
+  // pan: the camera moves by the drag, in the level's units, and nothing else changes
+  await page.mouse.down();
+  await page.mouse.move(c.x - 180, c.y + 70, { steps: 5 });
+  await page.mouse.up();
+  await settled(page);
+  const b = await snap(page);
+  const scale = a.unit * Math.pow(SCALE, -a.t);
+  expect(b.camera.level).toBe(a.camera.level);
+  expect(b.camera.x - a.camera.x).toBeCloseTo(180 / scale, 5);
+  expect(b.camera.y - a.camera.y).toBeCloseTo(70 / scale, 5);
+  expect(before.differs(await pixels(page))).toBe(true);
+
+  // zoom out more than three levels about the cursor and back in by the same wheel steps
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 0.01, 1);
+  const start = await snap(page);
+  const picture = await pixels(page);
+  const way: Camera[] = [];
+  for (let i = 0; i < 7; i++) { await wheel(page, 0.5, 1); way.push((await snap(page)).camera); }
+  expect(way[6].level).toBeGreaterThan(start.camera.level + 3.4);
+  for (let i = 6; i >= 0; i--) {
+    expect((await snap(page)).camera).toEqual(way[i]);
+    await page.mouse.wheel(0, -0.5 / WHEEL);
+    await settled(page);
+  }
+  const end = await snap(page);
+  expect(end.camera).toEqual(start.camera);
+  expect(picture.differs(await pixels(page))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('the buttons, the edges toggle and the picker each change the picture', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = await open(page);
+  const level = (): Promise<number> => page.evaluate(() => window.__metaExplorer!.camera!.level);
+
+  // zoom buttons, about the centre
+  await page.getByTestId('mx-out').click();
+  await expect.poll(level, { timeout: LONG }).toBeCloseTo(0.5, 9);
+  await settled(page);
+  await expect(page.getByTestId('mx-readout')).toHaveText('level 0 → 1, 50%');
+  await page.getByTestId('mx-out').click();
+  await page.getByTestId('mx-out').click();
+  await expect.poll(level, { timeout: LONG }).toBeCloseTo(1.5, 9);
+  await page.getByTestId('mx-in').click();
+  await expect.poll(level, { timeout: LONG }).toBeCloseTo(1, 9);
+  await settled(page);
+  await expect(page.getByTestId('mx-readout')).toHaveText('level 1 → 2, 0%');
+
+  // the hexagon edges
+  const withEdges = await snap(page);
+  const p0 = await pixels(page);
+  await page.getByTestId('mx-edges').uncheck();
+  await settled(page);
+  const without = await snap(page);
+  expect(without.vertexCount).toBeLessThan(withEdges.vertexCount);
+  expect(new Set((await sample(page, -1)).map((g) => g.kind))).toEqual(new Set(['strand']));
+  const p1 = await pixels(page);
+  expect(p0.differs(p1)).toBe(true);
+  await page.getByTestId('mx-edges').check();
+  await settled(page);
+  expect((await snap(page)).vertexCount).toBe(withEdges.vertexCount);
+  expect(p0.differs(await pixels(page))).toBe(false);
+
+  // reset goes back to the first tile
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await page.mouse.down();
+  await page.mouse.move(c.x + 120, c.y - 60, { steps: 4 });
+  await page.mouse.up();
+  await page.getByTestId('mx-reset').click();
+  await expect.poll(async () => (await snap(page)).camera, { timeout: LONG }).toEqual({ level: 0, x: 0, y: 0 });
+  await settled(page);
+  const home = await pixels(page);
+  const lines0 = (await sample(page, 300, 'strand')).map((g) => g.at);
+
+  // another combination from the picker: other lines
+  await page.getByTestId('mx-pick').click();
+  await page.getByRole('button', { name: 'Theta: next pairing' }).click();
+  await page.getByTestId('shapes-combo-add').click();
+  await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '120000001');
+  await expect(page).toHaveURL(/combo=120000001/);
+  await settled(page);
+  const s = await snap(page);
+  expect(s.combo).toBe('120000001');
+  expect(s.camera).toEqual({ level: 0, x: 0, y: 0 });
+  expect((await sample(page, 300, 'strand')).map((g) => g.at)).not.toEqual(lines0);
+  expect(home.differs(await pixels(page))).toBe(true);
+  // and what is drawn is that combination's frame
+  const frame = moduleFrame(s, c.w, c.h);
+  const strands = await sample(page, -1, 'strand');
+  const firstOf = new Map<string, SegmentSample>();
+  for (const g of strands) if (!firstOf.has(`${g.cluster}|${g.line}`)) firstOf.set(`${g.cluster}|${g.line}`, g);
+  const nth = new Map<string, number>();
+  let checked = 0, off = 0;
+  for (const l of frame.lines) {
+    if (!l.ends) continue;
+    const n = nth.get(l.cluster) ?? 0;
+    nth.set(l.cluster, n + 1);
+    const g = firstOf.get(`${l.cluster}|${n}`)!;
+    off = Math.max(off, Math.hypot(g.at[0] - s.camera.x - l.xy[0], g.at[1] - s.camera.y - l.xy[1]));
+    checked++;
+  }
+  expect(checked).toBeGreaterThan(40);
+  expect(off).toBeLessThan(2e-5);
+  expect(errors).toEqual([]);
+});
+
+test('023468 stops zooming out where the borders get too big, and says so', async ({ page }) => {
+  test.setTimeout(LONG * 5);
+  const errors = await open(page);
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
+  const counts: number[] = [];
+  for (let i = 0; i < 12; i++) { await wheel(page, 0.5, 1); counts.push((await snap(page)).vertexCount); }
+  const s = await snap(page);
+  expect(s.capped).not.toBeNull();
+  expect(s.camera.level).toBeLessThan(s.capped!);
+  expect(s.camera.level).toBeGreaterThan(s.capped! - 1e-6);
+  expect(s.capped!).toBeGreaterThanOrEqual(3);
+  await expect(page.getByTestId('mx-capped')).toContainText(`Zoom-out stops at level ${s.capped}`);
+  expect(Math.max(...counts)).toBeLessThan(6_000_000);
+  // some circuits close inside supertiles on the way and fade
+  await page.mouse.wheel(0, -0.5 / WHEEL);
+  await settled(page);
+  const mid = await snap(page);
+  expect(mid.stats.fading).toBeGreaterThan(0);
+  expect(mid.stats.minLineOpacity).toBeCloseTo(1 - mid.t, 12);
+  expect(mid.stats.closed).toBeGreaterThan(0);
+  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the cache panel compares every cached metatile with every other', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page, '?rule=128&combo=010100000');
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 5.2, 11);
+  await page.getByTestId('mx-cache-toggle').click();
+  const panel = page.getByTestId('mx-cache');
+  const tiles = page.getByTestId('mx-cached');
+  // levels 1 to 7 are cached by now: the morphs 0 → 1 up to 6 → 7
+  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThanOrEqual(63);
+  const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
+  expect(list.length).toBe(Number(await panel.getAttribute('data-count')));
+  const by = new Map(list.map((t) => [t.key, t]));
+  let matches = 0;
+  for (const t of list) {
+    if (t.level < 4) continue;
+    // found by comparing the data: the same as the one two levels down, or as what that one is the same as
+    const two = by.get(`${t.level - 3}.${t.type}`)!;
+    expect(t.sameAs).toBe(two.sameAs || two.key);
+    expect(by.get(t.sameAs)!.pairs).toBe(t.pairs);
+    expect(t.text).toContain(`same as ${t.type} L${by.get(t.sameAs)!.level}`);
+    expect((t.level - by.get(t.sameAs)!.level) % 2).toBe(0);
+    matches++;
+  }
+  expect(matches).toBeGreaterThanOrEqual(36);
+  expect(Number(await panel.getAttribute('data-same'))).toBeGreaterThanOrEqual(matches);
+  // it grows as more levels are reached
+  const count = Number(await panel.getAttribute('data-count'));
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.5, 3);
+  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count);
+
+  // 023468 · 110000001: whatever the comparison finds
+  await page.getByTestId('mx-preset-start').click();
+  await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '110000001');
+  await settled(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.2, 3);
+  await expect.poll(async () => Number(await panel.getAttribute('data-compared')), { timeout: LONG }).toBeGreaterThanOrEqual(18);
+  await expect(page.getByTestId('mx-cache-sum')).toContainText('each compared with every other');
+  expect(await tiles.count()).toBe(Number(await panel.getAttribute('data-count')));
+  expect(errors).toEqual([]);
+});
