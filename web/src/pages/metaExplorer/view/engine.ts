@@ -28,7 +28,7 @@ import { SCALE } from '../shape';
 import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
-import { fingerprint, groupSame, type Fingerprint } from './same';
+import { likeness } from './metaSame';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { frameOffset } from './track';
 
@@ -53,7 +53,8 @@ export function lineSamples(unit: number): Exclude<Samples, number> {
     Math.hypot(l.px - 2 * l.c[0] + l.c[2], l.py - 2 * l.c[1] + l.c[3]),
     Math.hypot(l.c[0] - 2 * l.c[2] + l.qx, l.c[1] - 2 * l.c[3] + l.qy));
   const need = (l: LineShape): number => Math.sqrt((0.75 * bend(l) * unit) / CURVE_TOLERANCE);
-  return (from, to, share) => Math.min(1024, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
+  // less a millionth, so that two lines the same to the last few bits get the same count
+  return (from, to, share) => Math.min(1024, Math.max(1, Math.ceil(need(from) - 1e-6), to ? Math.ceil(share * need(to) - 1e-6) : 1));
 }
 
 /** `tileUnder` goes down a level only while the point is within this many sides of the first supertile of that level. */
@@ -133,6 +134,8 @@ export interface EngineOptions {
   readonly unit: number;
   /** Segments per child line, the same for every line; left out, `lineSamples(unit)`. */
   readonly samples?: number;
+  /** Segments kept in the mesh cache; left out, `CACHE_SEGMENTS`. */
+  readonly cacheSegments?: number;
   readonly seed?: number;
 }
 
@@ -183,29 +186,35 @@ export function circuitColour(id: Extract<StrandId, { closed: true }>): [number,
   return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
 }
 
-/** Points per line in `CachedMetatile.paths`. */
+/** Points along each line of a metatile drawn in the panel. */
 export const PATH_POINTS = 9;
 
-/** One cached metatile, for the cache panel: the level-`level` supertile of a type as a hexagon and its lines. */
+/**
+ * One metatile for the cache panel: the level-`level` supertile of a type,
+ * as the crossings on its sides and the pairs joined. Level 0 is the tile
+ * itself with its chords; the others are what a morph that was built ends
+ * as. A record is small and is kept for every level ever built, whatever
+ * becomes of the mesh.
+ */
 export interface CachedMetatile {
   readonly key: string;
   readonly type: HexType;
-  /** The supertile's level: the cluster morphs level − 1 children into it. */
   readonly level: number;
   readonly perEdge: readonly number[];
-  /** Per line: edge and crossing of each end (j, i, j, i). */
+  /** Per line: side and crossing of each end (j, i, j, i). */
   readonly lines: readonly number[];
-  /** The hexagon's corners 0 to 5 (x, y each), and per line `PATH_POINTS` points along it, as cached at t = 1. */
-  readonly corners: readonly number[];
-  readonly paths: readonly number[];
+  /** Circuits that close inside it. */
   readonly loops: number;
   readonly segments: number;
   readonly buildMs: number;
-  /** Key of the first cached metatile this one is the same as; its own key if none. */
+  /** Key of the earliest metatile with the same pairing; its own key if none. */
   readonly sameAs: string;
+  /** For one that is the same as none earlier: the key of the earliest whose pairing is this one's read the other way round, or ''. */
+  readonly mirrorOf: string;
 }
 
-interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
+type Record = Omit<CachedMetatile, 'sameAs' | 'mirrorOf'>;
+interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array }
 
 export class MetaEngine {
   /** The chain the layouts are built out from. It moves with the camera (`reroot`). */
@@ -231,6 +240,9 @@ export class MetaEngine {
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
+  /** One per metatile ever built, by mesh key: never dropped. */
+  private readonly records = new Map<string, Record>();
+  private level0: Record[] | null = null;
   private turns = new Map<number, number>();
   private samples: Samples;
   private drawnFor: number;
@@ -391,19 +403,13 @@ export class MetaEngine {
       const c = localCluster(this.borders, L, type, this.samples);
       const mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
-      const lines: number[] = [], paths: number[] = [];
+      const lines: number[] = [];
       for (const st of c.strands) {
-        const a = this.borders.end(L + 1, type, st.ends!.p), b = this.borders.end(L + 1, type, st.ends!.q);
-        lines.push(a.j, a.i, b.j, b.i);
-        const n = st.to.length / 2;
-        for (let k = 0; k < PATH_POINTS; k++) {
-          const i = Math.round((k * (n - 1)) / (PATH_POINTS - 1));
-          paths.push(st.to[2 * i], st.to[2 * i + 1]);
-        }
+        const x = this.borders.end(L + 1, type, st.ends!.p), y = this.borders.end(L + 1, type, st.ends!.q);
+        lines.push(x.j, x.i, y.j, y.i);
       }
-      const corners = c.corners.flatMap((v) => [c.to[2 * v], c.to[2 * v + 1]]);
-      const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, corners, paths, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
-      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p) };
+      this.records.set(key, { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
       this.trim(L);
@@ -419,24 +425,42 @@ export class MetaEngine {
   /** Drop the levels furthest from L while the cache is over its size. */
   private trim(L: number): void {
     let total = 0;
-    for (const l of this.locals.values()) total += l.meta.segments;
-    while (total > CACHE_SEGMENTS) {
+    for (const l of this.locals.values()) total += l.mesh.index.length / 6;
+    while (total > (this.options.cacheSegments ?? CACHE_SEGMENTS)) {
       let far: Local | null = null;
       for (const l of this.locals.values()) if (Math.abs(l.L - L) > 1 && (!far || Math.abs(l.L - L) > Math.abs(far.L - L))) far = l;
       if (!far) return;
-      this.locals.delete(far.meta.key);
-      total -= far.meta.segments;
+      this.locals.delete(far.mesh.key);
+      total -= far.mesh.index.length / 6;
     }
   }
 
   /** True once after the cache has changed. */
   takeCacheChange(): boolean { const c = this.cacheChanged; this.cacheChanged = false; return c; }
 
-  /** Everything in the mesh cache, each compared with every other. */
+  /** The tiles themselves, as metatiles of level 0. */
+  private tiles(): Record[] {
+    if (!this.level0) {
+      const state = this.borders.state(0);
+      this.level0 = HEX_TYPES.map((type) => ({
+        key: `tile.${type}`, type, level: 0, perEdge: [...state[type].perEdge],
+        lines: this.borders.lines(0, type).flatMap((l) => [l.from.j, l.from.i, l.to.j, l.to.i]),
+        loops: 0, segments: 0, buildMs: 0,
+      }));
+    }
+    return this.level0;
+  }
+
+  /**
+   * The tiles and every metatile ever built, lowest level first, each
+   * compared with every one before it (`metaSame.ts`). Read from the kept
+   * records, not from the mesh cache.
+   */
   cached(): CachedMetatile[] {
-    const all = [...this.locals.values()].sort((a, b) => a.L - b.L || HEX_TYPES.indexOf(a.meta.type) - HEX_TYPES.indexOf(b.meta.type));
-    const first = groupSame(all.map((l) => l.print));
-    return all.map((l, i) => ({ ...l.meta, sameAs: all[first[i]].meta.key }));
+    const built = [...this.records.values()].sort((a, b) => a.level - b.level || HEX_TYPES.indexOf(a.type) - HEX_TYPES.indexOf(b.type));
+    const all = [...this.tiles(), ...built];
+    const like = likeness(all.map((r) => ({ perEdge: r.perEdge, pairs: r.lines })));
+    return all.map((r, i) => ({ ...r, sameAs: all[like[i].sameAs].key, mirrorOf: like[i].mirrorOf < 0 ? '' : all[like[i].mirrorOf].key }));
   }
 
   /** The supertiles to draw for a camera of level L (any t), for a view `width` by `height` pixels at `unit` pixels a side. */
