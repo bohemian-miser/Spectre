@@ -34,13 +34,14 @@ export class Layout {
   /** From this level's frame to the frame one level down; null at level 0. */
   readonly sim: Sim | null;
 
-  constructor(readonly chain: Chain, readonly level: number) {
+  /** `sim`: the similarity to the frame below, where it is already settled; left out, `pin` works it out. */
+  constructor(readonly chain: Chain, readonly level: number, sim?: Sim | null) {
     this.hand = handAt(level);
     const node = chainNode(chain, level);
     let cluster: Motion | null = null;
     if (level > 0) cluster = inverse(clusterShape(node.type, -this.hand).child[chain.linkAt(level - 1).slot]!);
     this.put({ node, key: nodeKey(node), at: IDENTITY, cluster });
-    this.sim = level > 0 ? this.pin(node.type, cluster!) : null;
+    this.sim = level > 0 ? (sim ?? this.pin(node.type, cluster!)) : null;
   }
 
   /**

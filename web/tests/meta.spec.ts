@@ -568,6 +568,17 @@ test('the cache panel compares every cached metatile with every other', async ({
   const tiles = page.getByTestId('mx-cached');
   // levels 1 to 7 are cached by now: the morphs 0 → 1 up to 6 → 7
   await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThanOrEqual(63);
+  // whole levels repeat, so the columns stop one level after the first repetition, and the note says what the data shows
+  const levelCount = Number(await panel.getAttribute('data-levels'));
+  expect(levelCount).toBeGreaterThanOrEqual(7);
+  const period = Number(await panel.getAttribute('data-period')), from = Number(await panel.getAttribute('data-repeats-from'));
+  expect(period).toBe(2);
+  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period);
+  expect(from + period).toBeLessThanOrEqual(6);
+  expect(await tiles.count()).toBe(9 * (from + period));
+  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`L${from} onwards repeats L${from - 2}–L${from - 1} (every 2 levels). ${levelCount - from - period} more level`);
+  await page.getByTestId('mx-cache-all').check();
+  await expect(panel).toHaveAttribute('data-columns', String(levelCount));
   const list = await tiles.evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-key')!, type: e.getAttribute('data-type')!, level: Number(e.getAttribute('data-level')), sameAs: e.getAttribute('data-same-as')!, pairs: e.getAttribute('data-pairs')!, text: e.textContent ?? '' })));
   expect(list.length).toBe(Number(await panel.getAttribute('data-count')));
   const by = new Map(list.map((t) => [t.key, t]));
@@ -586,9 +597,13 @@ test('the cache panel compares every cached metatile with every other', async ({
   expect(Number(await panel.getAttribute('data-same'))).toBeGreaterThanOrEqual(matches);
   // it grows as more levels are reached
   const count = Number(await panel.getAttribute('data-count'));
+  await page.getByTestId('mx-cache-all').uncheck();
   await page.mouse.move(c.x, c.y);
-  await wheel(page, 1.5, 3);
-  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count);
+  await wheel(page, 4.5, 9);
+  await expect.poll(async () => Number(await panel.getAttribute('data-count')), { timeout: LONG }).toBeGreaterThan(count + 27);
+  // ten levels out and more: the same few columns, the rest counted in the note
+  expect(Number(await panel.getAttribute('data-columns'))).toBe(from + period);
+  await expect(page.getByTestId('mx-cache-repeat')).toContainText(`${Number(await panel.getAttribute('data-levels')) - from - period} more levels hidden.`);
 
   // 023468 · 110000001: whatever the comparison finds
   await page.getByTestId('mx-preset-start').click();
@@ -598,6 +613,10 @@ test('the cache panel compares every cached metatile with every other', async ({
   await wheel(page, 1.2, 3);
   await expect.poll(async () => Number(await panel.getAttribute('data-compared')), { timeout: LONG }).toBeGreaterThanOrEqual(18);
   await expect(page.getByTestId('mx-cache-sum')).toContainText('each compared with every other');
+  // nothing repeats here, so nothing is hidden
+  await expect(panel).toHaveAttribute('data-period', '');
+  await expect(page.getByTestId('mx-cache-repeat')).toHaveCount(0);
+  expect(Number(await panel.getAttribute('data-columns'))).toBe(Number(await panel.getAttribute('data-levels')));
   expect(await tiles.count()).toBe(Number(await panel.getAttribute('data-count')));
   expect(errors).toEqual([]);
 });

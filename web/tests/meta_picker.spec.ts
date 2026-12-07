@@ -1,0 +1,53 @@
+import { expect, test, type Page } from '@playwright/test';
+
+/**
+ * Meta Explorer: the combination picker keeps its size whatever the zoom,
+ * and can be folded to one line, which the canvas then takes.
+ */
+test.use({
+  viewport: { width: 1100, height: 820 },
+  launchOptions: {
+    ...(process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {}),
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+  },
+});
+
+const LONG = 120_000;
+const WHEEL = Math.log(1.0015) / Math.log(Math.sqrt(4 + Math.sqrt(15)));
+
+async function settled(page: Page): Promise<void> {
+  await page.waitForFunction(() => { const h = (window as never as { __metaExplorer?: { camera: unknown; vertexCount: number; busy: boolean } }).__metaExplorer; return !!h && h.camera !== null && h.vertexCount > 0 && !h.busy; }, null, { timeout: LONG });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null)))));
+}
+
+const size = async (page: Page, id: string): Promise<{ w: number; h: number }> => {
+  const b = (await page.getByTestId(id).boundingBox())!;
+  return { w: Math.round(b.width), h: Math.round(b.height) };
+};
+
+test('the picker is the same size at level 12 as at level 0, with the cache panel open', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  await page.goto('meta.html?rule=128&combo=010100000');
+  await settled(page);
+  await page.getByTestId('mx-cache-toggle').click();
+  const box = (await page.getByTestId('mx-canvas').boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await settled(page);
+  const before = { bar: await size(page, 'combo-bar'), canvas: await size(page, 'mx-canvas'), doc: await page.evaluate(() => document.documentElement.scrollWidth) };
+  const sizes: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    await page.mouse.wheel(0, 0.5 / WHEEL);
+    await settled(page);
+    // every level's column in the panel, where the panel offers to hide some
+    const all = page.getByTestId('mx-cache-all');
+    if ((await all.count()) && !(await all.isChecked())) { await all.check(); await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); }
+    if (i % 4 === 3) { const s = await size(page, 'combo-bar'); sizes.push(`level ${(i + 1) / 2}: ${s.w}×${s.h}`); }
+  }
+  const level = await page.evaluate(() => (window as never as { __metaExplorer: { camera: { level: number } } }).__metaExplorer.camera.level);
+  expect(level).toBeGreaterThan(11.9);
+  const after = { bar: await size(page, 'combo-bar'), canvas: await size(page, 'mx-canvas'), doc: await page.evaluate(() => document.documentElement.scrollWidth) };
+  console.log(`picker ${before.bar.w}×${before.bar.h} at level 0; ${sizes.join(', ')}; page width ${before.doc} then ${after.doc}`);
+  expect.soft(after.bar, 'the picker\'s size').toEqual(before.bar);
+  expect.soft(after.canvas, 'the canvas\'s size').toEqual(before.canvas);
+  expect.soft(after.doc, 'the page\'s width').toBe(before.doc);
+});

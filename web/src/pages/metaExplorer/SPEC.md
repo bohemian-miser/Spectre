@@ -86,6 +86,20 @@ Measured over six chains and four levels, no hexagon within 16 cells of the
 chain is more than 1.6 child sides from the mean of its children's centres.
 That this stays bounded at any distance is not proved here.
 
+**A hexagon's place in its cluster is not fixed per type.** Measured on two
+chains, levels 0 to 3, 313 supertiles within 16 cells each: the hexagon's
+centre, read in its own cluster's frame, varies among supertiles of one type
+by up to 0.42 child sides from that type's mean (0.09 to 0.21 for Theta and
+Lambda, 0.25 to 0.42 for the rest). Its turn against the cluster is the same
+for every supertile of a type, to 1e-15. So no rule that places a hexagon
+from its own type and cluster alone can make neighbouring hexagons meet:
+they would be up to 0.8 child sides out of register. The lattice of the
+level above has to be laid over the lattice below as a whole, which is what
+`sim` does, and where it is laid is one choice for the whole tiling.
+
+That choice (`c`, worked out in `Layout.pin`) is made once per level and
+kept (`MetaTiling.sims`). It is the only place a canonical shift would go.
+
 ### Switching level
 
 At the end of the morph from L to L + 1 the picture, in the level-L frame, is
@@ -260,9 +274,21 @@ number of levels and back gives the same camera bit for bit.
 
 **Reach.** A layout is built outward from the chain's supertile, so the cost
 of a view grows with its distance from the chain at that level, and with
-SCALE per level when zooming in far from the chain. Re-basing the chain on
-the supertile under the camera is not implemented; it would also move `c`,
-and so shift mid-morph pictures by up to a child side or so.
+SCALE per level when zooming in far from the chain. The page therefore
+moves the root: once the view's centre is 40 units from the chain's
+supertile, the chain is swapped for the one through the supertile under the
+camera, one level below the level shown (`view/reroot.ts`). The new frame of
+each level is the old one moved by a lattice motion M, in whole numbers, and
+the similarity between two levels is carried through,
+
+    sim' = M(L)⁻¹ · sim · M(L + 1)
+
+never worked out again, so nothing drawn moves (tested to 1e-9 px). The
+levels below the one re-rooted at get new frames and their similarities are
+worked out when next needed. Coordinates near the camera stay small at any
+distance, which is also what keeps the GPU's 32-bit floats exact enough.
+Circuits are named by the lattice cell of the supertile they close in,
+followed through the moves, so a line keeps its colour.
 
 ## 7. Edge cases
 
@@ -349,6 +375,8 @@ The page (`pages/MetaExplorerPage.tsx`) draws with the files in `view/`:
 | `view/engine.ts` | `MetaEngine`: packed meshes, placed instances with colours, the anchored camera's tracks, the view's turn, the limits |
 | `view/same.ts` | `fingerprint`, `same`, `groupSame`: which cached clusters are the same |
 | `view/track.ts` | `resolveTrack`: the module's camera inside one level, from a track |
+| `view/reroot.ts` | `rerootAt`: the chain through another supertile, and the similarities carried to its frames |
+| `view/repeats.ts` | `findRepeat`: whether the cached levels have started to repeat, and with what period |
 | `view/sample.ts` | the vertex shader's arithmetic on the CPU, for the tests |
 | `view/meta.worker.ts`, `view/protocol.ts` | the engine in a worker |
 | `view/glRenderer.ts` | WebGL2: both position sets as attributes, t as a uniform, one instance per supertile |

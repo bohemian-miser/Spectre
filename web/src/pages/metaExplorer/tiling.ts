@@ -112,12 +112,21 @@ export class MetaTiling {
   private readonly layouts = new Map<number, Layout>();
   private readonly morphs = new Map<number, MorphLevel>();
 
-  /** `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`). */
-  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12) {}
+  /**
+   * `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`).
+   * `sims`: by lower level, the similarity from the frame above. One is worked
+   * out once (`Layout.pin`) and kept here, so it stays what it was when
+   * layouts are dropped, and a tiling can be handed the ones it must agree
+   * with (`view/reroot.ts`).
+   */
+  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12, readonly sims: Map<number, Sim> = new Map()) {}
 
   layout(level: number): Layout {
     let l = this.layouts.get(level);
-    if (!l) this.layouts.set(level, (l = new Layout(this.chain, level)));
+    if (!l) {
+      this.layouts.set(level, (l = new Layout(this.chain, level, level > 0 ? this.sims.get(level - 1) : null)));
+      if (level > 0 && !this.sims.has(level - 1)) this.sims.set(level - 1, l.sim!);
+    }
     return l;
   }
 

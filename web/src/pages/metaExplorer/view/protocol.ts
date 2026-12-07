@@ -16,6 +16,12 @@ export type FromWorker =
   | { readonly type: 'mesh'; readonly level: number; readonly mesh: PackedMesh }
   /** The supertiles of a level: `keep` is every key to draw, `add` those the page does not have yet. */
   | { readonly type: 'instances'; readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[]; readonly ms: number }
+  /**
+   * The root has moved: every coordinate the page holds is in an old frame.
+   * The tracks and, for each level the page has, all its supertiles, to be
+   * taken in together so that no frame mixes the two.
+   */
+  | { readonly type: 'rebase'; readonly anchor: number; readonly tracks: Tracks; readonly levels: readonly { readonly level: number; readonly keep: readonly string[]; readonly add: readonly Instance[] }[] }
   | { readonly type: 'ready'; readonly level: number; readonly seq: number }
   | { readonly type: 'cache'; readonly items: readonly CachedMetatile[] }
   | { readonly type: 'idle'; readonly seq: number }
