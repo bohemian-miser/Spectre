@@ -106,7 +106,7 @@ export class Metatiles {
   constructor(readonly rule: readonly number[], readonly combo: string) {
     this.borders = new Borders(rule, combo);
     const base = this.borders.state(0);
-    this.counts.push(Object.fromEntries(HEX_TYPES.map((T) => [T, base[T].perEdge])) as Record<HexType, readonly number[]>);
+    this.counts.push(Object.fromEntries(HEX_TYPES.map((T) => [T, base[T].perEdge])) as unknown as Record<HexType, readonly number[]>);
   }
 
   /** A type's crossings on each edge at level L. */
@@ -114,7 +114,7 @@ export class Metatiles {
     while (this.counts.length <= L) {
       const prev = this.counts[this.counts.length - 1];
       this.counts.push(Object.fromEntries(HEX_TYPES.map((t) => [t, [0, 1, 2, 3, 4, 5].map((j) =>
-        edgeParts(t, j).reduce((a, part) => a + prev[childType(t, part.s)!][part.e], 0))])) as Record<HexType, readonly number[]>);
+        edgeParts(t, j).reduce((a, part) => a + prev[childType(t, part.s)!][part.e], 0))])) as unknown as Record<HexType, readonly number[]>);
     }
     return this.counts[L][T];
   }
