@@ -14,7 +14,7 @@
  */
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import type { CachedMetatile, Track } from './engine';
+import { curveUnit, type CachedMetatile, type Track } from './engine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
 import type { FromWorker, ToWorker } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
@@ -22,6 +22,9 @@ import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
 /** The view's centre may be this far from the first tile, in units of the level shown. */
 export const PAN_LIMIT = 3000;
+/** A plain zoom draws the picture at most this much larger, and at least this much smaller: an eighth the size is 64 times the supertiles. */
+const PLAIN_IN = 32;
+const PLAIN_OUT = 1 / 8;
 /** How close to the next level a camera may come while that level is not entered. */
 const BELOW = 1e-9;
 
@@ -35,6 +38,10 @@ export interface ViewState {
   readonly busy: boolean;
   /** While the zoom waits for a level to be built: that level (the level of its hexagons). The picture stays on the last level meanwhile. */
   readonly building: number | null;
+  /** Plain zoom: the level and morph are held, and the wheel only scales the picture. */
+  readonly plain: boolean;
+  /** Set while a plain zoom is at the end of its range: 'in' or 'out'. */
+  readonly zoomEnd: 'in' | 'out' | null;
   /** Set while a pan or zoom-in was refused for being too far from the first tile. */
   readonly far: boolean;
   /** Strands still open at this level are drawn as open. */
@@ -50,7 +57,11 @@ export interface BuildNote { mesh: number; segments: number; meshes: number; ins
 export interface MetaHook {
   readonly rule: string;
   readonly combo: string;
+  /** Pixels to a level-L side at t = 0: the page's own size times the plain zoom. */
   readonly unit: number;
+  /** The size curves are sampled for. */
+  readonly curveUnit: number;
+  readonly plain: boolean;
   readonly camera: Camera | null;
   /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
   readonly turn: number;
@@ -79,7 +90,7 @@ export interface MetaHook {
   sample(n: number, kind?: Kind): SegmentSample[];
 }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, far: false, openAt: 0, open: false, closed: false, error: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, zoomEnd: null, far: false, openAt: 0, open: false, closed: false, error: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -90,6 +101,10 @@ export class MetaView {
   private edges = true;
   private look: Look;
 
+  private plain = false;
+  /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
+  private zoom = 1;
+  private zoomWant = 1;
   private level = 0;
   /** The level asked for: `wantBase` plus the wheel's travel, so that wheeling out and back is exact. */
   private wantBase = 0;
@@ -105,7 +120,8 @@ export class MetaView {
 
   private seq = 0;
   private idleSeq = 0;
-  private sent: { L: number; x: number; y: number; w: number; h: number; anchor: number } | null = null;
+  private sent: { L: number; x: number; y: number; w: number; h: number; anchor: number; size: number } | null = null;
+  private zoomEnd: 'in' | 'out' | null = null;
   private width = 1;
   private height = 1;
   private raf = 0;
@@ -163,7 +179,7 @@ export class MetaView {
     this.worker?.terminate();
     this.rule = rule; this.combo = combo;
     this.renderer.clear();
-    this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 };
+    this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
     this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
     this.anchor = 0; this.asked = 0; this.sent = null; this.far = false; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
@@ -177,6 +193,17 @@ export class MetaView {
   }
 
   setEdges(on: boolean): void { this.edges = on; this.invalidate(); }
+
+  /** Plain zoom on: the level and morph stay as they are and the wheel scales the picture. Off: the wheel morphs again, from the picture as it stands. */
+  setPlain(on: boolean): void {
+    this.plain = on;
+    this.glide = null;
+    this.setWant(this.level);
+    this.invalidate();
+  }
+
+  /** Pixels to a level-L side at t = 0. */
+  private get size(): number { return this.unit * this.zoom; }
   setLook(look: Look): void { this.look = look; this.invalidate(); }
 
   private send(m: ToWorker): void { this.worker?.postMessage(m); }
@@ -189,7 +216,7 @@ export class MetaView {
         const p = this.pending;
         this.pending = null;
         if (p.reset) {
-          this.level = 0; this.wantBase = 0; this.wheel = 0; this.glide = null;
+          this.level = 0; this.wantBase = 0; this.wheel = 0; this.glide = null; this.zoom = 1; this.zoomWant = 1;
           this.offset = { x: 0, y: 0 };
         } else if (m.ok) {
           this.offset = { x: p.next.x + p.pan.x, y: p.next.y + p.pan.y };
@@ -236,14 +263,16 @@ export class MetaView {
     if (this.pending || !this.tracks.has(Math.floor(this.level))) return;
     if (Math.hypot(next.x - this.offset.x, next.y - this.offset.y) < 0.5) return;
     this.pending = { id: ++this.asked, next, pan: { x: 0, y: 0 }, reset: false };
-    this.send({ type: 'anchor', id: this.pending.id, level: this.level, offset: this.offset, next });
+    this.send({ type: 'anchor', id: this.pending.id, level: this.level, offset: this.offset, next, unit: this.size });
   }
 
   private onWheel(e: WheelEvent): void {
     e.preventDefault();
     this.glide = null;
     this.anchorAt(this.at(e.clientX, e.clientY));
-    this.wheel += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    const turn = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    if (this.plain) this.zoomWant *= Math.pow(1.0015, -turn);
+    else this.wheel += turn;
     this.far = false;
     this.invalidate();
   }
@@ -252,7 +281,7 @@ export class MetaView {
     const next = { x: this.offset.x + dx, y: this.offset.y + dy };
     const track = this.tracks.get(Math.floor(this.level));
     if (track && this.camera) {
-      const c = resolveTrack(track, this.level, next, this.unit);
+      const c = resolveTrack(track, this.level, next, this.size);
       if (Math.hypot(c.x, c.y) > PAN_LIMIT && Math.hypot(c.x, c.y) > Math.hypot(this.camera.x, this.camera.y)) {
         this.far = true;
         this.invalidate();
@@ -289,7 +318,9 @@ export class MetaView {
       const mid = this.at((a.x + b.x) / 2, (a.y + b.y) / 2);
       this.panBy(mid.x - this.pinch.mid.x, mid.y - this.pinch.mid.y);
       this.pinch.mid = mid;
-      this.setWant(this.pinch.want - Math.log(Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) / this.pinch.dist) / Math.log(SCALE));
+      const spread = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) / this.pinch.dist;
+      if (this.plain) { this.zoomWant *= spread; this.pinch.dist *= spread; }
+      else this.setWant(this.pinch.want - Math.log(spread) / Math.log(SCALE));
       this.invalidate();
     }
   }
@@ -302,6 +333,7 @@ export class MetaView {
   /** Zoom by a number of levels about the centre of the view (negative zooms in). */
   zoomBy(levels: number): void {
     this.anchorAt({ x: 0, y: 0 });
+    if (this.plain) { this.zoomWant *= Math.pow(SCALE, -levels); this.invalidate(); return; }
     const from = this.glide ? this.glide.to : this.want;
     this.glide = { from: this.want, to: from + levels, start: performance.now() };
     this.far = false;
@@ -344,6 +376,13 @@ export class MetaView {
     }
     // the one end of the zoom: level 0
     if (this.want < 0) { this.setWant(0); this.glide = null; }
+    // plain zoom: the picture drawn larger or smaller, within what can be drawn at once
+    if (this.zoomWant > PLAIN_IN) { this.zoomWant = PLAIN_IN; this.zoomEnd = 'in'; }
+    else if (this.zoomWant < PLAIN_OUT) { this.zoomWant = PLAIN_OUT; this.zoomEnd = 'out'; }
+    else if (this.zoomWant > PLAIN_OUT && this.zoomWant < PLAIN_IN) this.zoomEnd = null;
+    const zoomed = !this.pending && this.zoomWant !== this.zoom;
+    if (zoomed) this.zoom = this.zoomWant;
+    if (this.plain) this.setWant(this.level);
     let waiting = false;
     if (!this.pending && this.want !== this.level && this.tracks.has(Math.floor(this.level))) {
       const { lo, hi } = this.span();
@@ -351,7 +390,7 @@ export class MetaView {
       waiting = to !== this.want;
       if (to < this.level) {
         // zooming in multiplies the distance from the first tile by SCALE a level
-        const c = resolveTrack(this.tracks.get(Math.floor(to))!, to, this.offset, this.unit);
+        const c = resolveTrack(this.tracks.get(Math.floor(to))!, to, this.offset, this.size);
         if (Math.hypot(c.x, c.y) > PAN_LIMIT) { to = this.level; this.setWant(this.level); this.far = true; this.glide = null; waiting = false; }
       }
       this.level = to;
@@ -362,27 +401,27 @@ export class MetaView {
       this.renderer.keepLevels(L - 1, L + 1);
       for (const l of [...this.ready]) if (l < L - 1 || l > L + 1) this.ready.delete(l);
     }
-    this.camera = track ? resolveTrack(track, this.level, this.offset, this.unit) : null;
-    const scale = this.unit * Math.pow(SCALE, -t);
+    this.camera = track ? resolveTrack(track, this.level, this.offset, this.size) : null;
+    const scale = this.size * Math.pow(SCALE, -t);
     if (this.camera && !this.pending) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
       ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look })
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
-    const moved = this.level !== before || this.glide !== null;
+    const moved = this.level !== before || this.glide !== null || zoomed;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
     if (moved) { this.cpu.push(performance.now() - started); if (this.cpu.length > 2000) this.cpu.shift(); }
     this.moving = moved;
     this.lastFrame = now;
     this.emit(waiting);
-    if (this.glide || (this.want !== this.level && !waiting && !this.pending)) this.invalidate();
+    if (this.glide || (this.want !== this.level && !waiting && !this.pending) || (this.zoomWant !== this.zoom && !this.pending)) this.invalidate();
   }
 
   /** Tell the worker what is in view when the level, the size or the place has changed enough. */
   private view(L: number, c: Camera): void {
     const s = this.sent;
-    if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
-    this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height });
+    if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
+    this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size });
   }
 
   private emit(waiting = false): void {
@@ -401,13 +440,15 @@ export class MetaView {
       level: this.level, L, t: this.level - L,
       busy: this.renderer !== null && (waiting || this.pending !== null || !this.ready.has(L) || this.idleSeq !== this.seq),
       building: !this.ready.has(L) ? L + 1 : waiting ? (this.want > this.level ? L + 2 : L) : null,
+      plain: this.plain,
+      zoomEnd: this.plain ? this.zoomEnd : null,
       far: this.far,
       openAt: this.openAt,
       open, closed,
       error: this.error,
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.zoomEnd === next.zoomEnd && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
     this.state = next;
     this.onState(next);
   }
@@ -424,7 +465,9 @@ export class MetaView {
     return {
       get rule() { return view.rule.join(''); },
       get combo() { return view.combo; },
-      get unit() { return view.unit; },
+      get unit() { return view.size; },
+      get curveUnit() { return curveUnit(view.unit, view.size); },
+      get plain() { return view.plain; },
       get camera() { return view.camera; },
       get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
       get level() { return Math.floor(view.level); },
