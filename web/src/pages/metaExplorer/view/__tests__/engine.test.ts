@@ -202,6 +202,91 @@ describe('a whole level is the plain metatile view', () => {
   }, SLOW);
 });
 
+describe('straight lines', () => {
+  it.each([['the line', LINE_RULE, LINE_COMBO], ['023468 · 110000001', RULE, '110000001']] as const)('%s: one segment a child line, the straight metatile view at t = 0, and each strand on one straight segment at t = 1', (_n, rule, combo) => {
+    const engine = new MetaEngine({ rule, combo, unit: UNIT, straight: true });
+    const tiling = new MetaTiling(engine.chain, engine.borders, 1, true);
+    for (const L of [0, 1, 2]) {
+      engine.setLevel(L);
+      // the straight metatile view of this level: each line's two ends
+      const key = (x: number, y: number): string => `${Math.round(x * 1e4)},${Math.round(y * 1e4)}`;
+      const lines = new Set<string>();
+      for (const m of tiling.tiles(L, 0, 0, 12)) for (const l of m.lines) {
+        expect(l.shape.c[0]).toBeCloseTo(l.shape.px + (l.shape.qx - l.shape.px) / 3, 12);
+        const a = key(l.shape.px, l.shape.py), b = key(l.shape.qx, l.shape.qy);
+        lines.add(`${a}|${b}`); lines.add(`${b}|${a}`);
+      }
+      let pieces = 0, offLine = 0, notMetatile = 0, bent = 0, strands = 0;
+      for (const p of engine.around(L, { level: L, x: 0, y: 0 }, 900, 600)) {
+        const inst = engine.instance(L, p), mesh = engine.mesh(L, p.node.type);
+        const byLine = new Map<number, ReturnType<typeof sampleSegment>[]>();
+        for (let i = mesh.strands.start; i < mesh.strands.start + mesh.strands.count; i++) {
+          const g = sampleSegment(mesh, inst, 'strand', i, 0.5);
+          const list = byLine.get(g.line);
+          if (list) list.push(g); else byLine.set(g.line, [g]);
+        }
+        for (const segs of byLine.values()) {
+          strands++;
+          // one segment a child line
+          expect(new Set(segs.map((g) => g.piece)).size).toBe(segs.length);
+          pieces += segs.length;
+          const first = segs[0], last = segs[segs.length - 1];
+          for (const g of segs) {
+            // t = 0: the child's straight line, end to end
+            if (Math.hypot(g.from[0], g.from[1]) < 8 && !lines.has(`${key(g.from[0], g.from[1])}|${key(g.from[2], g.from[3])}`)) notMetatile++;
+            // t = 1: on the segment between the strand's two ends
+            const ax = first.to[0], ay = first.to[1], bx = last.to[2], by = last.to[3], len = Math.hypot(bx - ax, by - ay) || 1;
+            for (const [x, y] of [[g.to[0], g.to[1]], [g.to[2], g.to[3]]]) if (Math.abs((x - ax) * (by - ay) - (y - ay) * (bx - ax)) / len > 1e-5) offLine++;
+            // in between each piece is its two ends, so it is straight; and consecutive pieces at t = 1 run the same way
+            if ((g.to[2] - g.to[0]) * (bx - ax) + (g.to[3] - g.to[1]) * (by - ay) < -1e-9) bent++;
+          }
+        }
+      }
+      expect(strands).toBeGreaterThan(50);
+      expect(pieces).toBeGreaterThanOrEqual(strands);
+      expect(notMetatile).toBe(0);
+      expect(offLine).toBe(0);
+      expect(bent).toBe(0);
+    }
+  }, SLOW);
+
+  it('the straight picture is the module\'s straight frame', () => {
+    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, straight: true });
+    const cam: Camera = { level: 1.4, x: 0.3, y: 0.2 };
+    const frame = frameAt(new MetaTiling(engine.chain, engine.borders, 1, true), cam, W, H, UNIT);
+    const placed = new Map(engine.around(1, cam, W, H).map((p) => [p.key, p]));
+    let worst = 0, lines = 0;
+    const nth = new Map<string, number>();
+    for (const l of frame.lines) {
+      if (!l.ends) continue;
+      const p = placed.get(l.cluster)!;
+      const n = nth.get(l.cluster) ?? 0;
+      nth.set(l.cluster, n + 1);
+      const mine = lineAt(engine.mesh(1, p.node.type), engine.instance(1, p), 'strand', n, 0.4);
+      expect(mine.length).toBe(l.xy.length);
+      for (let i = 0; i < mine.length; i += 2) worst = Math.max(worst, Math.hypot(mine[i] - cam.x - l.xy[i], mine[i + 1] - cam.y - l.xy[i + 1]));
+      lines++;
+    }
+    expect(lines).toBeGreaterThan(50);
+    expect(worst).toBeLessThan(2e-5);
+  }, SLOW);
+
+  it('changing the style rebuilds the meshes, and only then', () => {
+    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });
+    const curved = engine.mesh(1, 'Delta').index.length;
+    expect(engine.setStraight(false)).toBe(false);
+    expect(engine.setStraight(true)).toBe(true);
+    expect(engine.mesh(1, 'Delta').index.length).toBeLessThan(curved / 4);
+    // a larger picture does not change straight lines
+    expect(engine.setSize(UNIT * 3)).toBe(true);
+    const large = engine.mesh(1, 'Delta').index.length;
+    expect(large).toBeLessThan(curved / 4);
+    expect(engine.setStraight(false)).toBe(true);
+    expect(engine.mesh(1, 'Delta').index.length).toBeGreaterThan(curved);
+  });
+});
+
+
 describe('limits', () => {
   it('the line is drawn at any level, at full resolution', () => {
     const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });

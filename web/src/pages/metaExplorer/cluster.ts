@@ -137,6 +137,8 @@ export interface ClusterInput {
   readonly sim: Sim;
   /** Segments per child line. */
   readonly samples: Samples;
+  /** Every line a straight segment between its two ends, instead of a curve. */
+  readonly straight?: boolean;
 }
 
 export function buildCluster(borders: Borders, input: ClusterInput): MorphCluster {
@@ -307,7 +309,7 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
   };
   const childLine = (slot: number, t: HexType, p: number, q: number) => {
     const a = childEnd(slot, t, p), b = childEnd(slot, t, q);
-    return lineShape(a.x, a.y, b.x, b.y, a.nx, a.ny, b.nx, b.ny, sidesApart(a.j, b.j));
+    return lineShape(a.x, a.y, b.x, b.y, a.nx, a.ny, b.nx, b.ny, sidesApart(a.j, b.j), input.straight);
   };
   const piecesOf = (enters: readonly { slot: number; pos: number }[]) => enters.map((c) => {
     const t = childType(type, c.slot)!;
@@ -326,7 +328,7 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
     crossingOn(sa.start, sa.end, a.i, hi[type].perEdge[a.j], pa, 0);
     crossingOn(sb.start, sb.end, b.i, hi[type].perEdge[b.j], pb, 0);
     const na = inwardNormal(sa.start, sa.end, at), nb = inwardNormal(sb.start, sb.end, at);
-    const big = lineShape(pa[0], pa[1], pb[0], pb[1], na.x, na.y, nb.x, nb.y, sidesApart(a.j, b.j));
+    const big = lineShape(pa[0], pa[1], pb[0], pb[1], na.x, na.y, nb.x, nb.y, sidesApart(a.j, b.j), input.straight);
     const smalls = pieces.map((piece) => childLine(piece.slot, piece.type, piece.p, piece.q));
     const lengths = typeof samples === 'number' ? null : smalls.map(roughLength);
     const whole = lengths ? lengths.reduce((x, y) => x + y, 0) : 1;

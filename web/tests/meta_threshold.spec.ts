@@ -172,11 +172,19 @@ const CASES = [
 ] as const;
 const CURSORS = [[0.5, 0.5], [0.22, 0.3], [0.8, 0.72]] as const;
 
-for (const [name, query, levels] of CASES) for (const [fx, fy] of CURSORS) {
-  test(`the picture is the same either side of a whole level: ${name}, cursor at ${fx}, ${fy}`, async ({ page }) => {
+/** Curved lines with the cursor in each place, then straight lines with it in the second. */
+const RUNS = [...CURSORS.map((at) => [at, false] as const), [CURSORS[1], true] as const];
+
+for (const [name, query, levels] of CASES) for (const [[fx, fy], straight] of RUNS) {
+  test(`the picture is the same either side of a whole level: ${name}, ${straight ? 'straight lines, ' : ''}cursor at ${fx}, ${fy}`, async ({ page }) => {
     test.setTimeout(LONG * 4);
     await page.goto(`meta.html${query}`);
     await settled(page);
+    if (straight) {
+      await page.getByTestId('mx-lines-straight').click();
+      await page.waitForFunction(() => (window as never as { __metaExplorer: { straight: boolean } }).__metaExplorer.straight);
+      await settled(page);
+    }
     const box = (await page.getByTestId('mx-canvas').boundingBox())!;
     await page.mouse.move(box.x + box.width * fx, box.y + box.height * fy);
     let level = 0;
