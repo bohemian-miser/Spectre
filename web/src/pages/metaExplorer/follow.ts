@@ -29,9 +29,7 @@ import type { MorphLine } from './cluster';
 export interface StrandSource {
   readonly chain: Chain;
   readonly borders: Borders;
-  /** Segments per child line in `lines`. */
-  readonly samples: number;
-  /** The strands and closed circuits of a level-(level + 1) supertile of a type, as `buildCluster` gives them; only `pieces` and `along` are read. */
+  /** The strands and closed circuits of a level-(level + 1) supertile of a type, as `buildCluster` gives them; only `pieces`, `starts` and `along` are read. */
   lines(level: number, type: HexType): { readonly strands: readonly MorphLine[]; readonly loops: readonly MorphLine[] };
 }
 
@@ -93,6 +91,8 @@ export interface Seat {
   readonly loop: boolean;
   readonly index: number;
   readonly f: number;
+  /** Which child line of that strand or circuit the position is on. */
+  readonly k: number;
   /** Whether the position's direction is the direction the strand's points run in. */
   readonly forward: boolean;
 }
@@ -105,18 +105,22 @@ export function seat(src: StrandSource, pos: Pos): Seat {
   const place = fwd ?? placeIn(comp, slot, pos.b);
   if (!place) throw new Error('a line is on no strand or circuit of its parent');
   const forward = fwd !== undefined;
-  return { parent, loop: place.loop, index: place.index, f: (place.k + (forward ? pos.u : 1 - pos.u)) * src.samples, forward };
+  const lines = src.lines(pos.level, parent.type);
+  const { starts } = (place.loop ? lines.loops : lines.strands)[place.index];
+  const f = starts[place.k] + (forward ? pos.u : 1 - pos.u) * (starts[place.k + 1] - starts[place.k]);
+  return { parent, loop: place.loop, index: place.index, k: place.k, f, forward };
 }
 
 /** The position at point index f of a strand or circuit of a level-(level + 1) supertile, walked the way its points run. */
 export function posAt(src: StrandSource, level: number, parent: Node, loop: boolean, index: number, f: number): Pos {
   const lines = src.lines(level, parent.type);
-  const pieces = (loop ? lines.loops : lines.strands)[index].pieces;
-  const k = Math.min(pieces.length - 1, Math.max(0, Math.floor(f / src.samples)));
+  const { pieces, starts } = (loop ? lines.loops : lines.strands)[index];
+  let k = 0;
+  while (k + 1 < pieces.length && f >= starts[k + 1]) k++;
   const piece = pieces[k];
   const node = childOf(src.chain, level + 1, parent, piece.slot);
   if (!node) throw new Error('a piece in an empty slot');
-  return { level, node, a: piece.p, b: piece.q, u: Math.min(1, Math.max(0, f / src.samples - k)) };
+  return { level, node, a: piece.p, b: piece.q, u: Math.min(1, Math.max(0, (f - starts[k]) / (starts[k + 1] - starts[k]))) };
 }
 
 const valueAt = (xs: Float64Array, f: number): number => {
@@ -412,10 +416,9 @@ export class Trail {
     const s = seat(this.src, { level, node, a: pos, b: mate, u: 0 });
     if (s.loop) return [];
     const strand = this.src.lines(level, s.parent.type).strands[s.index];
-    const k = Math.round(s.f / this.src.samples) - (s.forward ? 0 : 1);
-    const piece = strand.pieces[k];
+    const piece = strand.pieces[s.k];
     const along = strand.along!;
-    const f0 = k * this.src.samples, f1 = f0 + this.src.samples;
+    const f0 = strand.starts[s.k], f1 = strand.starts[s.k + 1];
     const out: Cover[] = [];
     for (const c of this.cover(level + 1, s.parent, strand.ends!.p)) {
       // the parent's lit part, as shares of its line from its lower position
@@ -423,7 +426,7 @@ export class Trail {
       const lo = fwd ? c.u0 : 1 - c.u1, hi = fwd ? c.u1 : 1 - c.u0;
       const g0 = Math.max(f0, indexOfValue(along, lo)), g1 = Math.min(f1, indexOfValue(along, hi));
       if (!(g1 > g0)) continue;
-      const v0 = lo <= along[f0] ? 0 : (g0 - f0) / this.src.samples, v1 = hi >= along[f1] ? 1 : (g1 - f0) / this.src.samples;
+      const v0 = lo <= along[f0] ? 0 : (g0 - f0) / (f1 - f0), v1 = hi >= along[f1] ? 1 : (g1 - f0) / (f1 - f0);
       const tauAt = (g: number): number => {
         const share = valueAt(along, g), u = fwd ? share : 1 - share;
         return c.u1 > c.u0 ? c.tau0 + ((u - c.u0) / (c.u1 - c.u0)) * (c.tau1 - c.tau0) : c.tau0;
@@ -442,13 +445,13 @@ export class Trail {
     const out: Lit[] = [];
     if (level > this.top) return out;
     const lines = this.src.lines(level, parent.type);
-    const n = this.src.samples;
     const scan = (list: readonly MorphLine[], loop: boolean): void => list.forEach((line, index) => line.pieces.forEach((piece, k) => {
       const child = childOf(this.src.chain, level + 1, parent, piece.slot);
       if (!child) return;
+      const f = line.starts[k], n = line.starts[k + 1] - f;
       for (const c of this.cover(level, child, piece.p)) {
-        if (c.a === piece.p) out.push({ loop, index, f0: (k + c.u0) * n, f1: (k + c.u1) * n, tau0: c.tau0, tau1: c.tau1 });
-        else out.push({ loop, index, f0: (k + 1 - c.u1) * n, f1: (k + 1 - c.u0) * n, tau0: c.tau1, tau1: c.tau0 });
+        if (c.a === piece.p) out.push({ loop, index, f0: f + c.u0 * n, f1: f + c.u1 * n, tau0: c.tau0, tau1: c.tau1 });
+        else out.push({ loop, index, f0: f + (1 - c.u1) * n, f1: f + (1 - c.u0) * n, tau0: c.tau1, tau1: c.tau0 });
       }
     }));
     scan(lines.strands, false);

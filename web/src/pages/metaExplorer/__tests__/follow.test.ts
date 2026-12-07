@@ -7,9 +7,11 @@ import { LINE_COMBO, LINE_RULE, lineChain } from '../line';
 import { SCALE } from '../shape';
 import { strandId } from '../strandId';
 import { MetaTiling } from '../tiling';
+import { lineSamples } from '../view/engine';
 import { localCluster } from '../view/local';
 
-const SAMPLES = 16;
+/** The page's own sampling: segments by each line's bend, at 150 pixels a side. */
+const SAMPLES = lineSamples(150);
 const REACH = 9 * SCALE;
 
 interface World { readonly name: string; readonly chain: Chain; readonly borders: Borders; readonly tiling: MetaTiling; readonly src: StrandSource }
@@ -18,7 +20,7 @@ function world(name: string, rule: readonly number[], combo: string, chain: Chai
   const borders = new Borders(rule, combo);
   const cache = new Map<string, { strands: readonly MorphLine[]; loops: readonly MorphLine[] }>();
   const src: StrandSource = {
-    chain, borders, samples: SAMPLES,
+    chain, borders,
     lines: (level, type) => {
       const key = `${borders.id(level)}.${borders.id(level + 1)}.${level & 1}.${type}`;
       let c = cache.get(key);
@@ -77,7 +79,7 @@ function pick(w: World, level: number, nth: number, loop = false): Pos {
     const lines = loop ? c.loops : c.strands;
     for (let index = 0; index < lines.length; index++) {
       for (let k = 0; k < lines[index].pieces.length; k++) {
-        if (seen++ === nth) return posAt(w.src, level, c.node, loop, index, (k + 0.7) * SAMPLES);
+        if (seen++ === nth) return posAt(w.src, level, c.node, loop, index, lines[index].starts[k] + 0.7 * (lines[index].starts[k + 1] - lines[index].starts[k]));
       }
     }
   }
@@ -118,7 +120,7 @@ function distToPolylines(p: readonly number[], runs: readonly { pts: [number, nu
   return best;
 }
 
-/** Sampling error of a line drawn with SAMPLES segments a child line, in units of the level drawn. */
+/** A drawn line is within a fraction of a pixel of its curve (`CURVE_TOLERANCE`); this is 1.5 pixels, in units of the level drawn. */
 const TOL = 0.01;
 
 describe.each(WORLDS.map((make) => [make().name, make] as const))('follow on %s', (_name, make) => {
@@ -206,7 +208,7 @@ describe.each(WORLDS.map((make) => [make().name, make] as const))('follow on %s'
     for (const c of w.tiling.morph(level + 1).near(0, 0, REACH)) {
       for (const lit of trail.litIn(level + 1, c.node)) {
         const line = (lit.loop ? c.loops : c.strands)[lit.index];
-        const piece = line.pieces[Math.min(line.pieces.length - 1, Math.floor((lit.f0 + lit.f1) / 2 / SAMPLES))];
+        const piece = line.pieces[line.starts.findIndex((at, k) => k < line.pieces.length && (lit.f0 + lit.f1) / 2 < line.starts[k + 1] && at <= (lit.f0 + lit.f1) / 2)];
         upper.add(`${nodeKey(childOf(w.chain, level + 2, c.node, piece.slot)!)}|${Math.min(piece.p, piece.q)}`);
       }
     }
