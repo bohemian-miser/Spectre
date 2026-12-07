@@ -114,7 +114,7 @@ export class Metatiles {
     while (this.counts.length <= L) {
       const prev = this.counts[this.counts.length - 1];
       this.counts.push(Object.fromEntries(HEX_TYPES.map((t) => [t, [0, 1, 2, 3, 4, 5].map((j) =>
-        edgeParts(t, j).reduce((a, part) => a + prev[childType(t, part.s)!][part.e], 0))])) as Record<HexType, readonly number[]>);
+        edgeParts(t, j).reduce((a, part) => a + prev[childType(t, part.s)!][part.e], 0))])) as unknown as Record<HexType, readonly number[]>);
     }
     return this.counts[L][T];
   }
