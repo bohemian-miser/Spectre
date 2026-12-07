@@ -52,6 +52,7 @@ describe('siteNav', () => {
       'breakdowns',
       'hierarchies',
       'ancestry',
+      'meta',
       'legacy',
     ]);
     expect(new Set(SITE_NAV.map((i) => i.id)).size).toBe(SITE_NAV.length);
@@ -93,6 +94,7 @@ describe('siteNav', () => {
       'breakdowns',
       'hierarchies',
       'ancestry',
+      'meta',
       'legacy',
     ]);
   });

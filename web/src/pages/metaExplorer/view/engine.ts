@@ -136,6 +136,9 @@ export function circuitColour(id: Extract<StrandId, { closed: true }>): [number,
   return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
 }
 
+/** Points per line in `CachedMetatile.paths`. */
+export const PATH_POINTS = 9;
+
 /** One cached metatile, for the cache panel: the level-`level` supertile of a type as a hexagon and its lines. */
 export interface CachedMetatile {
   readonly key: string;
@@ -145,6 +148,9 @@ export interface CachedMetatile {
   readonly perEdge: readonly number[];
   /** Per line: edge and crossing of each end (j, i, j, i). */
   readonly lines: readonly number[];
+  /** The hexagon's corners 0 to 5 (x, y each), and per line `PATH_POINTS` points along it, as cached at t = 1. */
+  readonly corners: readonly number[];
+  readonly paths: readonly number[];
   readonly loops: number;
   readonly segments: number;
   readonly buildMs: number;
@@ -205,12 +211,18 @@ export class MetaEngine {
       const c = localCluster(this.borders, L, type, this.options.samples);
       const mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
-      const lines: number[] = [];
+      const lines: number[] = [], paths: number[] = [];
       for (const st of c.strands) {
         const a = this.borders.end(L + 1, type, st.ends!.p), b = this.borders.end(L + 1, type, st.ends!.q);
         lines.push(a.j, a.i, b.j, b.i);
+        const n = st.to.length / 2;
+        for (let k = 0; k < PATH_POINTS; k++) {
+          const i = Math.round((k * (n - 1)) / (PATH_POINTS - 1));
+          paths.push(st.to[2 * i], st.to[2 * i + 1]);
+        }
       }
-      const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
+      const corners = c.corners.flatMap((v) => [c.to[2 * v], c.to[2 * v + 1]]);
+      const meta = { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, corners, paths, loops: c.loops.length, segments: mesh.index.length / 6, buildMs };
       l = { L, mesh: { ...mesh, buildMs }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), print: fingerprint(c), meta };
       this.locals.set(key, l);
       this.cacheChanged = true;

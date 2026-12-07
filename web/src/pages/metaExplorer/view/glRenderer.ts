@@ -1,0 +1,304 @@
+/**
+ * Draws the meshes with WebGL2. Every vertex carries its segment's two ends
+ * at t = 0 and at t = 1 in the supertile's own frames; every instance
+ * carries the two maps that place them. The vertex shader maps both, mixes
+ * them by the uniform `uT`, and widens the segment to a strip of pixels.
+ * A frame of a zoom changes uniforms only.
+ */
+import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range } from './engine';
+
+const VS = `#version 300 es
+precision highp float;
+layout(location = 0) in vec4 aFrom;
+layout(location = 1) in vec4 aTo;
+layout(location = 2) in vec3 aMeta;
+layout(location = 3) in vec4 iFrom;
+layout(location = 4) in vec4 iTo;
+layout(location = 5) in float iBase;
+uniform float uT;
+uniform vec2 uCam;
+uniform float uScale;
+uniform vec2 uHalf;
+uniform float uWidth;
+uniform float uOpenWidth;
+uniform int uLines;
+uniform vec4 uColour;
+uniform vec3 uOpen;
+uniform highp sampler2D uColours;
+out vec2 vAt;
+out float vLen;
+out float vHalf;
+out vec3 vColour;
+vec2 place(vec4 m, vec2 p) { return vec2(m.x * p.x - m.y * p.y + m.z, m.y * p.x + m.x * p.y + m.w); }
+void main() {
+  vec2 a = (mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT) - uCam) * uScale;
+  vec2 b = (mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT) - uCam) * uScale;
+  float w = uWidth;
+  vec3 colour = uColour.rgb;
+  if (uLines == 1) {
+    int at = int(iBase) + int(aMeta.z);
+    vec4 c = texelFetch(uColours, ivec2(at % 1024, at / 1024), 0);
+    if (c.a < 0.5) { colour = uOpen; w = uOpenWidth; } else { colour = c.rgb; }
+  }
+  vec2 d = b - a;
+  float len = length(d);
+  vec2 dir = len > 1e-6 ? d / len : vec2(1.0, 0.0);
+  vec2 n = vec2(-dir.y, dir.x);
+  float r = w + 1.0;
+  float along = aMeta.x * len + (aMeta.x * 2.0 - 1.0) * r;
+  vec2 p = a + dir * along + n * aMeta.y * r;
+  vAt = vec2(along, aMeta.y * r);
+  vLen = len;
+  vHalf = w;
+  vColour = colour;
+  gl_Position = vec4(p / uHalf, 0.0, 1.0);
+}`;
+
+const FS = `#version 300 es
+precision highp float;
+in vec2 vAt;
+in float vLen;
+in float vHalf;
+in vec3 vColour;
+uniform vec3 uBack;
+uniform float uOpacity;
+out vec4 colour;
+void main() {
+  float x = clamp(vAt.x, 0.0, vLen);
+  float d = length(vec2(vAt.x - x, vAt.y));
+  float cover = clamp(vHalf + 0.5 - d, 0.0, 1.0);
+  if (cover <= 0.0) discard;
+  // a faded line is its colour mixed toward the background, so overlapping segment ends do not show
+  colour = vec4(mix(uBack, vColour, uOpacity), cover);
+}`;
+
+export type Rgb = readonly [number, number, number];
+
+export interface Look {
+  readonly back: Rgb;
+  readonly edge: Rgb;
+  readonly open: Rgb;
+  /** Half widths in CSS pixels. */
+  readonly edgeWidth: number;
+  readonly lineWidth: number;
+  readonly openWidth: number;
+  /** How strongly the hexagon edges are drawn, 0 to 1. */
+  readonly edgeStrength: number;
+}
+
+export interface DrawArgs {
+  readonly level: number;
+  readonly t: number;
+  readonly x: number;
+  readonly y: number;
+  /** CSS pixels per unit, and the canvas size in CSS pixels. */
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  readonly dpr: number;
+  readonly edges: boolean;
+  readonly look: Look;
+}
+
+interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number }
+
+export interface LevelStore {
+  readonly meshes: Map<string, GlMesh>;
+  readonly instances: Map<string, Instance>;
+  /** Per instance: where its colours start in the level's colour texture. */
+  readonly base: Map<string, number>;
+  texture: WebGLTexture | null;
+  dirty: boolean;
+}
+
+export interface MetaRenderer {
+  readonly levels: Map<number, LevelStore>;
+  setMesh(level: number, mesh: PackedMesh): void;
+  setInstances(level: number, keep: readonly string[], add: readonly Instance[]): void;
+  /** Drop levels other than these. */
+  keepLevels(lo: number, hi: number): void;
+  clear(): void;
+  /** Draws a frame; returns the vertices sent to the GPU. */
+  draw(args: DrawArgs): number;
+  dispose(): void;
+  readonly lost: boolean;
+}
+
+/** Null when the browser has no WebGL2. */
+export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | null {
+  let G: WebGL2RenderingContext | null = null;
+  try {
+    G = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' }) as WebGL2RenderingContext | null;
+  } catch {
+    G = null;
+  }
+  if (!G) return null;
+  const gl = G;
+
+  const compile = (type: number, src: string): WebGLShader => {
+    const sh = gl.createShader(type)!;
+    gl.shaderSource(sh, src);
+    gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(String(gl.getShaderInfoLog(sh)));
+    return sh;
+  };
+  const program = gl.createProgram()!;
+  gl.attachShader(program, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(program, compile(gl.FRAGMENT_SHADER, FS));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(String(gl.getProgramInfoLog(program)));
+  const U = (name: string): WebGLUniformLocation | null => gl.getUniformLocation(program, name);
+  const u = {
+    t: U('uT'), cam: U('uCam'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
+    lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
+  };
+  const levels = new Map<number, LevelStore>();
+  let lost = false;
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
+
+  const store = (level: number): LevelStore => {
+    let s = levels.get(level);
+    if (!s) levels.set(level, (s = { meshes: new Map(), instances: new Map(), base: new Map(), texture: null, dirty: true }));
+    return s;
+  };
+
+  const freeMesh = (m: GlMesh): void => {
+    gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ibo); gl.deleteBuffer(m.inst);
+  };
+  const freeLevel = (s: LevelStore): void => {
+    for (const m of s.meshes.values()) freeMesh(m);
+    if (s.texture) gl.deleteTexture(s.texture);
+  };
+
+  function setMesh(level: number, mesh: PackedMesh): void {
+    const s = store(level);
+    const old = s.meshes.get(mesh.key);
+    if (old) freeMesh(old);
+    const vao = gl.createVertexArray()!, vbo = gl.createBuffer()!, ibo = gl.createBuffer()!, inst = gl.createBuffer()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, mesh.verts, gl.STATIC_DRAW);
+    const stride = VERTEX_FLOATS * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 16);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 32);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, mesh.index, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, inst);
+    for (const [loc, size, at] of [[3, 4, 0], [4, 4, 16], [5, 1, 32]]) {
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+    s.meshes.set(mesh.key, { mesh, vao, vbo, ibo, inst, count: 0 });
+    s.dirty = true;
+  }
+
+  function setInstances(level: number, keep: readonly string[], add: readonly Instance[]): void {
+    const s = store(level);
+    const wanted = new Set(keep);
+    for (const k of [...s.instances.keys()]) if (!wanted.has(k)) s.instances.delete(k);
+    for (const i of add) s.instances.set(i.key, i);
+    s.dirty = true;
+  }
+
+  /** The level's instance buffers and its colour texture, from its instances. */
+  function rebuild(s: LevelStore): void {
+    s.dirty = false;
+    s.base.clear();
+    let total = 0;
+    const per = new Map<string, Instance[]>();
+    for (const i of s.instances.values()) {
+      const m = s.meshes.get(i.mesh);
+      if (!m) continue;
+      s.base.set(i.key, total);
+      total += m.mesh.strandCount + m.mesh.loopCount;
+      const list = per.get(i.mesh);
+      if (list) list.push(i); else per.set(i.mesh, [i]);
+    }
+    const rows = Math.max(1, Math.ceil(total / 1024));
+    const pixels = new Uint8Array(rows * 1024 * 4);
+    for (const i of s.instances.values()) { const b = s.base.get(i.key); if (b !== undefined) pixels.set(i.colours, 4 * b); }
+    if (!s.texture) s.texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, s.texture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1024, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    for (const m of s.meshes.values()) {
+      const list = per.get(m.mesh.key) ?? [];
+      const data = new Float32Array(list.length * 9);
+      list.forEach((i, k) => { data.set(i.from, 9 * k); data.set(i.to, 9 * k + 4); data[9 * k + 8] = s.base.get(i.key)!; });
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.inst);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW);
+      m.count = list.length;
+    }
+  }
+
+  function draw(a: DrawArgs): number {
+    const W = Math.max(1, Math.round(a.width * a.dpr)), H = Math.max(1, Math.round(a.height * a.dpr));
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+    gl.viewport(0, 0, W, H);
+    const k = a.look;
+    gl.clearColor(k.back[0], k.back[1], k.back[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const s = levels.get(a.level);
+    if (!s) return 0;
+    if (s.dirty) rebuild(s);
+    gl.useProgram(program);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.uniform1f(u.t, a.t);
+    gl.uniform2f(u.cam, a.x, a.y);
+    gl.uniform1f(u.scale, a.scale * a.dpr);
+    gl.uniform2f(u.half, W / 2, H / 2);
+    gl.uniform3f(u.back, k.back[0], k.back[1], k.back[2]);
+    gl.uniform3f(u.open, k.open[0], k.open[1], k.open[2]);
+    gl.uniform1f(u.openWidth, k.openWidth * a.dpr);
+    gl.uniform4f(u.colour, k.edge[0], k.edge[1], k.edge[2], 1);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, s.texture);
+    gl.uniform1i(u.colours, 0);
+    const fade = 1 - a.t;
+    let vertices = 0;
+    const pass = (range: (m: PackedMesh) => Range, lines: boolean, width: number, opacity: number): void => {
+      if (opacity <= 0) return;
+      gl.uniform1i(u.lines, lines ? 1 : 0);
+      gl.uniform1f(u.width, width * a.dpr);
+      gl.uniform1f(u.opacity, opacity);
+      for (const m of s.meshes.values()) {
+        const r = range(m.mesh);
+        if (m.count === 0 || r.count === 0) continue;
+        gl.bindVertexArray(m.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, r.count * 6, gl.UNSIGNED_INT, r.start * 6 * 4, m.count);
+        vertices += r.count * 4 * m.count;
+      }
+    };
+    if (a.edges) pass((m) => m.inner, false, k.edgeWidth, fade * k.edgeStrength);
+    pass((m) => m.loops, true, k.lineWidth, fade);
+    if (a.edges) pass((m) => m.outline, false, k.edgeWidth, k.edgeStrength);
+    pass((m) => m.strands, true, k.lineWidth, 1);
+    gl.bindVertexArray(null);
+    return vertices;
+  }
+
+  return {
+    levels,
+    setMesh,
+    setInstances,
+    keepLevels(lo, hi) {
+      for (const [l, s] of [...levels]) if (l < lo || l > hi) { freeLevel(s); levels.delete(l); }
+    },
+    clear() {
+      for (const s of levels.values()) freeLevel(s);
+      levels.clear();
+    },
+    draw,
+    dispose() {
+      for (const s of levels.values()) freeLevel(s);
+      levels.clear();
+      gl.deleteProgram(program);
+    },
+    get lost() { return lost; },
+  };
+}

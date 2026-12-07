@@ -1,0 +1,215 @@
+/**
+ * Meta Explorer: the hexagon tiling one level at a time, each supertile a
+ * hexagon with one line per strand through it. Zooming out morphs every
+ * cluster of hexagons into the hexagon of the next level
+ * (`metaExplorer/SPEC.md`); the canvas is `metaExplorer/view/metaView.ts`.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { HEX_TYPES, type HexType } from '../core';
+import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
+import { TypeIcon } from './strongHarmonics/SupertilePicture';
+import { DRAW_BUDGET, PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
+import type { Look, Rgb } from './metaExplorer/view/glRenderer';
+import { MetaView, type ViewState } from './metaExplorer/view/metaView';
+import '../styles/shapes.css';
+import '../styles/meta.css';
+
+interface Choice { readonly rule: string; readonly combo: string }
+const START: Choice = { rule: '023468', combo: '110000001' };
+const LINE: Choice = { rule: '128', combo: '010100000' };
+
+function readChoice(search: string): Choice {
+  const q = new URLSearchParams(search);
+  const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
+  return /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START;
+}
+
+/** A CSS colour of the page as 0 to 1 numbers. */
+function cssRgb(host: HTMLElement, value: string): Rgb {
+  const probe = document.createElement('span');
+  probe.style.color = value;
+  host.appendChild(probe);
+  const m = getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['0', '0', '0'];
+  probe.remove();
+  return [Number(m[0]) / 255, Number(m[1]) / 255, Number(m[2]) / 255];
+}
+
+const lookOf = (host: HTMLElement): Look => ({
+  back: cssRgb(host, 'var(--canvas-bg, var(--bg))'),
+  edge: cssRgb(host, 'var(--muted)'),
+  open: cssRgb(host, 'var(--text)'),
+  edgeWidth: 0.6,
+  lineWidth: 1,
+  openWidth: 1.7,
+  edgeStrength: 0.6,
+});
+
+/** "level 3 → 4, 40%" */
+export const readout = (L: number, t: number): string => `level ${L} → ${L + 1}, ${Math.min(99, Math.floor(t * 100 + 1e-7))}%`;
+
+/** Outline colours for groups of cached metatiles that are the same. */
+const GROUP_COLOURS = ['#2f7d6d', '#c2571a', '#5b5bd6', '#b0307a', '#8a7400', '#1b78b8', '#7a4fb5', '#3d8a2a', '#b83a3a'];
+
+const nameOf = (c: CachedMetatile): string => `${c.type} L${c.level}`;
+
+function CachedTile({ c, colour, sameAs, others }: { c: CachedMetatile; colour: string | null; sameAs: CachedMetatile | null; others: number }): JSX.Element {
+  const hex = useMemo(() => {
+    const pts: string[] = [];
+    for (let i = 0; i < 12; i += 2) pts.push(`${c.corners[i]},${-c.corners[i + 1]}`);
+    return pts.join(' ');
+  }, [c]);
+  const lines = useMemo(() => {
+    const out: string[] = [];
+    for (let l = 0; l < c.paths.length; l += 2 * PATH_POINTS) {
+      let d = '';
+      for (let k = 0; k < PATH_POINTS; k++) d += `${k ? 'L' : 'M'}${c.paths[l + 2 * k].toFixed(3)} ${(-c.paths[l + 2 * k + 1]).toFixed(3)}`;
+      out.push(d);
+    }
+    return out.join('');
+  }, [c]);
+  const pairs = useMemo(() => {
+    const out: string[] = [];
+    for (let i = 0; i < c.lines.length; i += 4) out.push(`${c.lines[i]}.${c.lines[i + 1]}-${c.lines[i + 2]}.${c.lines[i + 3]}`);
+    return out.join(' ');
+  }, [c]);
+  const count = c.lines.length / 4;
+  const label = sameAs ? `same as ${nameOf(sameAs)}` : others > 0 ? `${others} more the same` : '';
+  return (
+    <figure className="mx-tile" data-testid="mx-cached" data-key={c.key} data-type={c.type} data-level={c.level} data-same-as={sameAs ? sameAs.key : ''} data-same={sameAs || others > 0 ? 'yes' : 'no'} data-lines={count} data-pairs={pairs} style={colour ? { borderColor: colour, boxShadow: `0 0 0 1px ${colour}` } : undefined}>
+      <svg className="metatile mx-tile__svg" viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={`${c.type}, level ${c.level}: ${count} lines`}>
+        <polygon points={hex} className="metatile__hex" />
+        <path d={lines} className={`metatile__line${count > 40 ? ' is-thin' : ''}`} stroke="currentColor" />
+      </svg>
+      <figcaption style={colour ? { color: colour } : undefined}>{label || ' '}</figcaption>
+    </figure>
+  );
+}
+
+function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Element {
+  const levels = useMemo(() => [...new Set(items.map((c) => c.level))].sort((a, b) => a - b), [items]);
+  const byKey = useMemo(() => new Map(items.map((c) => [c.key, c])), [items]);
+  const groups = useMemo(() => {
+    const size = new Map<string, number>();
+    for (const c of items) size.set(c.sameAs, (size.get(c.sameAs) ?? 0) + 1);
+    const colour = new Map<string, string>();
+    for (const [k, n] of size) if (n > 1) colour.set(k, GROUP_COLOURS[colour.size % GROUP_COLOURS.length]);
+    return { size, colour };
+  }, [items]);
+  const at = useMemo(() => new Map(items.map((c) => [`${c.type}|${c.level}`, c])), [items]);
+  const same = items.filter((c) => c.sameAs !== c.key).length;
+  return (
+    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-groups={groups.colour.size}>
+      <p className="mx-cache__sum" data-testid="mx-cache-sum">
+        {items.length} cached, each compared with every other: {same === 0 ? 'no two are the same' : `${same} repeat an earlier one`}.
+      </p>
+      <div className="mx-cache__scroll">
+        <div className="mx-cache__grid" style={{ gridTemplateColumns: `max-content repeat(${levels.length}, 104px)` }}>
+          <span />
+          {levels.map((l) => <span key={l} className="mx-cache__head">L{l}</span>)}
+          {HEX_TYPES.map((T: HexType) => (
+            <div key={T} className="mx-cache__row">
+              <span className="mx-cache__type"><TypeIcon type={T} />{T}</span>
+              {levels.map((l) => {
+                const c = at.get(`${T}|${l}`);
+                if (!c) return <span key={l} />;
+                const first = byKey.get(c.sameAs) ?? c;
+                return <CachedTile key={l} c={c} colour={groups.colour.get(c.sameAs) ?? null} sameAs={first.key === c.key ? null : first} others={first.key === c.key ? (groups.size.get(c.key) ?? 1) - 1 : 0} />;
+              })}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function MetaExplorerPage(): JSX.Element {
+  const [choice, setChoice] = useState<Choice>(() => readChoice(window.location.search));
+  const [edges, setEdges] = useState(true);
+  const [state, setState] = useState<ViewState | null>(null);
+  const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
+  const [showCache, setShowCache] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const readoutRef = useRef<HTMLSpanElement>(null);
+  const viewRef = useRef<MetaView | null>(null);
+
+  useEffect(() => {
+    const host = hostRef.current, canvas = canvasRef.current;
+    if (!host || !canvas) return;
+    let last: ViewState | null = null;
+    const view = new MetaView(host, canvas, lookOf(host), (s) => {
+      if (readoutRef.current) {
+        readoutRef.current.textContent = readout(s.L, s.t);
+        readoutRef.current.dataset.level = String(s.level);
+      }
+      // the level changes every frame of a zoom; the rest of the page hears only of the other changes
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.capped !== s.capped || last.far !== s.far || last.openAt !== s.openAt || last.error !== s.error) setState(s);
+      last = s;
+    }, setCached);
+    viewRef.current = view;
+    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
+    const relook = (): void => view.setLook(lookOf(host));
+    scheme.addEventListener('change', relook);
+    return () => { scheme.removeEventListener('change', relook); view.dispose(); viewRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    viewRef.current?.setCombination([...choice.rule].map(Number), choice.combo);
+    const q = new URLSearchParams(window.location.search);
+    q.set('rule', choice.rule); q.set('combo', choice.combo);
+    window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
+  }, [choice]);
+
+  useEffect(() => { viewRef.current?.setEdges(edges); }, [edges]);
+
+  const pick = useCallback((c: ComboChoice) => setChoice({ rule: c.subset.join(''), combo: c.combo }), []);
+  const isLine = choice.rule === LINE.rule && choice.combo === LINE.combo;
+  const isStart = choice.rule === START.rule && choice.combo === START.combo;
+
+  return (
+    <div className="mx-page">
+      <div className="mx-top">
+        <h1>Meta Explorer</h1>
+        <span className="mx-now" data-testid="mx-now">{choice.rule} · {choice.combo}</span>
+        <button type="button" data-testid="mx-preset-start" aria-pressed={isStart} onClick={() => setChoice(START)}>{START.rule} · {START.combo}</button>
+        <button type="button" data-testid="mx-preset-line" aria-pressed={isLine} onClick={() => setChoice(LINE)}>Infinite line: {LINE.rule} · {LINE.combo}</button>
+        <details className="mx-pick">
+          <summary data-testid="mx-pick">Pick a combination</summary>
+          <ComboPicker key={`${choice.rule}-${choice.combo}`} busy={false} onAdd={pick} levels="none" verb="Show" count={false} initialRule={choice.rule} initialCombo={choice.combo} />
+        </details>
+      </div>
+
+      <div className="mx-host" ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={choice.rule} data-combo={choice.combo}>
+        <canvas ref={canvasRef} className="mx-canvas" data-testid="mx-canvas" aria-label="The tiling: drag to pan, wheel or pinch to zoom" />
+        <div className="mx-tools" data-testid="mx-tools">
+          <button type="button" data-testid="mx-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewRef.current?.zoomBy(-0.5)}>+</button>
+          <button type="button" data-testid="mx-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewRef.current?.zoomBy(0.5)}>−</button>
+          <button type="button" data-testid="mx-reset" onClick={() => viewRef.current?.reset()}>Reset</button>
+          <label className="mx-check">
+            <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
+            Hexagon edges
+          </label>
+          <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
+          {state?.busy ? <span className="mx-note" data-testid="mx-busy">Building…</span> : null}
+        </div>
+        <div className="mx-notes">
+          {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
+          {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
+          {state?.capped != null ? <p className="mx-note is-warn" data-testid="mx-capped">Zoom-out stops at level {state.capped}: the next hexagons have more than {DRAW_BUDGET} crossings each.</p> : null}
+          {state?.far ? <p className="mx-note is-warn" data-testid="mx-far">Too far from the first tile to go further here.</p> : null}
+        </div>
+        <p className="mx-key" data-testid="mx-key">Each closed loop has its own colour. Thick lines are still open at level {state?.openAt ?? 0}.</p>
+      </div>
+
+      <section className="mx-cache-sec" aria-labelledby="mx-cache-h">
+        <h2 id="mx-cache-h">
+          <button type="button" data-testid="mx-cache-toggle" aria-expanded={showCache} onClick={() => setShowCache((v) => !v)}>
+            {showCache ? '▾' : '▸'} Cached metatiles ({cached.length})
+          </button>
+        </h2>
+        {showCache ? <CachePanel items={cached} /> : null}
+      </section>
+    </div>
+  );
+}
