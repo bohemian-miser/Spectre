@@ -120,7 +120,7 @@ export interface MetaHook {
   toCanvas(x: number, y: number): Pt | null;
   readonly follow: boolean;
   readonly trail: (TrailView & { readonly id: number; readonly tau: readonly [number, number] }) | null;
-  /** The trail's head in CSS pixels from the canvas's top left corner; null where the strand has no line at this level. */
+  /** The trail's head as the last frame drew it, in CSS pixels from the canvas's top left corner; null where the strand has no line at this level. */
   head(): Pt | null;
   /** The trail's segments at the level shown, from the floats the GPU has: both ends at the camera's t (level-L frame) and the trail coordinate at each. */
   trailSegments(): { at: [number, number, number, number]; tau: [number, number] }[];
@@ -188,6 +188,8 @@ export class MetaView {
   /** The pan's running speed, in pixels a second: what it takes to keep up with the head. */
   private lead: Pt = { x: 0, y: 0 };
   private offscreen = false;
+  /** The head's place in the last frame drawn, in pixels from the centre, y up. */
+  private headShown: Pt | null = null;
   private tap: { id: number; x: number; y: number; at: number } | null = null;
   private readonly observer: ResizeObserver;
   private readonly stop: (() => void)[] = [];
@@ -572,6 +574,10 @@ export class MetaView {
       for (const l of [...this.ready]) if (l < L - 1 || l > L + 1) this.ready.delete(l);
     }
     this.camera = track ? resolveTrack(track, this.level, this.offset, this.unit) : null;
+    // the walk and the pan toward the head come before the drawing, so a frame shows the head where the pan has put it
+    const following = this.followStep(now);
+    if (track) this.camera = resolveTrack(track, this.level, this.offset, this.unit);
+    this.headShown = this.headOnScreen();
     const scale = this.unit * Math.pow(SCALE, -t);
     if (this.camera && !this.pending) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
@@ -582,7 +588,6 @@ export class MetaView {
     if (moved) { this.cpu.push(performance.now() - started); if (this.cpu.length > 2000) this.cpu.shift(); }
     this.moving = moved;
     this.lastFrame = now;
-    const following = this.followStep(now);
     this.emit(waiting);
     if (following || this.glide || (this.want !== this.level && !waiting && !this.pending)) this.invalidate();
   }
@@ -702,7 +707,7 @@ export class MetaView {
       toCanvas(x: number, y: number) { const p = view.toScreen(x, y); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
       get follow() { return view.follow; },
       get trail() { const v = view.trailView(); return v && view.trail ? { ...v, id: view.trail.id, tau: view.trail.tau } : null; },
-      head() { const p = view.headOnScreen(); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
+      head() { const p = view.headShown; return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
       trailSegments() {
         const L = Math.floor(view.level), t = view.level - L;
         const drawn = view.camera && view.ready.has(L) ? view.renderer?.levels.get(L)?.trail : null;
