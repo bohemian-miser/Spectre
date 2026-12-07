@@ -100,7 +100,8 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
       sent.add(mesh.key);
       post({ type: 'mesh', level: l, mesh });
       await pause();
-      if (engine !== e) return;
+      // another combination, or a newer view: that one asks for what it needs, and what is built is kept
+      if (engine !== e || next) return;
     }
     // what the page holds of this level, less what has left the view; then the new ones, nearest first, a chunk at a time
     const have = held.get(l) ?? new Set<string>();

@@ -13,7 +13,7 @@ import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { drawMetatile } from './metaExplorer/view/metaDraw';
 import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type TrailView, type ViewState } from './metaExplorer/view/metaView';
-import { findRepeat } from './metaExplorer/view/repeats';
+import { firstRepeat } from './metaExplorer/view/repeats';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -135,9 +135,11 @@ function CachedTile({ c, colour, first, original, mirror }: { c: CachedMetatile;
   );
 }
 
-function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Element {
-  const [showAll, setShowAll] = useState(false);
-  const allLevels = useMemo(() => [...new Set(items.map((c) => c.level))].sort((a, b) => a - b), [items]);
+function CachePanel({ items: all }: { items: readonly CachedMetatile[] }): JSX.Element {
+  // once a whole column is an earlier column, the state has come round and the rest is determined: the table stops there
+  const repeat = useMemo(() => firstRepeat(all), [all]);
+  const items = useMemo(() => (repeat ? all.filter((c) => c.level <= repeat.level) : all), [all, repeat]);
+  const levels = useMemo(() => [...new Set(items.map((c) => c.level))].sort((a, b) => a - b), [items]);
   const byKey = useMemo(() => new Map(items.map((c) => [c.key, c])), [items]);
   const groups = useMemo(() => {
     const size = new Map<string, number>();
@@ -146,35 +148,22 @@ function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Elemen
     for (const [k, n] of size) if (n > 1) colour.set(k, GROUP_COLOURS[colour.size % GROUP_COLOURS.length]);
     return { size, colour };
   }, [items]);
-  // once whole levels repeat, the pattern is settled: the columns stop one level after the first repetition
-  const repeat = useMemo(() => findRepeat(items), [items]);
-  // a column with an original in it is never hidden
-  const keep = useMemo(() => new Set(items.filter((c) => c.sameAs === c.key && (groups.size.get(c.key) ?? 1) > 1).map((c) => c.level)), [items, groups]);
-  const hidden = allLevels.filter((l) => repeat !== null && l > repeat.showTo && !keep.has(l)).length;
-  const levels = allLevels.filter((l) => !repeat || showAll || l <= repeat.showTo || keep.has(l));
   const at = useMemo(() => new Map(items.map((c) => [`${c.type}|${c.level}`, c])), [items]);
   const same = items.filter((c) => c.sameAs !== c.key).length;
   const mirrored = items.filter((c) => c.sameAs === c.key && c.mirrorOf !== '').length;
   return (
-    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-mirrors={mirrored} data-groups={groups.colour.size} data-levels={allLevels.length} data-columns={levels.length} data-period={repeat ? repeat.period : ''} data-repeats-from={repeat ? repeat.from - repeat.period : ''}>
+    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-mirrors={mirrored} data-groups={groups.colour.size} data-columns={levels.length} data-repeat-level={repeat ? repeat.level : ''} data-repeat-same={repeat ? repeat.same : ''} data-period={repeat ? repeat.period : ''}>
       <p className="mx-cache__sum" data-testid="mx-cache-sum">
         {items.length} metatiles, each compared with every other: {same === 0 ? 'no two are the same' : `${same} repeat an earlier one`}{mirrored > 0 ? `, ${mirrored} more are an earlier one the other way round` : ''}.
       </p>
-      {repeat ? (
-        <p className="mx-cache__sum" data-testid="mx-cache-repeat">
-          Repeats from {levelName(repeat.from - repeat.period)} every {repeat.period === 1 ? 'level' : `${repeat.period} levels`}; settled.
-          {hidden > 0 ? (
-            <>
-              {' '}{showAll ? `All ${allLevels.length} columns shown.` : `${hidden} more ${hidden === 1 ? 'level' : 'levels'} hidden.`}{' '}
-              <label className="mx-cache__all"><input type="checkbox" data-testid="mx-cache-all" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all</label>
-            </>
-          ) : null}
-        </p>
-      ) : null}
       <div className="mx-cache__scroll">
         <div className="mx-cache__grid" style={{ gridTemplateColumns: `max-content repeat(${levels.length}, 104px)` }}>
           <span />
-          {levels.map((l) => <span key={l} className="mx-cache__head">{levelName(l)}</span>)}
+          {levels.map((l) => (
+            <span key={l} className="mx-cache__head" data-testid="mx-cache-head">
+              {levelName(l)}{repeat && l === repeat.level ? `: same as ${levelName(repeat.same)}` : ''}
+            </span>
+          ))}
           {HEX_TYPES.map((T: HexType) => (
             <div key={T} className="mx-cache__row">
               <span className="mx-cache__type"><TypeIcon type={T} />{T}</span>
@@ -188,6 +177,9 @@ function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Elemen
           ))}
         </div>
       </div>
+      {repeat ? (
+        <p className="mx-cache__sum" data-testid="mx-cache-repeat">From here it repeats every {repeat.period === 1 ? 'level' : `${repeat.period} levels`}.</p>
+      ) : null}
     </div>
   );
 }
@@ -307,59 +299,60 @@ export default function MetaExplorerPage(): JSX.Element {
 
       <div className="mx-host" ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={choice.rule} data-combo={choice.combo}>
         <canvas ref={canvasRef} className="mx-canvas" data-testid="mx-canvas" aria-label="The tiling: drag to pan, wheel or pinch to zoom" />
+        {/* on the canvas: the zoom buttons, the level, and following a line */}
         <div className="mx-tools" data-testid="mx-tools">
           <button type="button" data-testid="mx-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewRef.current?.zoomBy(-0.5)}>+</button>
           <button type="button" data-testid="mx-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewRef.current?.zoomBy(0.5)}>−</button>
-          <button type="button" data-testid="mx-reset" onClick={() => viewRef.current?.reset()}>Reset</button>
-          <label className="mx-check">
-            <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
-            Hexagon edges
-          </label>
-          <span className="mx-pair" role="group" aria-label="Zoom">
-            <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => setPlain(false)}>Simplify</button>
-            <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
-          </span>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
-          {explorer
-            ? <a className="mx-open" data-testid="mx-open-explorer" data-traced={place?.trace ? 'yes' : 'no'} href={explorer.href} title={explorer.title}>Open in Explorer</a>
-            : <span className="mx-open is-off" data-testid="mx-open-explorer" aria-disabled="true">Open in Explorer</span>}
-          {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
-          {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
-          {state && state.working > 0 ? <span className="mx-note" data-testid="mx-working" data-count={state.working}>Working out {state.working.toLocaleString('en-US')} {state.working === 1 ? 'strand' : 'strands'}…</span> : null}
-          <div className="mx-follow" data-testid="mx-follow-row">
+          <label className="mx-check">
+            <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
+            Follow
+          </label>
+          {pace !== null ? (
             <label className="mx-check">
-              <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-              Follow
+              Pace
+              <input type="range" data-testid="mx-pace" aria-label="Pace in lines per second" min={MIN_PACE} max={240} step={1} value={Math.min(pace, 240)} onChange={(e) => setPace(Number(e.target.value))} />
+              <span data-testid="mx-pace-value">{pace} lines/s</span>
             </label>
-            <label className="mx-check">
-              <input type="checkbox" data-testid="mx-pace-full" checked={pace === null} onChange={(e) => setPace(e.target.checked ? null : DEFAULT_PACE)} />
-              Full speed
-            </label>
-            {pace !== null ? (
-              <label className="mx-check">
-                Pace
-                <input type="range" data-testid="mx-pace" aria-label="Pace in lines per second" min={MIN_PACE} max={240} step={1} value={Math.min(pace, 240)} onChange={(e) => setPace(Number(e.target.value))} />
-                <span data-testid="mx-pace-value">{pace} lines/s</span>
-              </label>
-            ) : null}
-            <label className="mx-check" title="Most lines of trail kept behind the head while following; 0 keeps all of it">
-              Hold
-              <input type="number" data-testid="mx-hold" aria-label="Most lines of trail held while following, 0 for all of it" min={0} step={50} value={hold} disabled={!follow} onChange={(e) => setHold(Math.max(0, Number(e.target.value) || 0))} />
-            </label>
-            <label className="mx-check">
-              Damping
-              <input type="range" data-testid="mx-damping" aria-label="Follow damping" min={Math.log(MIN_DAMPING)} max={Math.log(MAX_DAMPING)} step="any" value={Math.log(damping)} disabled={!follow} onChange={(e) => setDamping(Math.exp(Number(e.target.value)))} />
-              <span>{damping >= 10 ? damping.toFixed(1) : damping.toFixed(2)}×</span>
-            </label>
-            <button type="button" data-testid="mx-trace-clear" disabled={!state?.trail} onClick={() => viewRef.current?.clearTrail()}>Clear</button>
-            <span className="mx-readout" data-testid="mx-trace" data-status="none" data-lines="0" ref={traceRef}>{traceReadout(null, follow, 0)}</span>
-          </div>
+          ) : null}
+          <button type="button" data-testid="mx-trace-clear" disabled={!state?.trail} onClick={() => viewRef.current?.clearTrail()}>Clear</button>
+          <span className="mx-readout" data-testid="mx-trace" data-status="none" data-lines="0" ref={traceRef}>{traceReadout(null, follow, 0)}</span>
         </div>
-        <div className="mx-notes">
-          {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
-          {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
-          {state?.many ? <p className="mx-note is-warn" data-testid="mx-many">This view takes in so many supertiles that the browser may run out of memory.</p> : null}
-        </div>
+      </div>
+
+      {/* under the canvas: everything else */}
+      <div className="mx-controls" data-testid="mx-controls">
+        <button type="button" data-testid="mx-reset" onClick={() => viewRef.current?.reset()}>Reset</button>
+        <span className="mx-pair" role="group" aria-label="Zoom">
+          <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => setPlain(false)}>Simplify</button>
+          <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
+        </span>
+        <label className="mx-check">
+          <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
+          Hexagon edges
+        </label>
+        <label className="mx-check">
+          <input type="checkbox" data-testid="mx-pace-full" checked={pace === null} onChange={(e) => setPace(e.target.checked ? null : DEFAULT_PACE)} />
+          Full speed
+        </label>
+        <label className="mx-check" title="Most lines of trail kept behind the head while following; 0 keeps all of it">
+          Hold
+          <input type="number" data-testid="mx-hold" aria-label="Most lines of trail held while following, 0 for all of it" min={0} step={50} value={hold} disabled={!follow} onChange={(e) => setHold(Math.max(0, Number(e.target.value) || 0))} />
+        </label>
+        <label className="mx-check">
+          Damping
+          <input type="range" data-testid="mx-damping" aria-label="Follow damping" min={Math.log(MIN_DAMPING)} max={Math.log(MAX_DAMPING)} step="any" value={Math.log(damping)} disabled={!follow} onChange={(e) => setDamping(Math.exp(Number(e.target.value)))} />
+          <span>{damping >= 10 ? damping.toFixed(1) : damping.toFixed(2)}×</span>
+        </label>
+        {explorer
+          ? <a className="mx-open" data-testid="mx-open-explorer" data-traced={place?.trace ? 'yes' : 'no'} href={explorer.href} title={explorer.title}>Open in Explorer</a>
+          : <span className="mx-open is-off" data-testid="mx-open-explorer" aria-disabled="true">Open in Explorer</span>}
+        {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
+        {state?.drawing != null ? <span className="mx-note" data-testid="mx-drawing" data-count={state.drawing}>Drawing {state.drawing.toLocaleString('en-US')} supertiles…</span> : null}
+        {state && state.working > 0 ? <span className="mx-note" data-testid="mx-working" data-count={state.working}>Working out {state.working.toLocaleString('en-US')} {state.working === 1 ? 'strand' : 'strands'}…</span> : null}
+        {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
+        {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
+        {state?.many ? <p className="mx-note is-warn" data-testid="mx-many">This view takes in so many supertiles that the browser may run out of memory.</p> : null}
         {state && (state.open || state.closed || state.unknown) ? (
           <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed} data-unknown={state.unknown}>
             {[

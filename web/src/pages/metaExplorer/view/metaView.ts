@@ -191,6 +191,14 @@ export class MetaView {
   private anchor = 0;
   private asked = 0;
   private pending: { id: number; next: Pt; pan: Pt; reset: boolean } | null = null;
+  /**
+   * The tracks of an anchor the worker has moved to and the page has not
+   * taken up yet. The worker may answer a request for a new anchor late (it
+   * was building a level), and by then the view has gone on moving about
+   * the old one; the new anchor is taken up once its tracks reach the level
+   * shown, at the place on screen its point has by then.
+   */
+  private incoming: { tracks: Map<number, Track>; openAt: number; asked: number } | null = null;
   private readonly ready = new Set<number>();
   private glide: { from: number; to: number; start: number } | null = null;
 
@@ -285,7 +293,7 @@ export class MetaView {
     this.rule = rule; this.combo = combo;
     this.renderer.clear();
     this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
-    this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
+    this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null;
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
@@ -347,22 +355,29 @@ export class MetaView {
     const r = this.renderer!;
     if (m.type === 'tracks') {
       if (m.anchor < this.anchor) return;
-      if (this.pending && m.anchor === this.pending.id) {
-        const p = this.pending;
-        this.pending = null;
-        if (p.reset) {
+      const fresh = new Map(m.tracks.entries.map((t) => [t.level, t]));
+      const answered = this.pending !== null && m.anchor === this.pending.id ? this.pending : null;
+      if (answered) this.pending = null;
+      if ((answered && !answered.reset && m.ok) || (this.incoming && !answered)) {
+        // a new anchor: the view has been free to move meanwhile, so it is taken up where its point is now
+        this.anchor = m.anchor;
+        this.incoming = { tracks: fresh, openAt: m.tracks.openAt, asked: this.incoming?.asked ?? -1 };
+        this.adopt();
+      } else {
+        if (answered?.reset) {
           this.level = 0; this.wantBase = 0; this.wheel = 0; this.glide = null; this.zoom = 1; this.zoomWant = 1;
           this.offset = { x: 0, y: 0 };
-        } else if (m.ok) {
-          this.offset = { x: p.next.x + p.pan.x, y: p.next.y + p.pan.y };
+          this.incoming = null;
         }
-        this.sent = null;
+        if (answered) this.sent = null;
+        this.anchor = m.anchor;
+        this.tracks = fresh;
+        this.openAt = m.tracks.openAt;
       }
-      this.anchor = m.anchor;
-      this.tracks = new Map(m.tracks.entries.map((t) => [t.level, t]));
-      this.openAt = m.tracks.openAt;
     } else if (m.type === 'rebase') {
       if (m.anchor < this.anchor) return;
+      // an anchor waiting to be taken up is in the old frames: now or never
+      if (this.incoming) { this.adopt(); this.incoming = null; }
       // the same picture in new frames: tracks and supertiles change together
       this.tracks = new Map(m.tracks.entries.map((t) => [t.level, t]));
       this.openAt = m.tracks.openAt;
@@ -442,9 +457,40 @@ export class MetaView {
     return { x: clientX - b.left - b.width / 2, y: -(clientY - b.top - b.height / 2) };
   }
 
-  /** Ask for the anchor to be the point at `next`; the view does not move. */
+  /**
+   * Take up the anchor the worker has moved to, without moving the view:
+   * its point is put where the camera, still on the old anchor, shows it.
+   * If its tracks do not reach the level shown yet, the worker is asked for
+   * that level and the old anchor goes on being used.
+   */
+  private adopt(): void {
+    const inc = this.incoming;
+    if (!inc) return;
+    const L = Math.floor(this.level), t = this.level - L;
+    const now = this.tracks.get(L), next = inc.tracks.get(L);
+    if (now && !next) {
+      if (inc.asked !== L) {
+        inc.asked = L;
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain });
+      }
+      return;
+    }
+    if (now && next) {
+      const cam = resolveTrack(now, this.level, this.offset, this.size);
+      const scale = this.size * Math.pow(SCALE, -t);
+      const dx = (next.p.x + (next.q.x - next.p.x) * t - cam.x) * scale, dy = (next.p.y + (next.q.y - next.p.y) * t - cam.y) * scale;
+      const c = Math.cos(next.turn), s = Math.sin(next.turn);
+      this.offset = { x: c * dx - s * dy, y: s * dx + c * dy };
+    }
+    this.tracks = inc.tracks;
+    this.openAt = inc.openAt;
+    this.incoming = null;
+    this.sent = null;
+  }
+
+  /** Ask for the anchor to be the point at `next`; the view does not move, and goes on answering the wheel and the drag while the worker gets to it. */
   private anchorAt(next: Pt): void {
-    if (this.pending || !this.tracks.has(Math.floor(this.level))) return;
+    if (this.pending || this.incoming || !this.tracks.has(Math.floor(this.level))) return;
     if (Math.hypot(next.x - this.offset.x, next.y - this.offset.y) < 0.5) return;
     this.pending = { id: ++this.asked, next, pan: { x: 0, y: 0 }, reset: false };
     this.send({ type: 'anchor', id: this.pending.id, level: this.level, offset: this.offset, next, unit: this.size });
@@ -668,12 +714,15 @@ export class MetaView {
     }
     // the one end of the zoom: level 0
     if (this.want < 0) { this.setWant(0); this.glide = null; }
+    // only a reset holds the camera: an anchor asked for and not yet answered does not
+    const held = this.pending?.reset === true;
+    if (this.incoming) this.adopt();
     // plain zoom: the picture drawn larger or smaller, as far as is asked
-    const zoomed = !this.pending && this.zoomWant !== this.zoom;
+    const zoomed = !held && this.zoomWant !== this.zoom;
     if (zoomed) this.zoom = this.zoomWant;
     if (this.plain) this.setWant(this.level);
     let waiting = false;
-    if (!this.pending && this.want !== this.level && this.tracks.has(Math.floor(this.level))) {
+    if (!held && this.want !== this.level && this.tracks.has(Math.floor(this.level))) {
       const { lo, hi } = this.span();
       const to = Math.min(hi, Math.max(lo, this.want));
       waiting = to !== this.want;
@@ -692,7 +741,8 @@ export class MetaView {
     if (track) this.camera = resolveTrack(track, this.level, this.offset, this.size);
     this.headShown = this.headOnScreen();
     const scale = this.size * Math.pow(SCALE, -t);
-    if (this.camera && !this.pending) this.view(L, this.camera);
+    // the worker reads the view from its own anchor: none is sent while the two differ
+    if (this.camera && !this.pending && !this.incoming) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
       ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed' } : null })
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
@@ -703,7 +753,7 @@ export class MetaView {
     this.lastFrame = now;
     this.askPlace();
     this.emit(waiting);
-    if (following || this.glide || (this.want !== this.level && !waiting && !this.pending) || (this.zoomWant !== this.zoom && !this.pending)) this.invalidate();
+    if (following || this.glide || (this.want !== this.level && !waiting && !held) || (this.zoomWant !== this.zoom && !held)) this.invalidate();
   }
 
   /** Tell the worker what is in view when the level, the size or the place has changed enough. */
@@ -729,7 +779,7 @@ export class MetaView {
     const next: ViewState = {
       webgl: this.renderer !== null,
       level: this.level, L, t: this.level - L,
-      busy: this.renderer !== null && (waiting || this.pending !== null || !this.ready.has(L) || this.idleSeq !== this.seq),
+      busy: this.renderer !== null && (waiting || this.pending !== null || this.incoming !== null || !this.ready.has(L) || this.idleSeq !== this.seq),
       building: !this.ready.has(L) ? L + 1 : waiting ? (this.want > this.level ? L + 2 : L) : null,
       plain: this.plain,
       drawing: this.renderer !== null && this.total >= COUNTED && this.idleSeq !== this.seq ? this.renderer.levels.get(L)?.instances.size ?? 0 : null,

@@ -4,7 +4,7 @@ import { LINE_COMBO, LINE_RULE } from '../../line';
 import { MetaEngine, type CachedMetatile } from '../engine';
 import { drawMetatile } from '../metaDraw';
 import { flipped, likeness, mirrorMeta, sameMeta, type MetaPrint } from '../metaSame';
-import { findRepeat } from '../repeats';
+import { firstRepeat } from '../repeats';
 
 const SLOW = 120_000;
 
@@ -55,7 +55,8 @@ describe('the panel\'s comparison on real combinations', () => {
     const items = panel(LINE_RULE, LINE_COMBO, 9);
     const by = new Map(items.map((c) => [c.key, c]));
     expect(items.filter((c) => c.level === 0).map((c) => c.key)).toEqual(HEX_TYPES.map((T) => `tile.${T}`));
-    expect(findRepeat(items)).toEqual({ period: 2, from: 3, showTo: 5 });
+    // L3 is L1 again: the first whole column that is an earlier one
+    expect(firstRepeat(items)).toEqual({ level: 3, same: 1, period: 2 });
     for (const T of HEX_TYPES) {
       const row = items.filter((c) => c.type === T);
       for (const c of row) {
@@ -74,7 +75,7 @@ describe('the panel\'s comparison on real combinations', () => {
 
   it('128 · 000000000: every type is the same from L1 on, period 1', () => {
     const items = panel([1, 2, 8], '000000000', 5);
-    expect(findRepeat(items)).toEqual({ period: 1, from: 2, showTo: 3 });
+    expect(firstRepeat(items)).toEqual({ level: 2, same: 1, period: 1 });
     for (const T of HEX_TYPES) {
       const row = items.filter((c) => c.type === T && c.level >= 1);
       expect(new Set(row.map((c) => c.sameAs)).size).toBe(1);
@@ -111,7 +112,7 @@ describe('the panel\'s comparison on real combinations', () => {
 
   it('023468 · 110000001: no level repeats another', () => {
     const items = panel([0, 2, 3, 4, 6, 8], '110000001', 3);
-    expect(findRepeat(items)).toBeNull();
+    expect(firstRepeat(items)).toBeNull();
     // its borders grow every level, so no metatile of level 1 or more has an earlier one's pairing
     for (const c of items.filter((x) => x.level >= 1)) expect(c.sameAs).toBe(c.key);
   }, SLOW);
