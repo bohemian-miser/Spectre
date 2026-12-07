@@ -5,18 +5,27 @@
  * (`metaExplorer/SPEC.md`); the canvas is `metaExplorer/view/metaView.ts`.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HEX_TYPES, type HexType } from '../core';
-import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
+import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, normalizeMatchingVector, validEdgeSubsets, type HexType } from '../core';
+import { ComboBar } from '../components/controls/ComboBar';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
-import { DRAW_BUDGET, PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
+import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { MetaView, type ViewState } from './metaExplorer/view/metaView';
-import '../styles/shapes.css';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
 const START: Choice = { rule: '023468', combo: '110000001' };
 const LINE: Choice = { rule: '128', combo: '010100000' };
+
+const HEX = ['hex'] as const;
+const NINE = leafOrder('hex').length;
+const TAIL_FREE = new Set(validEdgeSubsets('hex').map((v) => v.edges.join('')));
+
+/** The picker's state for a combination: the rule's edge classes and a pairing index per tile. */
+const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly number[] } => {
+  const subset = [...c.rule].map(Number);
+  return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
+};
 
 function readChoice(search: string): Choice {
   const q = new URLSearchParams(search);
@@ -125,6 +134,9 @@ function CachePanel({ items }: { items: readonly CachedMetatile[] }): JSX.Elemen
 
 export default function MetaExplorerPage(): JSX.Element {
   const [choice, setChoice] = useState<Choice>(() => readChoice(window.location.search));
+  // what the picker shows; the canvas follows it whenever it is a combination with a code
+  const [picker, setPicker] = useState(() => pickerOf(readChoice(window.location.search)));
+  const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [edges, setEdges] = useState(true);
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
@@ -144,7 +156,7 @@ export default function MetaExplorerPage(): JSX.Element {
         readoutRef.current.dataset.level = String(s.level);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.capped !== s.capped || last.far !== s.far || last.openAt !== s.openAt || last.error !== s.error) setState(s);
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.far !== s.far || last.openAt !== s.openAt || last.open !== s.open || last.closed !== s.closed || last.error !== s.error) setState(s);
       last = s;
     }, setCached);
     viewRef.current = view;
@@ -163,7 +175,9 @@ export default function MetaExplorerPage(): JSX.Element {
 
   useEffect(() => { viewRef.current?.setEdges(edges); }, [edges]);
 
-  const pick = useCallback((c: ComboChoice) => setChoice({ rule: c.subset.join(''), combo: c.combo }), []);
+  const pickedRule = picker.subset.join('');
+  const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
+  const drawable = picker.subset.length > 0 && TAIL_FREE.has(pickedRule) && pickedCombo !== null;
   const isLine = choice.rule === LINE.rule && choice.combo === LINE.combo;
   const isStart = choice.rule === START.rule && choice.combo === START.combo;
 
@@ -172,12 +186,29 @@ export default function MetaExplorerPage(): JSX.Element {
       <div className="mx-top">
         <h1>Meta Explorer</h1>
         <span className="mx-now" data-testid="mx-now">{choice.rule} · {choice.combo}</span>
-        <button type="button" data-testid="mx-preset-start" aria-pressed={isStart} onClick={() => setChoice(START)}>{START.rule} · {START.combo}</button>
-        <button type="button" data-testid="mx-preset-line" aria-pressed={isLine} onClick={() => setChoice(LINE)}>Infinite line: {LINE.rule} · {LINE.combo}</button>
-        <details className="mx-pick">
-          <summary data-testid="mx-pick">Pick a combination</summary>
-          <ComboPicker key={`${choice.rule}-${choice.combo}`} busy={false} onAdd={pick} levels="none" verb="Show" count={false} initialRule={choice.rule} initialCombo={choice.combo} />
-        </details>
+        <button type="button" data-testid="mx-preset-start" aria-pressed={isStart} onClick={() => show(START)}>{START.rule} · {START.combo}</button>
+        <button type="button" data-testid="mx-preset-line" aria-pressed={isLine} onClick={() => show(LINE)}>Infinite line: {LINE.rule} · {LINE.combo}</button>
+        {drawable ? null : (
+          <span className="mx-undrawn" data-testid="mx-undrawn">
+            {picker.subset.length > 0 && !TAIL_FREE.has(pickedRule) ? 'This rule leaves loose ends; the picture stays on the last combination.' : 'Some tile has no pairing yet; the picture stays on the last combination.'}
+          </span>
+        )}
+      </div>
+      <div className="mx-combo" data-testid="mx-combo">
+        <ComboBar
+          family="hex"
+          subset={picker.subset}
+          matching={picker.matching}
+          families={HEX}
+          nonCrossingOnly
+          tilesInRow
+          onChange={(next) => {
+            const matching = normalizeMatchingVector('hex', next.subset, next.matching);
+            setPicker({ subset: next.subset, matching });
+            const rule = next.subset.join(''), combo = matchingIndicesToCombo('hex', next.subset, matching);
+            if (next.subset.length > 0 && TAIL_FREE.has(rule) && combo !== null) setChoice({ rule, combo });
+          }}
+        />
       </div>
 
       <div className="mx-host" ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={choice.rule} data-combo={choice.combo}>
@@ -191,15 +222,20 @@ export default function MetaExplorerPage(): JSX.Element {
             Hexagon edges
           </label>
           <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
-          {state?.busy ? <span className="mx-note" data-testid="mx-busy">Building…</span> : null}
+          {state?.building != null ? <span className="mx-note" data-testid="mx-building" data-level={state.building}>Building level {state.building}…</span> : null}
         </div>
         <div className="mx-notes">
           {state && !state.webgl ? <p className="mx-note is-warn" data-testid="mx-nowebgl">This page needs WebGL2.</p> : null}
           {state?.error ? <p className="mx-note is-warn" data-testid="mx-error">{state.error}</p> : null}
-          {state?.capped != null ? <p className="mx-note is-warn" data-testid="mx-capped">Zoom-out stops at level {state.capped}: the next hexagons have more than {DRAW_BUDGET} crossings each.</p> : null}
           {state?.far ? <p className="mx-note is-warn" data-testid="mx-far">Too far from the first tile to go further here.</p> : null}
         </div>
-        <p className="mx-key" data-testid="mx-key">Each closed loop has its own colour. Thick lines are still open at level {state?.openAt ?? 0}.</p>
+        {state && (state.open || state.closed) ? (
+          <p className="mx-key" data-testid="mx-key" data-open={state.open} data-closed={state.closed}>
+            {state.closed ? 'Each closed loop has its own colour.' : null}
+            {state.open && state.closed ? ' ' : null}
+            {state.open ? `Thick lines are still open at level ${state.openAt}.` : null}
+          </p>
+        ) : null}
       </div>
 
       <section className="mx-cache-sec" aria-labelledby="mx-cache-h">

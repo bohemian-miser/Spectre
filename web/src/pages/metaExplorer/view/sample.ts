@@ -17,6 +17,8 @@ export interface SegmentSample {
   /** Segment within the mesh, and which line of the mesh it is on (−1 for edges). */
   readonly segment: number;
   readonly line: number;
+  /** Which child line of its strand or circuit the segment is on. */
+  readonly piece: number;
   /** Both ends at t = 0, at t = 1 and at the camera's t: ax, ay, bx, by. */
   readonly from: [number, number, number, number];
   readonly to: [number, number, number, number];
@@ -24,6 +26,8 @@ export interface SegmentSample {
   readonly opacity: number;
   /** For a strand or circuit: whether it is drawn as open. */
   readonly open: boolean;
+  /** For a strand or circuit that is not open: its colour, r, g, b. */
+  readonly colour: [number, number, number] | null;
 }
 
 const f = Math.fround;
@@ -41,5 +45,7 @@ export function sampleSegment(mesh: PackedMesh, inst: Instance, kind: Kind, segm
   }
   const line = v[o + 10];
   const fades = kind === 'inner' || kind === 'loop';
-  return { cluster: inst.key, kind, segment, line, from, to, at, opacity: fades ? 1 - t : 1, open: line >= 0 && inst.colours[4 * line + 3] === 0 };
+  const open = line >= 0 && inst.colours[4 * line + 3] === 0;
+  const colour: [number, number, number] | null = line >= 0 && !open ? [inst.colours[4 * line], inst.colours[4 * line + 1], inst.colours[4 * line + 2]] : null;
+  return { cluster: inst.key, kind, segment, line, piece: mesh.piece[segment], from, to, at, opacity: fades ? 1 - t : 1, open, colour };
 }

@@ -3,11 +3,10 @@
 .mx-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; position: relative; }
 .mx-top h1 { margin: 0; font-size: 1.25rem; }
 .mx-now { font-family: var(--mono); font-size: 0.95rem; }
-.mx-top button, .mx-pick summary { font: inherit; font-size: 0.88rem; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); cursor: pointer; }
+.mx-top button { font: inherit; font-size: 0.88rem; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); cursor: pointer; }
 .mx-top button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
-.mx-pick summary { list-style: none; }
-.mx-pick summary::-webkit-details-marker { display: none; }
-.mx-pick[open] > .shapes-combo { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: min(94vw, 760px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px; box-shadow: 0 6px 24px rgb(0 0 0 / 0.18); }
+.mx-undrawn { font-size: 0.85rem; color: var(--warn); }
+.mx-combo { min-width: 0; }
 
 .mx-host { position: relative; height: min(76vh, 860px); min-height: 320px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas-bg, var(--bg)); touch-action: none; user-select: none; }
 .mx-canvas { display: block; width: 100%; height: 100%; cursor: grab; }

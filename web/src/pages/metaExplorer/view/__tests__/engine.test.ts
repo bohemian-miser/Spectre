@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { HEX_TYPES } from '../../../../core';
 import { linkOf, nodeKey, parentOf } from '../../address';
 import { LINE_COMBO, LINE_RULE } from '../../line';
+import { linePoint } from '../../curves';
 import { frameAt, type Camera } from '../../scene';
+import { SCALE } from '../../shape';
 import { MetaTiling } from '../../tiling';
-import { DRAW_BUDGET, MetaEngine, type Instance, type PackedMesh } from '../engine';
+import { MetaEngine, type Instance, type PackedMesh } from '../engine';
 import { localCluster } from '../local';
 import { sampleSegment } from '../sample';
 import { resolveTrack } from '../track';
@@ -115,25 +117,99 @@ describe('the camera on the page is the module\'s camera', () => {
     }
   }, SLOW);
 
-  it('a level boundary reads the same from both tracks', () => {
-    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, samples: 6 });
-    engine.reanchor(0.5, { x: 0, y: 0 }, { x: -200, y: 90 });
-    const [a, b] = engine.tracks().entries;
-    expect([a.level, b.level]).toEqual([0, 1]);
-    // the end of level 0's morph, through sim, is level 1 at t = 0: same picture, so the same screen place for the anchor
-    const end = resolveTrack(a, 1 - 1e-12, { x: 0, y: 0 }, UNIT), start = resolveTrack(b, 1, { x: 0, y: 0 }, UNIT);
-    const back = engine.tiling.morph(0).back;
-    expect(back.re * end.x - back.im * end.y + back.cx).toBeCloseTo(start.x, 9);
-    expect(back.im * end.x + back.re * end.y + back.cy).toBeCloseTo(start.y, 9);
+  it('nothing moves on screen at a level switch, wherever the anchor is', () => {
+    for (const [rule, combo] of [[RULE, '110000001'], [LINE_RULE, LINE_COMBO]] as const) {
+      const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 6 });
+      const anchor = { x: -200, y: 90 };
+      expect(engine.reanchor(0.5, { x: 0, y: 0 }, anchor)).toBe(true);
+      for (let L = 0; L < 4; L++) {
+        engine.setLevel(L);
+        const tracks = engine.tracks().entries;
+        const a = tracks.find((e) => e.level === L)!, b = tracks.find((e) => e.level === L + 1)!;
+        // the frames are turned against each other; were the view not turned too, the picture would jump
+        expect(Math.abs(Math.sin(b.turn - a.turn))).toBeGreaterThan(0.05);
+        const end = resolveTrack(a, L + 1 - 1e-12, anchor, UNIT), start = resolveTrack(b, L + 1, anchor, UNIT);
+        const back = engine.tiling.morph(L).back;
+        const screen = (turn: number, cam: Camera, scale: number, x: number, y: number): [number, number] => {
+          const dx = (x - cam.x) * scale, dy = (y - cam.y) * scale;
+          return [Math.cos(turn) * dx - Math.sin(turn) * dy, Math.sin(turn) * dx + Math.cos(turn) * dy];
+        };
+        for (const [x, y] of [[0, 0], [3.2, -1.1], [-7, 4.5], [a.q.x, a.q.y]]) {
+          const before = screen(a.turn, end, UNIT / SCALE, x, y);
+          const after = screen(b.turn, start, UNIT, back.re * x - back.im * y + back.cx, back.im * x + back.re * y + back.cy);
+          expect(Math.hypot(before[0] - after[0], before[1] - after[1])).toBeLessThan(1e-6);
+        }
+        // and the anchor is where it was put
+        const at = screen(a.turn, end, UNIT / SCALE, a.q.x, a.q.y);
+        expect(Math.hypot(at[0] - anchor.x, at[1] - anchor.y)).toBeLessThan(1e-6);
+      }
+    }
+  }, SLOW);
+});
+
+describe('a whole level is the plain metatile view', () => {
+  it.each([['the line', LINE_RULE, LINE_COMBO, [0, 1, 2, 3, 6]], ['023468 · 110000001', RULE, '110000001', [0, 1, 2]]] as const)('%s: at t = 0 every drawn line lies on a line of a level-L metatile, and every metatile line is drawn', (_n, rule, combo, levels) => {
+    const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 24 });
+    for (const L of levels) {
+      engine.setLevel(L);
+      // the level-L metatiles, each line sampled closely
+      const cellOf = (x: number, y: number): string => `${Math.round(x * 50)},${Math.round(y * 50)}`;
+      const view = new Set<string>();
+      const pt = [0, 0];
+      const tiles = engine.tiling.tiles(L, 0, 0, 9);
+      let metaLines = 0;
+      for (const m of tiles) for (const l of m.lines) {
+        metaLines++;
+        for (let k = 0; k <= 400; k++) { linePoint(l.shape, k / 400, pt, 0); view.add(cellOf(pt[0], pt[1])); }
+      }
+      const near = (set: Set<string>, x: number, y: number): boolean => {
+        const cx = Math.round(x * 50), cy = Math.round(y * 50);
+        for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (set.has(`${cx + dx},${cy + dy}`)) return true;
+        return false;
+      };
+      // what is drawn at t = 0
+      const drawn = new Set<string>();
+      let points = 0, off = 0, pieces = 0;
+      for (const p of engine.around(L, { level: L, x: 0, y: 0 }, 1400, 900)) {
+        const inst = engine.instance(L, p), mesh = engine.mesh(L, p.node.type);
+        for (const kind of ['strand', 'loop'] as const) {
+          const r = kind === 'strand' ? mesh.strands : mesh.loops;
+          for (let i = r.start; i < r.start + r.count; i++) {
+            const g = sampleSegment(mesh, inst, kind, i, 0);
+            for (let k = 0; k <= 4; k++) drawn.add(cellOf(g.at[0] + ((g.at[2] - g.at[0]) * k) / 4, g.at[1] + ((g.at[3] - g.at[1]) * k) / 4));
+            if (Math.hypot(g.at[0], g.at[1]) > 6) continue;
+            points++;
+            if (!near(view, g.at[0], g.at[1])) off++;
+          }
+        }
+        pieces += localCluster(engine.borders, L, p.node.type, 2).strands.reduce((n, st) => n + st.pieces.length, 0);
+      }
+      expect(points).toBeGreaterThan(1000);
+      expect(off).toBe(0);
+      // every metatile line, near the middle, is under something drawn
+      let missing = 0, looked = 0;
+      for (const m of tiles) for (const l of m.lines) for (let k = 0; k <= 40; k++) {
+        linePoint(l.shape, k / 40, pt, 0);
+        if (Math.hypot(pt[0], pt[1]) > 5) continue;
+        looked++;
+        if (!near(drawn, pt[0], pt[1])) missing++;
+      }
+      expect(looked).toBeGreaterThan(500);
+      expect(missing).toBe(0);
+      expect(metaLines).toBeGreaterThan(20);
+      expect(pieces).toBeGreaterThan(metaLines);
+    }
   }, SLOW);
 });
 
 describe('limits', () => {
-  it('the line is drawn at any level', () => {
-    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT, samples: 6 });
-    for (let L = 0; L <= 40; L++) expect(engine.drawable(L)).toBe(true);
-    engine.setLevel(30);
-    expect(engine.tracks().cap).toBeNull();
+  it('the line is drawn at any level, at full resolution', () => {
+    const engine = new MetaEngine({ rule: LINE_RULE, combo: LINE_COMBO, unit: UNIT });
+    for (const L of [0, 1, 9, 30]) {
+      engine.setLevel(L);
+      expect(engine.tracks().entries.map((e) => e.level)).toEqual([L - 1, L, L + 1].filter((l) => l >= 0));
+      expect(engine.climbAt(L)).toBe(6);
+    }
   }, SLOW);
 
   it('the cache lists one mesh per type and level and finds which are the same', () => {
@@ -175,19 +251,33 @@ describe('limits', () => {
     }
   }, SLOW);
 
-  it('023468 stops where a border passes the budget, and says where', () => {
-    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT, samples: 6 });
-    let L = 0;
-    while (engine.drawable(L + 1)) L++;
-    expect(L).toBeGreaterThanOrEqual(3);
-    expect(L).toBeLessThan(8);
-    expect(engine.crossings(L + 1)).toBeLessThanOrEqual(DRAW_BUDGET);
-    expect(engine.crossings(L + 2)).toBeGreaterThan(DRAW_BUDGET);
-    engine.setLevel(L);
-    const tr = engine.tracks();
-    expect(tr.cap).toBe(L + 1);
-    expect(tr.entries.map((e) => e.level)).toEqual([L - 1, L]);
-    expect(engine.climbAt(L)).toBeGreaterThanOrEqual(1);
+  it('023468 is never refused: where its borders grow the curves get coarser and strands are followed less far', () => {
+    const engine = new MetaEngine({ rule: RULE, combo: '110000001', unit: UNIT });
+    const perLine: number[] = [], climbs: number[] = [], segments: number[] = [];
+    for (let L = 0; L <= 4; L++) {
+      engine.setLevel(L);
+      const tr = engine.tracks();
+      // the level above is always offered
+      expect(tr.entries.map((e) => e.level)).toEqual([L - 1, L, L + 1].filter((l) => l >= 0));
+      expect(tr.openAt).toBe(L + 1 + engine.climbAt(L));
+      climbs.push(engine.climbAt(L));
+      const mesh = engine.mesh(L, 'Delta');
+      segments.push(mesh.index.length / 6);
+      // segments per child line: the lines get shorter as the borders fill up, and need fewer
+      let pieces = 0;
+      for (let i = mesh.strands.start; i < mesh.strands.start + mesh.strands.count; i++) {
+        if (i === mesh.strands.start || mesh.piece[i] !== mesh.piece[i - 1] || mesh.verts[i * 4 * 11 + 10] !== mesh.verts[(i - 1) * 4 * 11 + 10]) pieces++;
+      }
+      perLine.push(mesh.strands.count / pieces);
+    }
+    expect(perLine[0]).toBeGreaterThan(8);
+    expect(perLine[4]).toBeLessThan(perLine[0] / 2);
+    expect(climbs[0]).toBe(6);
+    expect(climbs[4]).toBeGreaterThanOrEqual(1);
+    expect(climbs[4]).toBeLessThan(climbs[0]);
+    // a mesh grows with the border, but less than the number of its lines does
+    expect(segments[4] / segments[3]).toBeLessThan(engine.crossings(5) / engine.crossings(4));
+    expect(engine.crossings(5)).toBeGreaterThan(1000);
   }, SLOW);
 });
 
@@ -226,7 +316,7 @@ describe('cost', () => {
   it('reports build times and counts', () => {
     for (const [name, rule, combo, top] of [['line', LINE_RULE, LINE_COMBO, 4], ['023468 110000001', RULE, '110000001', 4]] as const) {
       const engine = new MetaEngine({ rule, combo, unit: UNIT, samples: 8 });
-      for (let L = 0; L <= top && engine.drawable(L); L++) {
+      for (let L = 0; L <= top; L++) {
         let ms = 0, segs = 0;
         const t0 = performance.now();
         engine.setLevel(L);

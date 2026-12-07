@@ -3,7 +3,7 @@ import type { Pt } from '../scene';
 import type { CachedMetatile, Instance, PackedMesh, Tracks } from './engine';
 
 export type ToWorker =
-  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly samples: number }
+  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
   | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number }
   /** Anchor the camera on another point of the screen. */

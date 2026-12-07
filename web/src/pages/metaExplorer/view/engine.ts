@@ -10,14 +10,17 @@
  *  - The camera. An `AnchoredCamera` of the module; the page gets, per
  *    level, the anchor's material point and where it is at t = 1
  *    (`Track`), which is all `resolve` needs inside one level.
- *  - Limits. A level is shown only while a supertile's border has at most
- *    `DRAW_BUDGET` crossings.
+ *  - No level is refused. Each child line is drawn with the segments its
+ *    bend needs (`lineSamples`), so short lines cost little; where the
+ *    borders above grow, strands are told apart over fewer levels
+ *    (`climbAt`) and the page says up to which.
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
 import { seededChain, type Chain } from '../address';
 import { Borders } from '../borders';
-import type { MorphCluster } from '../cluster';
+import type { MorphCluster, Samples } from '../cluster';
+import type { LineShape } from '../curves';
 import type { Placed } from '../layout';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
@@ -25,13 +28,32 @@ import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { fingerprint, groupSame, type Fingerprint } from './same';
+import { frameOffset } from './track';
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
 export const VERTEX_FLOATS = 11;
-/** A supertile is drawn while its border has at most this many crossings. */
-export const DRAW_BUDGET = 500;
-/** Borders are worked out, to tell circuits apart, one level past the first with more crossings than this. */
-export const ID_BUDGET = 2000;
+/** To tell circuits apart, borders are worked out one level past the first with more crossings than this. */
+export const ID_BUDGET = 8000;
+/** A drawn curve is within about this many pixels of the true one. */
+export const CURVE_TOLERANCE = 0.2;
+
+/**
+ * Segments for a child line so that its polyline stays within
+ * `CURVE_TOLERANCE` pixels of the curve, at t = 0 (the child line, `unit`
+ * pixels to a child side) and at t = 1 (its share of the supertile's line,
+ * `unit` pixels to the supertile's side). A cubic drawn with n even steps
+ * is within 3/4 · M / n² of its chords, M being its largest second
+ * difference of control points. Short lines get one or two segments, lines
+ * across a hexagon about twenty-five, whatever the level.
+ */
+export function lineSamples(unit: number): Exclude<Samples, number> {
+  const bend = (l: LineShape): number => Math.max(
+    Math.hypot(l.px - 2 * l.c[0] + l.c[2], l.py - 2 * l.c[1] + l.c[3]),
+    Math.hypot(l.c[0] - 2 * l.c[2] + l.qx, l.c[1] - 2 * l.c[3] + l.qy));
+  const need = (l: LineShape): number => Math.sqrt((0.75 * bend(l) * unit) / CURVE_TOLERANCE);
+  return (from, to, share) => Math.min(64, Math.max(1, Math.ceil(need(from)), to ? Math.ceil(share * need(to)) : 1));
+}
+
 /** Levels climbed to find the circuit a strand is on, where the borders allow. */
 export const CLIMB = 6;
 /** Segments kept in the mesh cache; past this the levels furthest from the view are dropped. */
@@ -54,6 +76,8 @@ export interface PackedMesh {
   /** Lines with a colour: strands first, then circuits closed inside. */
   readonly strandCount: number;
   readonly loopCount: number;
+  /** Per segment: which child line of its strand or circuit it is on (0 for edges). Not sent to the GPU. */
+  readonly piece: Uint32Array;
   readonly buildMs: number;
 }
 
@@ -73,12 +97,12 @@ export interface Track {
   /** The anchor's material point at this level, and where it is at t = 1. */
   readonly p: Pt;
   readonly q: Pt;
+  /** How far the level's frame is drawn turned, in radians, so that level switches do not turn the picture. */
+  readonly turn: number;
 }
 
 export interface Tracks {
   readonly entries: readonly Track[];
-  /** The first level that is not drawn (zoom-out stops below it); null if the next level is drawn. */
-  readonly cap: number | null;
   /** Strands still open at this level are drawn as open. */
   readonly openAt: number;
 }
@@ -88,8 +112,8 @@ export interface EngineOptions {
   readonly combo: string;
   /** Side of a level-L hexagon in pixels at t = 0. */
   readonly unit: number;
-  /** Segments per child line. */
-  readonly samples: number;
+  /** Segments per child line, the same for every line; left out, `lineSamples(unit)`. */
+  readonly samples?: number;
   readonly seed?: number;
 }
 
@@ -101,6 +125,10 @@ export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh 
   for (const l of c.loops) segs += l.from.length / 2 - 1;
   const verts = new Float32Array(segs * 4 * VERTEX_FLOATS);
   const index = new Uint32Array(segs * 6);
+  const piece = new Uint32Array(segs);
+  const lineSegs = (l: MorphCluster['strands'][number], line: number): void => {
+    for (let k = 0; k + 1 < l.starts.length; k++) for (let i = l.starts[k]; i < l.starts[k + 1]; i++) { piece[n] = k; seg(l.from, l.to, i, i + 1, line); }
+  };
   let n = 0;
   const seg = (f: ArrayLike<number>, t: ArrayLike<number>, a: number, b: number, line: number): void => {
     for (let k = 0; k < 4; k++) {
@@ -118,10 +146,10 @@ export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh 
   };
   const range = (fill: () => void): Range => { const start = n; fill(); return { start, count: n - start }; };
   const inner = range(() => { for (let i = 0; i < c.inner.length; i += 2) seg(c.from, c.to, c.inner[i], c.inner[i + 1], -1); });
-  const loops = range(() => c.loops.forEach((l, j) => { for (let i = 0; i + 1 < l.from.length / 2; i++) seg(l.from, l.to, i, i + 1, c.strands.length + j); }));
+  const loops = range(() => c.loops.forEach((l, j) => lineSegs(l, c.strands.length + j)));
   const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
-  const strands = range(() => c.strands.forEach((l, j) => { for (let i = 0; i + 1 < l.from.length / 2; i++) seg(l.from, l.to, i, i + 1, j); }));
-  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: c.strands.length, loopCount: c.loops.length, buildMs };
+  const strands = range(() => c.strands.forEach((l, j) => lineSegs(l, j)));
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: c.strands.length, loopCount: c.loops.length, piece, buildMs };
 }
 
 /** A colour for a closed circuit: the same for every line of it, different for most others. */
@@ -171,33 +199,39 @@ export class MetaEngine {
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
+  private readonly turns: number[] = [0];
+  private readonly samples: Samples;
 
   constructor(readonly options: EngineOptions) {
     this.chain = seededChain('Delta', options.seed ?? 7);
     this.borders = new Borders(options.rule, options.combo);
+    this.samples = options.samples ?? lineSamples(options.unit);
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
   }
 
-  /** The most crossings on the border of a level-`level` supertile; Infinity for levels whose borders are not worked out. */
+  /** The angle the level-L frame is drawn at: each frame is turned against the one below by the angle of its `sim`. */
+  turn(L: number): number {
+    for (let l = this.turns.length; l <= L; l++) {
+      const s = this.tiling.layout(l).sim!;
+      this.turns.push(this.turns[l - 1] + Math.atan2(s.im, s.re));
+    }
+    return this.turns[Math.max(0, L)];
+  }
+
+  /** The most crossings on the border of a level-`level` supertile. */
   crossings(level: number): number {
     for (let l = this.counts.length; l <= level; l++) {
-      if (l > 0 && this.counts[l - 1] > ID_BUDGET) { this.counts.push(Infinity); continue; }
       const s = this.borders.state(l);
       this.counts.push(Math.max(...HEX_TYPES.map((T) => s[T].mate.length)));
     }
     return this.counts[level];
   }
 
-  /** Whether the morph from level L to L + 1 is drawn. */
-  drawable(L: number): boolean {
-    return L >= 0 && this.crossings(L) <= DRAW_BUDGET && this.crossings(L + 1) <= DRAW_BUDGET;
-  }
-
-  /** Levels climbed above L + 1 to name a strand's circuit. */
+  /** Levels climbed above L + 1 to name a strand's circuit: fewer where the borders above are large, none where they are too large. */
   climbAt(L: number): number {
     let c = 0;
-    while (c < CLIMB && Number.isFinite(this.crossings(L + 2 + c))) c++;
+    while (c < CLIMB && this.crossings(L + 1 + c) <= ID_BUDGET) c++;
     return c;
   }
 
@@ -208,7 +242,7 @@ export class MetaEngine {
     let l = this.locals.get(key);
     if (!l) {
       const started = performance.now();
-      const c = localCluster(this.borders, L, type, this.options.samples);
+      const c = localCluster(this.borders, L, type, this.samples);
       const mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
       const lines: number[] = [], paths: number[] = [];
@@ -288,8 +322,9 @@ export class MetaEngine {
     return inst;
   }
 
-  /** The module's camera for a level and screen offset of the anchor. */
-  camera(level: number, offset: Pt): Camera {
+  /** The module's camera for a level and the anchor's place on screen (pixels from the centre, y up). */
+  camera(level: number, screen: Pt): Camera {
+    const offset = frameOffset(this.turn(Math.floor(level)), screen);
     return resolve(this.tiling, { ...zoomAnchored(this.tiling, this.cam, level), offset }, this.options.unit);
   }
 
@@ -302,10 +337,11 @@ export class MetaEngine {
   }
 
   /** Anchor on another point of the screen without moving the view. False if that point is out of reach. */
-  reanchor(level: number, offset: Pt, next: Pt): boolean {
+  reanchor(level: number, screen: Pt, next: Pt): boolean {
     this.setLevel(Math.floor(level));
+    const turn = this.turn(Math.floor(level));
     try {
-      this.cam = reanchor(this.tiling, { ...this.cam, level, offset }, this.options.unit, next);
+      this.cam = reanchor(this.tiling, { ...this.cam, level, offset: frameOffset(turn, screen) }, this.options.unit, frameOffset(turn, next));
       return true;
     } catch {
       return false;
@@ -324,17 +360,17 @@ export class MetaEngine {
     const L = Math.floor(this.cam.level);
     const entries: Track[] = [];
     for (const l of [L - 1, L, L + 1]) {
-      if (!this.drawable(l)) continue;
+      if (l < 0) continue;
       try {
         const at = zoomAnchored(this.tiling, this.cam, l);
         const p = at.anchor[l - at.base];
         const q = fromMaterial(this.tiling.morph(l), 1, p.x, p.y);
-        if (q) entries.push({ level: l, p, q });
+        if (q) entries.push({ level: l, p, q, turn: this.turn(l) });
       } catch {
         // out of reach at that level: no track, and the page does not go there
       }
     }
-    const out: Tracks = { entries, cap: this.drawable(L + 1) ? null : L + 1, openAt: L + 1 + this.climbAt(L) };
+    const out: Tracks = { entries, openAt: L + 1 + this.climbAt(L) };
     this.tracked = { cam: this.cam, out };
     return out;
   }

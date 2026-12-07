@@ -92,6 +92,14 @@ At the end of the morph from L to L + 1 the picture, in the level-L frame, is
 the level-(L + 1) metatile view under `sim`. The camera then reads the same
 picture in the level-(L + 1) frame. Nothing moves on screen.
 
+`sim` turns as well as scales: the level-(L + 1) frame's axes are turned
+against the level-L frame's by the angle of a·u. `Camera` and `frameAt` work
+in the frame's own axes, so a renderer that draws them unturned shows the
+picture turning at every switch. The page draws the level-L frame turned by
+the sum of those angles over the levels below (`view/engine.ts`, `turn`),
+and gives the anchored camera the anchor's place on screen in the frame's
+axes (`view/track.ts`, `frameOffset`). `debug/frames.ts` draws unturned.
+
 ## 2. The morph parameter
 
 The camera has a **level**, a real number ℓ ≥ 0. L = ⌊ℓ⌋ is the morph being
@@ -306,7 +314,11 @@ at that.
 ## Drawing resolution
 
 Lines are curves. `MetaTiling.samples` sets how many segments each child
-line is drawn with. A strand of K child lines has K × samples segments at
+line is drawn with: one number for all, or a rule per line (`Samples` in
+`cluster.ts`). The page uses `lineSamples(unit)` (`view/engine.ts`): as many
+segments as keep the polyline within 0.2 px of the cubic at both ends of the
+morph, so a short U-turn takes one or two and a line across a hexagon about
+twenty-five. `MorphLine.starts` says where each child line begins. A strand of K child lines has K × samples segments at
 the end of its morph and `samples` at the start of the next, so the two
 polylines of one curve differ by their sampling error at a level switch.
 The tests compare points on the curves.
@@ -329,7 +341,24 @@ The tests compare points on the curves.
 | `line.ts` | the infinite line's rule, combination and a chain |
 | `debug/frames.ts` | writes SVG frames |
 
+The page (`pages/MetaExplorerPage.tsx`) draws with the files in `view/`:
+
+| file | what it gives |
+| --- | --- |
+| `view/local.ts` | `localCluster`: one cluster per (type, level) in the type's own frames; `fromXf`, `toXf`: the two maps that place it |
+| `view/engine.ts` | `MetaEngine`: packed meshes, placed instances with colours, the anchored camera's tracks, the view's turn, the limits |
+| `view/same.ts` | `fingerprint`, `same`, `groupSame`: which cached clusters are the same |
+| `view/track.ts` | `resolveTrack`: the module's camera inside one level, from a track |
+| `view/sample.ts` | the vertex shader's arithmetic on the CPU, for the tests |
+| `view/meta.worker.ts`, `view/protocol.ts` | the engine in a worker |
+| `view/glRenderer.ts` | WebGL2: both position sets as attributes, t as a uniform, one instance per supertile |
+| `view/metaView.ts` | input, camera, frame loop, `window.__metaExplorer` |
+
+A cluster's `from` and `to` are placed by different maps (`local.ts`), since
+a hexagon's offset from its children differs from one supertile to the next.
+`near(x, y, radius)` and `Layout.within` do not return when no supertile's
+centre is within `radius`; callers pass at least 2·SCALE.
+
 ## Not done
 
 - Only the hexagon tiles. The Spectre, Hat and Turtle shapes are not drawn.
-- Colours. `strandId` gives each line the identity to colour it by.

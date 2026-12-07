@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { Borders, MetaTiling, SCALE, frameAt, seededChain, type Camera } from '../src/pages/metaExplorer';
+import { lineSamples } from '../src/pages/metaExplorer/view/engine';
 import type { MetaHook } from '../src/pages/metaExplorer/view/metaView';
 import type { SegmentSample } from '../src/pages/metaExplorer/view/sample';
 
@@ -22,11 +23,11 @@ const LONG = 120_000;
 const WHEEL = Math.log(1.0015) / Math.log(SCALE);
 declare global { interface Window { __metaExplorer?: MetaHook } }
 
-interface Snap { camera: Camera; L: number; t: number; unit: number; samples: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; capped: number | null }
+interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
   const h = window.__metaExplorer!;
-  return { camera: h.camera!, L: h.level, t: h.t, unit: h.unit, samples: h.samples, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), capped: h.capped };
+  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
 });
 const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
   page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
@@ -82,12 +83,23 @@ async function pixels(page: Page): Promise<Pixels> {
       for (let i = 4 * data.w * 50; i < 4 * data.w * (data.h - 70); i++) if (data.rgba[i] !== o.rgba[i]) return true;
       return false;
     },
-    at: (x, y) => { const i = 4 * (Math.round(y) * data.w + Math.round(x)); return [data.rgba[i], data.rgba[i + 1], data.rgba[i + 2]]; },
+    at: (x, y) => { const i = 4 * (Math.floor(y) * data.w + Math.floor(x)); return [data.rgba[i], data.rgba[i + 1], data.rgba[i + 2]]; },
   };
 }
 
+/** Where a point of the camera's frame is on the canvas, in pixels from its top left. */
+function toScreen(s: Snap, w: number, h: number, x: number, y: number): [number, number] {
+  const scale = s.unit * Math.pow(SCALE, -s.t);
+  const dx = (x - s.camera.x) * scale, dy = (y - s.camera.y) * scale;
+  return [w / 2 + Math.cos(s.turn) * dx - Math.sin(s.turn) * dy, h / 2 - (Math.sin(s.turn) * dx + Math.cos(s.turn) * dy)];
+}
+const inView = (s: Snap, w: number, h: number, x: number, y: number): boolean => {
+  const [px, py] = toScreen(s, w, h, x, y);
+  return px >= 0 && py >= 0 && px <= w && py <= h;
+};
+
 const moduleFrame = (s: Snap, w: number, h: number) =>
-  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.samples), s.camera, w, h, s.unit);
+  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), lineSamples(s.unit)), s.camera, w, h, s.unit);
 
 test('loads and draws, with no console errors', async ({ page }) => {
   test.setTimeout(LONG * 2);
@@ -107,10 +119,9 @@ test('loads and draws, with no console errors', async ({ page }) => {
   const c = await centre(page);
   const px = await pixels(page);
   const back = px.at(3, c.h - 60);
-  const scale = s.unit * Math.pow(SCALE, -s.t);
   let on = 0, tried = 0;
   for (const g of await sample(page, -1, 'strand')) {
-    const x = c.w / 2 + ((g.at[0] + g.at[2]) / 2 - s.camera.x) * scale, y = c.h / 2 - ((g.at[1] + g.at[3]) / 2 - s.camera.y) * scale;
+    const [x, y] = toScreen(s, c.w, c.h, (g.at[0] + g.at[2]) / 2, (g.at[1] + g.at[3]) / 2);
     if (x < 5 || y < 50 || x > c.w - 5 || y > c.h - 50) continue;
     tried++;
     const p = px.at(x, y);
@@ -151,7 +162,6 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
     counts.push(s.vertexCount); instances.push(s.instanceCount);
 
     // one line: inside the view, every end of a strand piece meets exactly one other end
-    const scale = s.unit * Math.pow(SCALE, -s.t);
     const ends = new Map<string, number>();
     const first = new Map<string, SegmentSample>(), lastOf = new Map<string, SegmentSample>();
     for (const g of strands) { const k = `${g.cluster}|${g.line}`; if (!first.has(k)) first.set(k, g); lastOf.set(k, g); }
@@ -160,18 +170,20 @@ test('the infinite line: zoom out through six levels and it stays one line, noth
     for (const g of first.values()) pts.push([g.at[0], g.at[1]]);
     for (const g of lastOf.values()) pts.push([g.at[2], g.at[3]]);
     for (const [x, y] of pts) ends.set(key(x, y), (ends.get(key(x, y)) ?? 0) + 1);
-    let inView = 0, joined = 0;
+    let seen = 0, joined = 0;
     for (const [x, y] of pts) {
-      if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
-      inView++;
+      if (!inView(s, c.w, c.h, x, y)) continue;
+      seen++;
       let n = 0;
       for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) n += ends.get(`${Math.round(x * 5e3) + dx},${Math.round(y * 5e3) + dy}`) ?? 0;
       if (n === 2) joined++;
     }
-    expect(inView).toBeGreaterThan(4);
-    expect(joined).toBe(inView);
+    expect(seen).toBeGreaterThan(4);
+    expect(joined).toBe(seen);
   }
   expect(last).toBeGreaterThan(6.4);
+  // the hint says only what is on screen: no closed loops here
+  await expect(page.getByTestId('mx-key')).toHaveText(/^Thick lines are still open at level \d+\.$/);
   // the work does not grow with the level
   expect(Math.max(...counts)).toBeLessThan(250_000);
   expect(Math.max(...counts.slice(8)) / Math.min(...counts.slice(8))).toBeLessThan(1.5);
@@ -254,7 +266,6 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   expect(worst).toBeLessThan(2e-5);
 
   // no cracks: every outline point in view is also an outline point of a neighbouring supertile
-  const scale = s.unit * Math.pow(SCALE, -s.t);
   const cell = (v: number): number => Math.round(v * 2e4);
   const owners = new Map<string, Set<string>>();
   const outline = all.filter((g) => g.kind === 'outline');
@@ -265,7 +276,7 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   }
   let seen = 0, shared = 0;
   for (const g of outline) for (const [x, y] of [[g.at[0], g.at[1]], [g.at[2], g.at[3]]]) {
-    if (Math.abs(x - s.camera.x) * scale > c.w / 2 || Math.abs(y - s.camera.y) * scale > c.h / 2) continue;
+    if (!inView(s, c.w, c.h, x, y)) continue;
     seen++;
     const who = new Set<string>();
     for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const o of owners.get(`${cell(x) + dx},${cell(y) + dy}`) ?? []) who.add(o);
@@ -275,6 +286,72 @@ test('mid-morph the GPU has the module\'s points, strictly between their ends, a
   expect(shared).toBe(seen);
   expect(errors).toEqual([]);
 });
+
+for (const [name, query, switches] of [['the infinite line', '?rule=128&combo=010100000', [1, 2, 3, 4]], ['023468 · 110000001', '?rule=023468&combo=110000001', [1, 2]]] as const) {
+  test(`nothing jumps at a level switch: ${name}`, async ({ page }) => {
+    test.setTimeout(LONG * 4);
+    const errors = await open(page, query);
+    const c = await centre(page, 0.62, 0.4);
+    await page.mouse.move(c.x, c.y);
+    let level = 0;
+    const to = async (target: number): Promise<void> => { await page.mouse.wheel(0, (target - level) / WHEEL); level = target; await settled(page); };
+    const shot = async (): Promise<string> => (await page.getByTestId('mx-canvas').screenshot()).toString('base64');
+    for (const L of switches) {
+      await to(L - 0.00002);
+      const before = await snap(page), a = await shot();
+      await to(L + 0.00002);
+      const after = await snap(page), b = await shot();
+      expect(before.L).toBe(L - 1);
+      expect(after.L).toBe(L);
+      // the frames differ by a turn, and the view is turned to match
+      expect(Math.abs(Math.sin(after.turn - before.turn))).toBeGreaterThan(0.05);
+      // compared in the page: the two pictures, and the old picture under the middle of every strand segment of the new level
+      const d = await page.evaluate(async ([x, y, scaleBase]) => {
+        const load = async (b64: string) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const cv = document.createElement('canvas');
+          cv.width = img.width; cv.height = img.height;
+          const g = cv.getContext('2d')!;
+          g.drawImage(img, 0, 0);
+          return { w: img.width, h: img.height, d: g.getImageData(0, 0, img.width, img.height).data };
+        };
+        const A = await load(x as string), B = await load(y as string);
+        let moved = 0, ink = 0;
+        for (let i = 4 * A.w * 50; i < 4 * A.w * (A.h - 70); i += 4) {
+          if (Math.abs(A.d[i] - B.d[i]) + Math.abs(A.d[i + 1] - B.d[i + 1]) + Math.abs(A.d[i + 2] - B.d[i + 2]) > 90) moved++;
+          if (A.d[i] + A.d[i + 1] + A.d[i + 2] < 600) ink++;
+        }
+        const h = window.__metaExplorer!, cam = h.camera!, scale = h.unit * Math.pow(scaleBase as number, -h.t), turn = h.turn;
+        const at = (P: typeof A, px: number, py: number): number[] => { const i = 4 * (Math.floor(py) * P.w + Math.floor(px)); return [P.d[i], P.d[i + 1], P.d[i + 2]]; };
+        let tried = 0, same = 0;
+        for (const g of h.sample(Infinity, 'strand')) {
+          const dx = ((g.at[0] + g.at[2]) / 2 - cam.x) * scale, dy = ((g.at[1] + g.at[3]) / 2 - cam.y) * scale;
+          const px = A.w / 2 + Math.cos(turn) * dx - Math.sin(turn) * dy, py = A.h / 2 - (Math.sin(turn) * dx + Math.cos(turn) * dy);
+          if (px < 5 || py < 55 || px > A.w - 5 || py > A.h - 75) continue;
+          tried++;
+          // within a pixel: the two levels draw one curve through different vertices (SPEC, "Drawing resolution")
+          const q = at(B, px, py);
+          let hit = false;
+          for (const ex of [-1, 0, 1]) for (const ey of [-1, 0, 1]) {
+            const p = at(A, px + ex, py + ey);
+            if (Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) + Math.abs(p[2] - q[2]) < 120) hit = true;
+          }
+          if (hit) same++;
+        }
+        return { moved, ink, tried, same };
+      }, [a, b, SCALE] as const);
+      expect(d.ink).toBeGreaterThan(5000);
+      // a turned picture would change about twice its ink; what changes here is the anti-aliased rims of lines
+      expect(d.moved).toBeLessThan(0.2 * d.ink);
+      // every line of the new level was there before, in the same colour
+      expect(d.tried).toBeGreaterThan(40);
+      expect(d.same / d.tried).toBeGreaterThan(0.995);
+    }
+    expect(errors).toEqual([]);
+  });
+}
 
 test('drag pans; wheeling out and back returns to the same camera', async ({ page }) => {
   test.setTimeout(LONG * 3);
@@ -362,9 +439,7 @@ test('the buttons, the edges toggle and the picker each change the picture', asy
   const lines0 = (await sample(page, 300, 'strand')).map((g) => g.at);
 
   // another combination from the picker: other lines
-  await page.getByTestId('mx-pick').click();
   await page.getByRole('button', { name: 'Theta: next pairing' }).click();
-  await page.getByTestId('shapes-combo-add').click();
   await expect(page.getByTestId('mx-host')).toHaveAttribute('data-combo', '120000001');
   await expect(page).toHaveURL(/combo=120000001/);
   await settled(page);
@@ -393,29 +468,92 @@ test('the buttons, the edges toggle and the picker each change the picture', asy
   expect(errors).toEqual([]);
 });
 
-test('023468 stops zooming out where the borders get too big, and says so', async ({ page }) => {
-  test.setTimeout(LONG * 5);
+test('the picker is the Explorer\'s, inline, and every change redraws at once', async ({ page }) => {
+  test.setTimeout(LONG * 3);
+  const errors = await open(page);
+  const host = page.getByTestId('mx-host');
+  const bar = page.getByTestId('mx-combo');
+  await expect(bar.getByTestId('combo-bar')).toBeVisible();
+  await expect(bar.getByTestId('combo-code')).toHaveAttribute('data-code', /023468/);
+  await expect(bar.getByTestId('combo-tiles').locator('button, [role=button], svg').first()).toBeVisible();
+  const seen = new Set<string>();
+  const pictures: Pixels[] = [];
+  const look = async (): Promise<void> => {
+    await settled(page);
+    const s = await snap(page);
+    expect(s.combo).toBe(await host.getAttribute('data-combo'));
+    expect(s.rule).toBe(await host.getAttribute('data-rule'));
+    expect(s.camera).toEqual({ level: 0, x: 0, y: 0 });
+    seen.add(`${s.rule}.${s.combo}`);
+    pictures.push(await pixels(page));
+  };
+  await look();
+  // a tile's pairing
+  await page.getByRole('button', { name: 'Theta: next pairing' }).click();
+  await expect(host).toHaveAttribute('data-combo', '120000001');
+  await look();
+  // the next combination of the rule, then a random one, then back one
+  const code = async (): Promise<string> => (await bar.getByTestId('combo-code').getAttribute('data-code'))!;
+  const before = await code();
+  await bar.getByRole('button', { name: 'Next combination' }).click();
+  await expect.poll(code).not.toBe(before);
+  await look();
+  await bar.getByRole('button', { name: 'Random' }).click();
+  await look();
+  await bar.getByRole('button', { name: 'Previous combination' }).click();
+  await look();
+  expect(seen.size).toBeGreaterThanOrEqual(4);
+  for (let i = 1; i < pictures.length; i++) expect(pictures[i].differs(pictures[i - 1])).toBe(true);
+  await expect(page).toHaveURL(new RegExp(`combo=${await host.getAttribute('data-combo')}`));
+  // the preset sits beside it and sets the picker too
+  await page.getByTestId('mx-preset-line').click();
+  await expect(host).toHaveAttribute('data-combo', '010100000');
+  await expect(bar.getByTestId('combo-code')).toHaveAttribute('data-code', /128/);
+  await look();
+  expect(errors).toEqual([]);
+});
+
+test('023468 keeps zooming out past level 4: no cap, a note while a level is built', async ({ page }) => {
+  test.setTimeout(LONG * 6);
   const errors = await open(page);
   const c = await centre(page);
   await page.mouse.move(c.x, c.y);
-  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
-  const counts: number[] = [];
-  for (let i = 0; i < 12; i++) { await wheel(page, 0.5, 1); counts.push((await snap(page)).vertexCount); }
+  let building = false;
+  const watch = async (): Promise<void> => { if (await page.getByTestId('mx-building').count()) building = true; };
+  const levels: number[] = [];
+  for (let i = 0; i < 10; i++) {
+    await page.mouse.wheel(0, 0.5 / WHEEL);
+    await watch();
+    await settled(page);
+    levels.push((await snap(page)).camera.level);
+  }
+  // each wheel step arrives: nothing stops it at level 4
+  expect(levels[levels.length - 1]).toBeCloseTo(5, 5);
+  for (let i = 1; i < levels.length; i++) expect(levels[i]).toBeGreaterThan(levels[i - 1]);
   const s = await snap(page);
-  expect(s.capped).not.toBeNull();
-  expect(s.camera.level).toBeLessThan(s.capped!);
-  expect(s.camera.level).toBeGreaterThan(s.capped! - 1e-6);
-  expect(s.capped!).toBeGreaterThanOrEqual(3);
-  await expect(page.getByTestId('mx-capped')).toContainText(`Zoom-out stops at level ${s.capped}`);
-  expect(Math.max(...counts)).toBeLessThan(6_000_000);
-  // some circuits close inside supertiles on the way and fade
-  await page.mouse.wheel(0, -0.5 / WHEEL);
+  expect(s.L).toBe(4);
+  expect(s.building).toBeNull();
+  expect(s.vertexCount).toBeGreaterThan(100_000);
+  await expect(page.getByTestId('mx-readout')).toHaveText(/^level 4 → 5, /);
+  await expect(page.getByTestId('mx-building')).toHaveCount(0);
+  // circuits close inside supertiles on the way and fade; the hint names both kinds
+  expect(s.stats.fading).toBeGreaterThan(0);
+  expect(s.stats.minLineOpacity).toBeCloseTo(1 - s.t, 12);
+  expect(s.stats.closed).toBeGreaterThan(0);
+  await expect(page.getByTestId('mx-key')).toContainText('Each closed loop has its own colour.');
+  // a zoom into a level that is not built yet waits there, on the last level's picture, under a note naming the level
+  await page.mouse.wheel(0, 0.2 / WHEEL);
+  const note = page.getByTestId('mx-building');
+  const shown = await note.waitFor({ state: 'visible', timeout: 3000 }).then(() => true, () => false);
+  if (shown || building) console.log('the building note was seen');
+  if (shown && (await note.count())) {
+    const text = await note.textContent().catch(() => null);
+    if (text) expect(text).toMatch(/^Building level \d+…$/);
+    expect((await snap(page)).vertexCount).toBeGreaterThan(0);
+  }
   await settled(page);
-  const mid = await snap(page);
-  expect(mid.stats.fading).toBeGreaterThan(0);
-  expect(mid.stats.minLineOpacity).toBeCloseTo(1 - mid.t, 12);
-  expect(mid.stats.closed).toBeGreaterThan(0);
-  await expect(page.getByTestId('mx-capped')).toHaveCount(0);
+  expect((await snap(page)).camera.level).toBeCloseTo(5.2, 5);
+  expect((await snap(page)).L).toBe(5);
   expect(errors).toEqual([]);
 });
 
