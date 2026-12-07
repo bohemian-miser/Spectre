@@ -43,7 +43,7 @@ export interface Metatile {
 }
 
 /** A level-`level` supertile of this type placed by `at`, as a metatile in that level's frame. */
-export function metatile(borders: Borders, level: number, key: string, type: HexType, at: Motion): Metatile {
+export function metatile(borders: Borders, level: number, key: string, type: HexType, at: Motion, straight = false): Metatile {
   const hand = handAt(level);
   const corners = new Float64Array(12);
   for (let j = 0; j < 6; j++) {
@@ -57,7 +57,7 @@ export function metatile(borders: Borders, level: number, key: string, type: Hex
     crossingOn(ea.start, ea.end, l.from.i, perEdge[l.from.j], a, 0);
     crossingOn(eb.start, eb.end, l.to.i, perEdge[l.to.j], b, 0);
     const na = inwardNormal(ea.start, ea.end, at), nb = inwardNormal(eb.start, eb.end, at);
-    return { ...l, shape: lineShape(a[0], a[1], b[0], b[1], na.x, na.y, nb.x, nb.y, sidesApart(l.from.j, l.to.j)) };
+    return { ...l, shape: lineShape(a[0], a[1], b[0], b[1], na.x, na.y, nb.x, nb.y, sidesApart(l.from.j, l.to.j), straight) };
   });
   return { key, type, at, hand, corners, lines };
 }
@@ -81,7 +81,7 @@ export class MorphLevel {
   cluster(p: Placed): MorphCluster {
     let c = this.built.get(p.key);
     if (!c) {
-      c = buildCluster(this.tiling.borders, { key: p.key, node: p.node, type: p.node.type, level: this.level, at: p.at, hand: this.layout.hand, cluster: p.cluster!, sim: this.sim, samples: this.tiling.samples });
+      c = buildCluster(this.tiling.borders, { key: p.key, node: p.node, type: p.node.type, level: this.level, at: p.at, hand: this.layout.hand, cluster: p.cluster!, sim: this.sim, samples: this.tiling.samples, straight: this.tiling.straight });
       this.built.set(p.key, c);
       for (const cell of c.cells) this.cellAt.set(fineKey(cell.at), { cluster: c, cell });
     }
@@ -112,8 +112,8 @@ export class MetaTiling {
   private readonly layouts = new Map<number, Layout>();
   private readonly morphs = new Map<number, MorphLevel>();
 
-  /** `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`). */
-  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12) {}
+  /** `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`). `straight`: lines as straight segments. */
+  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12, readonly straight = false) {}
 
   layout(level: number): Layout {
     let l = this.layouts.get(level);
@@ -129,7 +129,7 @@ export class MetaTiling {
 
   /** The level-L metatiles centred within `radius` of (x, y), in the level-L frame. */
   tiles(level: number, x: number, y: number, radius: number): Metatile[] {
-    return this.layout(level).within(x, y, radius).map((p) => metatile(this.borders, level, p.key, p.node.type, p.at));
+    return this.layout(level).within(x, y, radius).map((p) => metatile(this.borders, level, p.key, p.node.type, p.at, this.straight));
   }
 
   /** Drop what is kept for levels outside [lo, hi]: layouts and built clusters. */

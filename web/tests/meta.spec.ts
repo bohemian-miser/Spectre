@@ -23,11 +23,11 @@ const LONG = 120_000;
 const WHEEL = Math.log(1.0015) / Math.log(SCALE);
 declare global { interface Window { __metaExplorer?: MetaHook } }
 
-interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; curveUnit: number; plain: boolean; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
+interface Snap { camera: Camera; turn: number; L: number; t: number; unit: number; curveUnit: number; straight: boolean; plain: boolean; vertexCount: number; instanceCount: number; meshCount: number; rule: string; combo: string; stats: ReturnType<MetaHook['stats']>; building: number | null }
 
 const snap = (page: Page): Promise<Snap> => page.evaluate(() => {
   const h = window.__metaExplorer!;
-  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, curveUnit: h.curveUnit, plain: h.plain, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
+  return { camera: h.camera!, turn: h.turn, L: h.level, t: h.t, unit: h.unit, curveUnit: h.curveUnit, straight: h.straight, plain: h.plain, vertexCount: h.vertexCount, instanceCount: h.instanceCount, meshCount: h.meshCount, rule: h.rule, combo: h.combo, stats: h.stats(), building: h.building };
 });
 const sample = (page: Page, n: number, kind?: string): Promise<SegmentSample[]> =>
   page.evaluate(([count, k]) => window.__metaExplorer!.sample(count === -1 ? Infinity : (count as number), (k ?? undefined) as never), [n, kind ?? null] as const);
@@ -99,7 +99,7 @@ const inView = (s: Snap, w: number, h: number, x: number, y: number): boolean =>
 };
 
 const moduleFrame = (s: Snap, w: number, h: number) =>
-  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), lineSamples(s.curveUnit)), s.camera, w, h, s.unit);
+  frameAt(new MetaTiling(seededChain('Delta', 7), new Borders([...s.rule].map(Number), s.combo), s.straight ? 1 : lineSamples(s.curveUnit), s.straight), s.camera, w, h, s.unit);
 
 test('loads and draws, with no console errors', async ({ page }) => {
   test.setTimeout(LONG * 2);
@@ -763,6 +763,48 @@ test('the cache panel stops at the first column that is an earlier one, and says
   await page.mouse.move(here.x, here.y);
   await wheel(page, 1, 2);
   await expect.poll(async () => Number(await grows.getAttribute('data-columns')), { timeout: LONG }).toBeGreaterThan(before);
+  expect(errors).toEqual([]);
+});
+
+test('Straight draws every line as straight segments, through the morph, and Curved brings the curves back', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors = await open(page);
+  const c = await centre(page);
+  await page.mouse.move(c.x, c.y);
+  await wheel(page, 1.4, 4);
+  const curved = await pixels(page);
+  const curvedCount = (await snap(page)).vertexCount;
+  await page.getByTestId('mx-lines-straight').click();
+  await expect.poll(async () => (await snap(page)).straight).toBe(true);
+  await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeLessThan(curvedCount / 2);
+  await page.mouse.move(c.x, c.y);
+  await settled(page);
+  expect(curved.differs(await pixels(page))).toBe(true);
+  for (const step of [0, 0.35, 0.35, 0.5]) {
+    if (step) await wheel(page, step, 1);
+    const s = await snap(page);
+    // one segment a child line: no curve is sampled
+    const pieces = new Map<string, number>();
+    for (const g of await sample(page, -1, 'strand')) pieces.set(`${g.cluster}|${g.line}|${g.piece}`, (pieces.get(`${g.cluster}|${g.line}|${g.piece}`) ?? 0) + 1);
+    expect(pieces.size).toBeGreaterThan(200);
+    expect([...pieces.values()].every((n) => n === 1)).toBe(true);
+    const m = await againstModule(page, s, c.w, c.h);
+    expect(m.missing).toBe(0);
+    expect(m.lines).toBeGreaterThan(50);
+    expect(m.worst).toBeLessThan(2e-5);
+  }
+  expect((await snap(page)).camera.level).toBeCloseTo(2.6, 5);
+  // the camera is kept when the style changes, and the curves come back as they were
+  const before = await snap(page);
+  await page.getByTestId('mx-lines-curved').click();
+  await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeGreaterThan(before.vertexCount * 2);
+  await settled(page);
+  const after = await snap(page);
+  expect(after.straight).toBe(false);
+  expect(after.camera).toEqual(before.camera);
+  const m = await againstModule(page, after, c.w, c.h);
+  expect(m.missing).toBe(0);
+  expect(m.worst).toBeLessThan(2e-5);
   expect(errors).toEqual([]);
 });
 

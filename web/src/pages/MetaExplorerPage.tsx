@@ -191,6 +191,7 @@ export default function MetaExplorerPage(): JSX.Element {
   const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [edges, setEdges] = useState(true);
   const [plain, setPlain] = useState(false);
+  const [straight, setStraight] = useState(false);
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
   const [showCache, setShowCache] = useState(false);
@@ -256,6 +257,7 @@ export default function MetaExplorerPage(): JSX.Element {
   useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
   useEffect(() => { viewRef.current?.setDamping(damping); }, [damping]);
   useEffect(() => { viewRef.current?.setPlain(plain); }, [plain]);
+  useEffect(() => { viewRef.current?.setStraight(straight); }, [straight]);
 
   const pickedRule = picker.subset.join('');
   const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
@@ -326,6 +328,10 @@ export default function MetaExplorerPage(): JSX.Element {
         <span className="mx-pair" role="group" aria-label="Zoom">
           <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => setPlain(false)}>Simplify</button>
           <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
+        </span>
+        <span className="mx-pair" role="group" aria-label="Lines">
+          <button type="button" data-testid="mx-lines-curved" aria-pressed={!straight} onClick={() => setStraight(false)}>Curved</button>
+          <button type="button" data-testid="mx-lines-straight" aria-pressed={straight} onClick={() => setStraight(true)}>Straight</button>
         </span>
         <label className="mx-check">
           <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
