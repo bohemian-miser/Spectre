@@ -17,17 +17,19 @@
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
-import { seededChain, type Chain } from '../address';
+import { nodeKey, parentOf, seededChain, type Chain, type Node } from '../address';
 import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
 import type { LineShape } from '../curves';
 import type { Placed } from '../layout';
+import { IDENTITY, apply, compose, fineKey, fx, fy, type Motion } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
 import { strandId, type StrandId } from '../strandId';
 import { MetaTiling } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { fingerprint, groupSame, type Fingerprint } from './same';
+import { motionAt, motionBack, rerootAt, simPoint } from './reroot';
 import { frameOffset } from './track';
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
@@ -68,6 +70,9 @@ export function curveUnit(base: number, unit: number): number {
 
 /** Levels climbed to find the circuit a strand is on, where the borders allow. */
 export const CLIMB = 6;
+/** The root moves under the camera once the view's centre is this far from it, in units of the level shown. */
+export const REROOT_AT = 40;
+
 /** Segments kept in the mesh cache; past this the levels furthest from the view are dropped. */
 export const CACHE_SEGMENTS = 1_500_000;
 
@@ -201,17 +206,26 @@ export interface CachedMetatile {
 interface Local { readonly L: number; readonly mesh: PackedMesh; readonly ends: Int32Array; readonly print: Fingerprint; readonly meta: Omit<CachedMetatile, 'sameAs'> }
 
 export class MetaEngine {
-  readonly chain: Chain;
+  /** The chain the layouts are built out from. It moves with the camera (`reroot`). */
+  chain: Chain;
   readonly borders: Borders;
   /** Layouts and the camera's own clusters. One segment a child line: the camera reads only the mesh. */
-  readonly tiling: MetaTiling;
+  tiling: MetaTiling;
+  /** How many times the root has moved. */
+  roots = 0;
+  /** A level whose frame's angle on screen is known, and that angle. The others follow from it through the sims. */
+  private turnFrom = { level: 0, angle: 0 };
+  /** Per level: where this frame sits in the first frame that level had, and a number for which first frame that was. Names supertiles the same whatever the root. */
+  private readonly frames = new Map<number, { motion: Motion; era: number }>();
+  private era = 0;
+  private readonly names = new Map<string, string>();
   cam: AnchoredCamera;
   private readonly locals = new Map<string, Local>();
   private readonly placed = new Map<number, Map<string, Instance>>();
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
   private cacheChanged = false;
-  private readonly turns: number[] = [0];
+  private turns = new Map<number, number>();
   private samples: Samples;
   private drawnFor: number;
 
@@ -226,11 +240,71 @@ export class MetaEngine {
 
   /** The angle the level-L frame is drawn at: each frame is turned against the one below by the angle of its `sim`. */
   turn(L: number): number {
-    for (let l = this.turns.length; l <= L; l++) {
-      const s = this.tiling.layout(l).sim!;
-      this.turns.push(this.turns[l - 1] + Math.atan2(s.im, s.re));
+    const level = Math.max(0, L);
+    let angle = this.turns.get(level);
+    if (angle === undefined) {
+      angle = this.turnFrom.angle;
+      const arg = (l: number): number => { const s = this.tiling.layout(l + 1).sim!; return Math.atan2(s.im, s.re); };
+      for (let l = this.turnFrom.level; l < level; l++) angle += arg(l);
+      for (let l = this.turnFrom.level - 1; l >= level; l--) angle -= arg(l);
+      this.turns.set(level, angle);
     }
-    return this.turns[Math.max(0, L)];
+    return angle;
+  }
+
+  /**
+   * Move the root to the supertile under the camera, one level below the
+   * one shown (so that zooming in starts near it too). The frames are laid
+   * over each other the same way whatever the root (`canonical.ts`), so
+   * each is the old one moved by a lattice motion and what is drawn does
+   * not move. False if the camera is already on the root.
+   */
+  reroot(L: number, cam: Camera): boolean {
+    const level = Math.max(0, L - 1);
+    const at = level === L ? { x: cam.x, y: cam.y } : simPoint(this.tiling.morph(level).sim, cam);
+    let under: Placed | null = null, best = Infinity;
+    for (const p of this.tiling.layout(level).within(at.x, at.y, 2.5)) {
+      const d = Math.hypot(fx(p.at) - at.x, fy(p.at) - at.y);
+      if (d < best) { best = d; under = p; }
+    }
+    if (!under || under.node.up.length === 0) return false;
+    const angle = this.turn(level);
+    const r = rerootAt(this.tiling, level, under);
+    // the anchor's material points, in the new frames; those of levels below the new root's are let go
+    const base = Math.max(this.cam.base, level);
+    const anchor = this.cam.anchor.slice(base - this.cam.base).map((p, i) => simPoint(motionBack(motionAt(r, base + i)), p));
+    this.cam = { ...this.cam, base, anchor };
+    this.turnFrom = { level, angle: angle + (motionAt(r, level).r * Math.PI) / 3 };
+    this.turns = new Map();
+    for (const k of [...this.frames.keys()]) if (k < level) this.frames.delete(k);
+    this.era++;
+    for (let k = level; k < level + r.motions.length; k++) {
+      const f = this.frames.get(k);
+      if (f) this.frames.set(k, { motion: compose(f.motion, motionAt(r, k)), era: f.era });
+    }
+    this.names.clear();
+    this.chain = r.chain;
+    this.tiling = new MetaTiling(r.chain, this.borders, 1);
+    this.placed.clear();
+    this.tracked = null;
+    this.roots++;
+    return true;
+  }
+
+  /** A name for a level-`level` supertile that does not depend on where the root is: its lattice cell, followed through the moves. */
+  private nameOf(level: number, node: Node, near: Pt): string {
+    const key = `${level}|${nodeKey(node)}`;
+    let name = this.names.get(key);
+    if (name === undefined) {
+      const layout = this.tiling.layout(level);
+      let hit = layout.byKey.get(nodeKey(node));
+      if (!hit) { layout.ensure(near.x, near.y, 3); hit = layout.byKey.get(nodeKey(node)); }
+      let f = this.frames.get(level);
+      if (!f) this.frames.set(level, (f = { motion: IDENTITY, era: this.era }));
+      name = hit ? `${f.era}:${fineKey(apply(f.motion, hit.at))}` : `?${this.roots}:${key}`;
+      this.names.set(key, name);
+    }
+    return name;
   }
 
   /**
@@ -342,12 +416,24 @@ export class MetaEngine {
     const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
     const climb = this.climbAt(L);
     let open = 0;
+    // the supertile a circuit closes in is named by where it is, not by its address from the root
+    const above: Node[] = [p.node];
+    // roughly where each ancestor is in its own level's frame: its descendant's centre, carried up
+    const where: Pt[] = [{ x: fx(p.at), y: fy(p.at) }];
+    const name = (level: number): string => {
+      while (above.length <= level - (L + 1)) {
+        const l = L + above.length;
+        above.push(parentOf(this.chain, l, above[above.length - 1]));
+        where.push(simPoint(this.tiling.morph(l).back, where[where.length - 1]));
+      }
+      return this.nameOf(level, above[level - (L + 1)], where[level - (L + 1)]);
+    };
     ends.forEach((pos, i) => {
       const id = strandId(this.chain, this.borders, L + 1, p.node, pos, climb);
-      if (id.closed) colours.set([...circuitColour(id), 255], 4 * i);
+      if (id.closed) colours.set([...circuitColour({ ...id, in: name(id.level) }), 255], 4 * i);
       else open++;
     });
-    const key = p.node.up.map((l) => l.slot).join('.');
+    const key = name(L + 1);
     for (let j = 0; j < mesh.loopCount; j++) {
       colours.set([...circuitColour({ closed: true, level: L + 1, type: p.node.type, circuit: j, in: key }), 255], 4 * (mesh.strandCount + j));
     }
@@ -384,6 +470,14 @@ export class MetaEngine {
   }
 
   reset(): void {
+    // back to the first tile: the first chain, and its frames
+    this.chain = seededChain('Delta', this.options.seed ?? 7);
+    this.tiling = new MetaTiling(this.chain, this.borders, 1);
+    this.turnFrom = { level: 0, angle: 0 };
+    this.turns = new Map();
+    this.frames.clear();
+    this.names.clear();
+    this.era++;
     this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, this.options.unit);
     this.tiling.keep(0, 2);
     this.placed.clear();

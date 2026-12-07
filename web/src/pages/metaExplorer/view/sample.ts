@@ -31,11 +31,17 @@ export interface SegmentSample {
 }
 
 const f = Math.fround;
+const same = (x: number): number => x;
 
-export function sampleSegment(mesh: PackedMesh, inst: Instance, kind: Kind, segment: number, t: number): SegmentSample {
+/**
+ * One segment as the vertex shader places it. `exact` leaves the instance's
+ * two maps as the doubles they were worked out as, instead of the 32-bit
+ * floats the GPU is given: for comparing geometry, not what is drawn.
+ */
+export function sampleSegment(mesh: PackedMesh, inst: Instance, kind: Kind, segment: number, t: number, exact = false): SegmentSample {
   const o = segment * 4 * VERTEX_FLOATS, v = mesh.verts;
   const from: [number, number, number, number] = [0, 0, 0, 0], to: [number, number, number, number] = [0, 0, 0, 0], at: [number, number, number, number] = [0, 0, 0, 0];
-  const [fr, fi, fx, fy] = inst.from.map(f), [tr, ti, tx, ty] = inst.to.map(f);
+  const [fr, fi, fx, fy] = inst.from.map(exact ? same : f), [tr, ti, tx, ty] = inst.to.map(exact ? same : f);
   for (let e = 0; e < 2; e++) {
     const x0 = v[o + 2 * e], y0 = v[o + 2 * e + 1], x1 = v[o + 4 + 2 * e], y1 = v[o + 5 + 2 * e];
     from[2 * e] = fr * x0 - fi * y0 + fx; from[2 * e + 1] = fi * x0 + fr * y0 + fy;

@@ -20,8 +20,6 @@ import type { FromWorker, ToWorker } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
-/** The view's centre may be this far from the first tile, in units of the level shown. */
-export const PAN_LIMIT = 3000;
 /** From this many supertiles in view the page shows how many are drawn so far, and redraws a few times a second while they arrive. */
 const COUNTED = 1000;
 /** From this many it says that memory may run out. It still draws them. */
@@ -45,8 +43,6 @@ export interface ViewState {
   readonly drawing: number | null;
   /** The view takes in so many supertiles that the browser may run out of memory. */
   readonly many: boolean;
-  /** Set while a pan or zoom-in was refused for being too far from the first tile. */
-  readonly far: boolean;
   /** Strands still open at this level are drawn as open. */
   readonly openAt: number;
   /** Whether the supertiles loaded for this level have open strands, and lines on closed circuits. */
@@ -77,7 +73,8 @@ export interface MetaHook {
   readonly meshCount: number;
   readonly busy: boolean;
   readonly building: number | null;
-  readonly far: boolean;
+  /** How many times the root has been moved under the camera. */
+  readonly roots: number;
   readonly edges: boolean;
   /** Milliseconds between frames while the picture was moving; `clearFrames` empties it. */
   readonly frames: readonly number[];
@@ -93,7 +90,7 @@ export interface MetaHook {
   sample(n: number, kind?: Kind): SegmentSample[];
 }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, far: false, openAt: 0, open: false, closed: false, error: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, openAt: 0, open: false, closed: false, error: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -132,7 +129,7 @@ export class MetaView {
   private raf = 0;
   private lastFrame = 0;
   private moving = false;
-  private far = false;
+  private roots = 0;
   private error: string | null = null;
   private state: ViewState = CLEAR;
   private camera: Camera | null = null;
@@ -186,7 +183,7 @@ export class MetaView {
     this.renderer.clear();
     this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
     this.tracks.clear(); this.ready.clear(); this.pending = null; this.glide = null;
-    this.anchor = 0; this.asked = 0; this.sent = null; this.far = false; this.error = null;
+    this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
     this.onCache([]);
     const w = new Worker(new URL('./meta.worker.ts', import.meta.url), { type: 'module' });
@@ -232,6 +229,16 @@ export class MetaView {
       this.anchor = m.anchor;
       this.tracks = new Map(m.tracks.entries.map((t) => [t.level, t]));
       this.openAt = m.tracks.openAt;
+    } else if (m.type === 'rebase') {
+      if (m.anchor < this.anchor) return;
+      // the same picture in new frames: tracks and supertiles change together
+      this.tracks = new Map(m.tracks.entries.map((t) => [t.level, t]));
+      this.openAt = m.tracks.openAt;
+      const sent = new Set(m.levels.map((l) => l.level));
+      for (const l of m.levels) r.setInstances(l.level, l.keep, l.add);
+      for (const l of [...r.levels.keys()]) if (!sent.has(l)) { r.setInstances(l, [], []); this.ready.delete(l); }
+      this.sent = null;
+      this.roots++;
     } else if (m.type === 'mesh') {
       r.setMesh(m.level, m.mesh);
       const b = (this.builds[m.level] ??= { mesh: 0, segments: 0, meshes: 0, instances: 0, placed: 0 });
@@ -286,23 +293,11 @@ export class MetaView {
     const turn = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
     if (this.plain) this.zoomWant *= Math.pow(1.0015, -turn);
     else this.wheel += turn;
-    this.far = false;
     this.invalidate();
   }
 
   private panBy(dx: number, dy: number): void {
-    const next = { x: this.offset.x + dx, y: this.offset.y + dy };
-    const track = this.tracks.get(Math.floor(this.level));
-    if (track && this.camera) {
-      const c = resolveTrack(track, this.level, next, this.size);
-      if (Math.hypot(c.x, c.y) > PAN_LIMIT && Math.hypot(c.x, c.y) > Math.hypot(this.camera.x, this.camera.y)) {
-        this.far = true;
-        this.invalidate();
-        return;
-      }
-    }
-    this.far = false;
-    this.offset = next;
+    this.offset = { x: this.offset.x + dx, y: this.offset.y + dy };
     if (this.pending) this.pending.pan = { x: this.pending.pan.x + dx, y: this.pending.pan.y + dy };
     this.invalidate();
   }
@@ -349,7 +344,6 @@ export class MetaView {
     if (this.plain) { this.zoomWant *= Math.pow(SCALE, -levels); this.invalidate(); return; }
     const from = this.glide ? this.glide.to : this.want;
     this.glide = { from: this.want, to: from + levels, start: performance.now() };
-    this.far = false;
     this.invalidate();
   }
 
@@ -357,7 +351,6 @@ export class MetaView {
     if (!this.worker) return;
     this.pending = { id: ++this.asked, next: { x: 0, y: 0 }, pan: { x: 0, y: 0 }, reset: true };
     this.send({ type: 'reset', id: this.pending.id });
-    this.far = false;
     this.invalidate();
   }
 
@@ -396,13 +389,8 @@ export class MetaView {
     let waiting = false;
     if (!this.pending && this.want !== this.level && this.tracks.has(Math.floor(this.level))) {
       const { lo, hi } = this.span();
-      let to = Math.min(hi, Math.max(lo, this.want));
+      const to = Math.min(hi, Math.max(lo, this.want));
       waiting = to !== this.want;
-      if (to < this.level) {
-        // zooming in multiplies the distance from the first tile by SCALE a level
-        const c = resolveTrack(this.tracks.get(Math.floor(to))!, to, this.offset, this.size);
-        if (Math.hypot(c.x, c.y) > PAN_LIMIT) { to = this.level; this.setWant(this.level); this.far = true; this.glide = null; waiting = false; }
-      }
       this.level = to;
     }
     const L = Math.floor(this.level), t = this.level - L;
@@ -453,13 +441,12 @@ export class MetaView {
       plain: this.plain,
       drawing: this.renderer !== null && this.total >= COUNTED && this.idleSeq !== this.seq ? this.renderer.levels.get(L)?.instances.size ?? 0 : null,
       many: this.total >= MANY,
-      far: this.far,
       openAt: this.openAt,
       open, closed,
       error: this.error,
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.far === next.far && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.error === next.error) return;
     this.state = next;
     this.onState(next);
   }
@@ -488,7 +475,7 @@ export class MetaView {
       get meshCount() { return store()?.meshes.size ?? 0; },
       get busy() { return view.state.busy; },
       get building() { return view.state.building; },
-      get far() { return view.far; },
+      get roots() { return view.roots; },
       get edges() { return view.edges; },
       get frames() { return view.frames; },
       get frameCpu() { return view.cpu; },

@@ -260,11 +260,17 @@ list is used; panning changes the anchor's place on screen. Zooming out any
 number of levels and back gives the same camera bit for bit.
 
 **Reach.** A layout is built outward from the chain's supertile, so the cost
-of a view grows with its distance from the chain at that level, and with
-SCALE per level when zooming in far from the chain. Re-basing the chain on
-the supertile under the camera is not implemented. It moves no picture:
-`sim` does not depend on the root, and the frames change by lattice motions
-(`canonical.ts`, `chainThrough`).
+of a view grows with its distance from the chain at that level. The page
+therefore moves the root: once the view's centre is 40 units from the
+chain's supertile, the chain is swapped for the one through the supertile
+under the camera, one level below the level shown (`chainThrough`,
+`view/reroot.ts`). The frames are laid over each other the same way whatever
+the root (CANONICAL.md), so each level's new frame is the old one moved by a
+lattice motion, in whole numbers, and nothing drawn moves (tested to
+1e-9 px). The camera's anchors, the view's turn and the names circuits are
+coloured by are carried over with those motions. Coordinates near the camera
+stay small at any distance, which is also what keeps the GPU's 32-bit floats
+exact enough.
 
 ## 7. Edge cases
 
@@ -352,6 +358,7 @@ The page (`pages/MetaExplorerPage.tsx`) draws with the files in `view/`:
 | `view/engine.ts` | `MetaEngine`: packed meshes, placed instances with colours, the anchored camera's tracks, the view's turn, the limits |
 | `view/same.ts` | `fingerprint`, `same`, `groupSame`: which cached clusters are the same |
 | `view/track.ts` | `resolveTrack`: the module's camera inside one level, from a track |
+| `view/reroot.ts` | `rerootAt`: the chain through another supertile, and the lattice motion of each level's frame |
 | `view/sample.ts` | the vertex shader's arithmetic on the CPU, for the tests |
 | `view/meta.worker.ts`, `view/protocol.ts` | the engine in a worker |
 | `view/glRenderer.ts` | WebGL2: both position sets as attributes, t as a uniform, one instance per supertile |
