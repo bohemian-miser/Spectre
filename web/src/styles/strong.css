@@ -88,3 +88,11 @@
 .sh-mm__op, .sh-mm thead th:nth-child(2) { left: 34px; width: 14px; min-width: 14px; }
 .sh-mm__row, .sh-mm thead th:nth-child(3) { left: 48px; }
 .sh-mm thead th:nth-child(-n+3) { z-index: 2; }
+
+/* Base levels: one summary line, then a chip per level (pass / fail) */
+.sh-levels { display: grid; gap: 6px; margin-top: 4px; }
+.sh-summary { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.sh-kchips button { font-family: var(--mono); padding: 2px 9px; }
+.sh-kchips button.is-pass { color: var(--ok, #1f8a4c); border-color: color-mix(in srgb, var(--ok, #1f8a4c) 55%, var(--line)); }
+.sh-kchips button.is-fail { color: var(--danger); }
+.sh-kchips button.is-active { color: var(--text); }

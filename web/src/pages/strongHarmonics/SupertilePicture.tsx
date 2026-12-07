@@ -17,7 +17,7 @@
  */
 import { useMemo } from 'react';
 import { HEX_TYPES, buildSystem, flatten, transPt, type Affine, type HexType, type Pt } from '../../core';
-import { HEX_CENTRE, HEX_OUTLINE, pointOnEdge, strandPathD, tilePoints } from '../../lib/hexBoard';
+import { HEX_CENTRE, HEX_OUTLINE, pointOnEdge, strandPathD, tileCentre, tilePoints } from '../../lib/hexBoard';
 import { tileColor } from '../certificate/Pictures';
 import { crossingsOn, metaEdge } from './metaEdge';
 import { edgeNumber, hexCorners, hexLineD, onSide } from './edgeSummary';
@@ -93,7 +93,12 @@ export interface DrawnStrand {
   /** drawn thicker, or thinner */
   readonly bold?: boolean;
   readonly thin?: boolean;
+  /** the strand picked out: drawn thickest, on top, and if short with a ring round each of its tiles */
+  readonly hot?: boolean;
 }
+
+/** A strand with fewer tiles than this gets a ring round each tile when picked out, so a one-tile strand in a corner shows. */
+export const SHORT_STRAND = 5;
 
 export interface SupertilePictureProps {
   readonly T: HexType;
@@ -154,10 +159,14 @@ export function SupertilePicture({ T, k, rule, edges = [], crossings = null, str
     <svg className="stp" viewBox={vb} data-testid={testid} data-level={k} data-type={T} data-edge={edge ?? ''} data-pieces={pieces.length} data-crossings={dots.length} data-strands={strands.length} data-strand-tiles={strands.reduce((a, s) => a + s.steps.length, 0)} role="img" aria-label={`A level-${k} ${T}`}>
       {fill.map(([type, d]) => <path key={type} d={d} fill={tileColor(type)} fillOpacity={k === 0 ? 0.6 : 0.38} stroke="var(--panel)" strokeWidth={sw * 0.6} />)}
       {k > 0 && edgeD && <path d={edgeD} className="stp__edge" strokeWidth={sw * 2.5} />}
-      {strands.map((s, i) => {
+      {[...strands.filter((s) => !s.hot), ...strands.filter((s) => s.hot)].map((s, i) => {
         const d = strandPathD(s.steps.map((x) => ({ type: x.type, entry: x.entry, exit: x.exit, xform: xf(x.path) })), rule);
-        return <path key={i} d={d} className={`stp__strand${s.tone === 'second' ? ' is-second' : ''}${s.faded ? ' is-faded' : ''}`} style={{ stroke: s.color, strokeWidth: `calc(${sw * (s.bold ? 3.4 : s.thin ? 1.3 : 2)}px * var(--zp-thin, 1))` }} />;
+        return <path key={i} d={d} className={`stp__strand${s.tone === 'second' ? ' is-second' : ''}${s.faded ? ' is-faded' : ''}${s.hot ? ' is-hot' : ''}`} style={{ stroke: s.color, strokeWidth: `calc(${sw * (s.hot ? 5.5 : s.bold ? 3.4 : s.thin ? 1.3 : 2)}px * var(--zp-thin, 1))` }} data-testid={s.hot ? `${testid}-hot` : undefined} data-tiles={s.hot ? s.steps.length : undefined} />;
       })}
+      {strands.filter((s) => s.hot && s.steps.length < SHORT_STRAND).flatMap((s) => s.steps.map((x, i) => {
+        const c = tileCentre(xf(x.path));
+        return <circle key={`${x.path.join('.')}.${i}`} cx={c.x} cy={c.y} r={k === 0 ? 0.62 : Math.max(0.95, sw * 9)} className="stp__mark" style={{ stroke: s.color, strokeWidth: `calc(${k === 0 ? 0.06 : sw * 1.6}px * var(--zp-thin, 1))` }} data-testid={testid && `${testid}-mark`} data-path={x.path.join('.')} data-type={x.type} />;
+      }))}
       {k === 0 && (onEdge || numbers) && [0, 1, 2, 3, 4, 5].map((j) => {
         const a = HEX_OUTLINE[j], b = HEX_OUTLINE[(j + 1) % 6], m = mid(j);
         const out = { x: HEX_CENTRE.x + (m.x - HEX_CENTRE.x) * (numbers ? 1.24 : 1.28), y: HEX_CENTRE.y + (m.y - HEX_CENTRE.y) * (numbers ? 1.24 : 1.28) };
@@ -211,6 +220,9 @@ export interface MetatileProps {
   readonly rule?: readonly number[];
   /** The hexagon's corners, if already known; left out, `hexCorners(T, k)`, which builds the level-k supertile. */
   readonly corners?: readonly Pt[];
+  /** lines that call this on hover (null on leaving), line `line` drawn as hovered */
+  readonly onLine?: (i: number | null) => void;
+  readonly line?: number | null;
 }
 
 /**
@@ -219,7 +231,7 @@ export interface MetatileProps {
  * that crosses the border is one line between the sides it crosses, its ends
  * spaced along each side in the order of the crossings on the real edge.
  */
-export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, rule, corners: given }: MetatileProps): JSX.Element {
+export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, rule, corners: given, onLine, line = null }: MetatileProps): JSX.Element {
   const corners = useMemo(() => given ?? hexCorners(T, k), [given, T, k]);
   const r = rule ? 1.72 : 1.3;
   const vb = `${HEX_CENTRE.x - r} ${HEX_CENTRE.y - r} ${2 * r} ${2 * r}`;
@@ -230,7 +242,10 @@ export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, ru
     <svg className="metatile" viewBox={vb} data-testid={testid} data-type={T} data-level={k} data-edge={edge ?? ''} data-lines={lines.length} data-uturns={uTurns} data-ends={2 * lines.length} data-crossings={perEdge.reduce((a, x) => a + x, 0)} data-pairs={lines.map((l) => `${l.from.j}.${l.from.i}-${l.to.j}.${l.to.i}`).join(' ')} role="img" aria-label={`The level-${k} ${T} metatile: ${lines.length} strands between its edges`}>
       <polygon points={corners.map((p) => `${p.x},${p.y}`).join(' ')} className="metatile__hex" />
       {drawn.map(({ l, a, b }, n) => (
-        <path key={n} d={hexLineD(a, b, l.from.j === l.to.j)} className={`metatile__line${l.faded ? ' is-faded' : ''}${l.bold ? ' is-bold' : l.thin ? ' is-thin' : ''}`} stroke={l.color} data-testid={testid ? `${testid}-line` : undefined} />
+        <path key={n} d={hexLineD(a, b, l.from.j === l.to.j)} className={`metatile__line${l.faded ? ' is-faded' : ''}${line === n ? ' is-hot' : l.bold ? ' is-bold' : l.thin ? ' is-thin' : ''}`} stroke={l.color} data-testid={testid ? `${testid}-line` : undefined} />
+      ))}
+      {onLine && drawn.map(({ l, a, b }, n) => (
+        <path key={`hit${n}`} d={hexLineD(a, b, l.from.j === l.to.j)} className="metatile__hit" data-testid={testid ? `${testid}-hit-${l.from.j}.${l.from.i}-${l.to.j}.${l.to.i}` : undefined} onMouseEnter={() => onLine(n)} onMouseLeave={() => onLine(null)} />
       ))}
       {[0, 1, 2, 3, 4, 5].map((j) => {
         const a = corners[j], b = corners[(j + 1) % 6];

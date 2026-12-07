@@ -19,6 +19,12 @@
  * A circuit is a **strong harmonic** when one match lifts every line it uses.
  * Its strand two levels up is then the routes of its lines, one after
  * another, and its line counts are M times its own.
+ *
+ * Where a type's level-(n+2) metatile is the same as its level-n one
+ * (`repeat.ts`), the match is fixed on that type's edges: crossing i stands
+ * for crossing i, the line-for-line correspondence the repetition gives. Its
+ * lines then lift exactly when the level-(n+2) route from a line's entry
+ * leaves by the counterpart of its exit.
  */
 import { childType, HEX_TYPES, type HexType } from '../../core';
 import type { State } from '../period/period';
@@ -103,9 +109,15 @@ export function findMatch(
   /** Among the first `cap` matches lifting the required lines, take the first this accepts (else the first). */
   accept?: (m: Match) => boolean,
   cap = 400,
+  /** types whose level-(n+2) metatile is their level-n one: on their edges crossing i stands for crossing i */
+  identity: ReadonlySet<HexType> = new Set(),
 ): { match: Match; kept: Set<string>; accepted: boolean } | null {
   const lo = states[n], hi = states[n + 2];
   const { find, selfFlip } = edgeClasses(lo, hi, neighboursByEdge());
+  // edge classes held to the identity; canonical crossing x then stands for canonical x
+  const fixedClasses = new Set<string>();
+  for (const T of identity) for (let j = 0; j < 6; j++) if (lo[T].perEdge[j] === hi[T].perEdge[j]) fixedClasses.add(find(`${T}.${j}`)[0]);
+  const fresh = (r: string, x: number, M: number) => new Set(fixedClasses.has(r) ? [x] : Array.from({ length: M }, (_, v) => v));
   const canon = (T: HexType, j: number, i: number) => {
     const [r, fl] = find(`${T}.${j}`);
     const m = lo[T].perEdge[j], M = hi[T].perEdge[j];
@@ -119,12 +131,12 @@ export function findMatch(
     const t = routeTable(states, n, line);
     const pairs: [number, number][] = [];
     t.forEach((x, v) => { if (x >= 0) pairs.push([a.to(v), b.to(x)]); });
-    for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, new Set(Array.from({ length: c.M }, (_, v) => v)));
+    for (const c of [a, b]) if (!domains.has(c.key)) domains.set(c.key, fresh(c.r, c.i, c.M));
     // an edge class met by itself reversed: crossing i and m-1-i stand for v and M-1-v
     const selfs: Rel[] = [];
     for (const c of [a, b]) if (selfFlip.has(c.r)) {
       const mk = `${c.r}#${c.m - 1 - c.i}`;
-      if (!domains.has(mk)) domains.set(mk, new Set(Array.from({ length: c.M }, (_, v) => v)));
+      if (!domains.has(mk)) domains.set(mk, fresh(c.r, c.m - 1 - c.i, c.M));
       selfs.push({ a: c.key, b: mk, pairs: Array.from({ length: c.M }, (_, v) => [v, c.M - 1 - v] as [number, number]) });
     }
     return { rel: { a: a.key, b: b.key, pairs }, selfs };
@@ -231,15 +243,15 @@ export function routeLines(u: Unfolder, index: ReadonlyMap<string, number>, n: n
   return { counts, exit: hi.mate[enter] };
 }
 
-/** Every line's lift and row under a match. */
-export function liftsUnder(states: readonly State[], n: number, match: Match, u = new Unfolder(states)): Lifts {
+/** Every line's lift and row under a match; with `only`, just those lines' (the rest: no lift, no row). */
+export function liftsUnder(states: readonly State[], n: number, match: Match, u = new Unfolder(states), only?: ReadonlySet<number>): Lifts {
   const lines = linesAt(states, n);
   const index = new Map(lines.map((l, i) => [lineKey(l.type, l.p, l.q), i]));
   const lifts: boolean[] = [];
   const rows: ((readonly (readonly [number, number])[]) | null)[] = [];
-  for (const l of lines) {
+  for (const [li, l] of lines.entries()) {
     const a = match.get(l.type, l.from.j, l.from.i), b = match.get(l.type, l.to.j, l.to.i);
-    if (a === undefined) { lifts.push(false); rows.push(null); continue; }
+    if (a === undefined || (only && !only.has(li))) { lifts.push(false); rows.push(null); continue; }
     const o = offsets(states[n + 2][l.type]);
     const r = routeLines(u, index, n, l.type, o[l.from.j] + a);
     const x = edgeOfPos(o, r.exit);
@@ -309,6 +321,8 @@ export interface Verdict {
   /** what M v is: the target given, the circuit itself again (a copy), or something else */
   readonly kind: 'target' | 'copy' | 'other' | null;
   readonly lifts: Lifts;
+  /** types whose level-(n+2) metatile is their level-n one, matched crossing for crossing */
+  readonly identity: ReadonlySet<HexType>;
 }
 
 /**
@@ -317,7 +331,7 @@ export interface Verdict {
  * two levels up, as line counts) when given, else one whose M v is longer
  * than the circuit (not the circuit closing again).
  */
-export function verdict(states: readonly State[], n: number, v: readonly number[], u = new Unfolder(states), target?: readonly number[]): Verdict {
+export function verdict(states: readonly State[], n: number, v: readonly number[], u = new Unfolder(states), target?: readonly number[], identity: ReadonlySet<HexType> = new Set(), allLines = true): Verdict {
   const lines = linesAt(states, n);
   const index = new Map(lines.map((l, i) => [lineKey(l.type, l.p, l.q), i]));
   const usedIdx = v.flatMap((c, i) => (c ? [i] : []));
@@ -345,11 +359,12 @@ export function verdict(states: readonly State[], n: number, v: readonly number[
     if (!w) return false;
     return target ? w.every((x, i) => x === target[i]) : length(w) > length(v);
   };
-  const all = findMatch(states, n, used, lines, accept);
-  const m = all ?? findMatch(states, n, [], [...used, ...lines])!;
-  const lifts = liftsUnder(states, n, m.match, u);
+  // `allLines`: settle every line's crossing too (the matrix needs them); else only the circuit's
+  const all = findMatch(states, n, used, allLines ? lines : [], accept, 400, identity);
+  const m = all ?? findMatch(states, n, [], allLines ? [...used, ...lines] : used, undefined, 400, identity)!;
+  const lifts = liftsUnder(states, n, m.match, u, allLines ? undefined : new Set(usedIdx));
   const failing = usedIdx.filter((i) => !lifts.lifts[i]);
   const mv = multiply(lifts.rows, v);
   const kind = !mv ? null : target && mv.every((x, i) => x === target[i]) ? 'target' : mv.every((x, i) => x === v[i]) ? 'copy' : 'other';
-  return { n, used: usedIdx.length, strong: all !== null && failing.length === 0, failing, v, mv, kind, lifts };
+  return { n, used: usedIdx.length, strong: all !== null && failing.length === 0, failing, v, mv, kind, lifts, identity };
 }
