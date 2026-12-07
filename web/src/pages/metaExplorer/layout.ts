@@ -7,15 +7,14 @@
  *
  * For M ≥ 1 each supertile also carries the placement of its cluster of
  * children in the frame of level M − 1, and the layout carries the map from
- * its own frame into that one (`sim`).
+ * its own frame into that one (`sim`, from `canonical.ts`: the same map
+ * whichever supertile of the tiling the chain is rooted at).
  */
-import { edgeParts, type HexType } from '../../core';
+import { edgeParts } from '../../core';
 import { across, chainNode, nodeKey, type Chain, type Node } from './address';
 import { IDENTITY, STEP, acrossEdge, compose, facing, fineKey, fx, fy, inverse, sameMotion, type Motion } from './lattice';
-import { INFLATION, clusterShape, handAt, type Sim } from './shape';
-
-/** How many cells out from the chain's supertile the shift of `sim` is averaged over. */
-export const PIN_REACH = 2;
+import { canonicalSim } from './canonical';
+import { clusterShape, handAt, type Sim } from './shape';
 
 export interface Placed {
   readonly node: Node;
@@ -40,33 +39,7 @@ export class Layout {
     let cluster: Motion | null = null;
     if (level > 0) cluster = inverse(clusterShape(node.type, -this.hand).child[chain.linkAt(level - 1).slot]!);
     this.put({ node, key: nodeKey(node), at: IDENTITY, cluster });
-    this.sim = level > 0 ? this.pin(node.type, cluster!) : null;
-  }
-
-  /**
-   * The similarity from this level's frame to the one below. Its linear part
-   * is the inflation, turned to suit how the chain's supertile is turned in
-   * each frame. Its shift makes the hexagons of the chain's supertile and of
-   * the supertiles within `PIN_REACH` cells of it sit, on average, on the
-   * mean of their children's centres.
-   */
-  private pin(type: HexType, cluster: Motion): Sim {
-    const shape = clusterShape(type, -this.hand);
-    const ang = ((shape.turn + cluster.r) * Math.PI) / 3;
-    const im0 = -this.hand * INFLATION.im;
-    const re = INFLATION.re * Math.cos(ang) - im0 * Math.sin(ang);
-    const im = INFLATION.re * Math.sin(ang) + im0 * Math.cos(ang);
-    const reach = PIN_REACH * Math.sqrt(3) + 0.01;
-    let cx = 0, cy = 0, n = 0;
-    for (const p of this.within(0, 0, reach).sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))) {
-      const sh = clusterShape(p.node.type, -this.hand);
-      const c = Math.cos((p.cluster!.r * Math.PI) / 3), s = Math.sin((p.cluster!.r * Math.PI) / 3);
-      const mx = c * sh.mx - s * sh.my + fx(p.cluster!), my = s * sh.mx + c * sh.my + fy(p.cluster!);
-      cx += mx - (re * fx(p.at) - im * fy(p.at));
-      cy += my - (im * fx(p.at) + re * fy(p.at));
-      n++;
-    }
-    return { re, im, cx: cx / n, cy: cy / n };
+    this.sim = level > 0 ? canonicalSim(chain, level) : null;
   }
 
   private put(p: Placed): void {
