@@ -118,7 +118,8 @@ export interface LevelStore {
 export interface MetaRenderer {
   readonly levels: Map<number, LevelStore>;
   setMesh(level: number, mesh: PackedMesh): void;
-  setInstances(level: number, keep: readonly string[], add: readonly Instance[]): void;
+  /** `keep`: the keys to go on drawing, or null for all there are. */
+  setInstances(level: number, keep: readonly string[] | null, add: readonly Instance[]): void;
   /** Drop levels other than these. */
   keepLevels(lo: number, hi: number): void;
   clear(): void;
@@ -197,10 +198,12 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     s.dirty = true;
   }
 
-  function setInstances(level: number, keep: readonly string[], add: readonly Instance[]): void {
+  function setInstances(level: number, keep: readonly string[] | null, add: readonly Instance[]): void {
     const s = store(level);
-    const wanted = new Set(keep);
-    for (const k of [...s.instances.keys()]) if (!wanted.has(k)) s.instances.delete(k);
+    if (keep) {
+      const wanted = new Set(keep);
+      for (const k of [...s.instances.keys()]) if (!wanted.has(k)) s.instances.delete(k);
+    }
     for (const i of add) s.instances.set(i.key, i);
     s.dirty = true;
   }
