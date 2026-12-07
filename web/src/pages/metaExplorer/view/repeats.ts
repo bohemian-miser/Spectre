@@ -1,45 +1,48 @@
 /**
- * Whether the cached levels have started to repeat, read from the
- * comparison of the cached metatiles alone (`same.ts`, through
- * `CachedMetatile.sameAs`).
+ * Whether the levels have started to repeat, read from the comparison of
+ * the metatiles alone (`metaSame.ts`, through `CachedMetatile.sameAs`).
  *
- * A level repeats the one p below it when every type cached at it is the
- * same as that type p levels below. The levels repeat with period p from
- * level s when that holds for every level from s to the deepest cached, and
- * for at least p levels, so that one whole repetition has been seen.
+ * A column is one level's metatiles, one per type. Once a whole column has
+ * the pairings of an earlier whole column, the state of the borders has
+ * come round again, and every level after it is determined: level s + i is
+ * level k + i. So the first such column is where a table of levels can
+ * stop.
  */
 export interface LevelItem { readonly type: string; readonly level: number; readonly sameAs: string; readonly key: string }
 
 export interface Repeat {
-  /** The smallest period, in levels. */
+  /** The first level whose whole column is an earlier level's. */
+  readonly level: number;
+  /** The earlier level it is the same as. */
+  readonly same: number;
+  /** level − same: from `same` on, the levels repeat with this period. */
   readonly period: number;
-  /** The first level that repeats the one `period` below it, with every level after it. */
-  readonly from: number;
-  /** Levels above this one add nothing new: `from + period`. */
-  readonly showTo: number;
 }
 
-export function findRepeat(items: readonly LevelItem[]): Repeat | null {
+export function firstRepeat(items: readonly LevelItem[]): Repeat | null {
   const byLevel = new Map<number, Map<string, string>>();
+  const types = new Set<string>();
   for (const c of items) {
     let m = byLevel.get(c.level);
     if (!m) byLevel.set(c.level, (m = new Map()));
-    // the group: the first cached item this one is the same as
+    // the group: the earliest item this one is the same as
     m.set(c.type, c.sameAs);
+    types.add(c.type);
   }
   const levels = [...byLevel.keys()].sort((a, b) => a - b);
-  if (levels.length < 2) return null;
-  const deepest = levels[levels.length - 1], first = levels[0];
-  const repeats = (level: number, p: number): boolean => {
-    const a = byLevel.get(level), b = byLevel.get(level - p);
-    if (!a || !b || a.size === 0 || a.size !== b.size) return false;
-    for (const [type, group] of a) if (b.get(type) !== group) return false;
-    return true;
-  };
-  for (let p = 1; p <= deepest - first; p++) {
-    let from = deepest + 1;
-    while (from - 1 - p >= first && repeats(from - 1, p)) from--;
-    if (deepest - from + 1 >= p) return { period: p, from, showTo: from + p };
+  // a column counts only when every type is in it
+  const whole = (level: number): Map<string, string> | null => { const m = byLevel.get(level); return m && m.size === types.size ? m : null; };
+  for (const level of levels) {
+    const a = whole(level);
+    if (!a) continue;
+    for (const same of levels) {
+      if (same >= level) break;
+      const b = whole(same);
+      if (!b) continue;
+      let equal = true;
+      for (const [type, group] of a) if (b.get(type) !== group) { equal = false; break; }
+      if (equal) return { level, same, period: level - same };
+    }
   }
   return null;
 }

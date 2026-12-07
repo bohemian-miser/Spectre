@@ -1,33 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { findRepeat, type LevelItem } from '../repeats';
+import { firstRepeat, type LevelItem } from '../repeats';
 
-/** Levels whose types fall in the groups given: groups[level] names what every type at that level is the same as. */
+/** Levels 0, 1, 2, … whose types fall in the groups given: groups[level] names what every type at that level is the same as. */
 const made = (groups: readonly string[], types = ['A', 'B', 'C']): LevelItem[] =>
-  groups.flatMap((g, i) => types.map((type) => ({ type, level: i + 1, key: `${i}.${type}`, sameAs: `${g}.${type}` })));
+  groups.flatMap((g, level) => types.map((type) => ({ type, level, key: `${level}.${type}`, sameAs: `${g}.${type}` })));
 
-describe('levels that repeat', () => {
-  it('finds the smallest period and where it starts, once a whole repetition has been seen', () => {
-    // levels 1 2 3 4 5: a b c b c, so 4 repeats 2 and 5 repeats 3
-    expect(findRepeat(made(['a', 'b', 'c', 'b', 'c']))).toEqual({ period: 2, from: 4, showTo: 6 });
-    // one more level of the same
-    expect(findRepeat(made(['a', 'b', 'c', 'b', 'c', 'b', 'c', 'b']))).toEqual({ period: 2, from: 4, showTo: 6 });
-    // a constant tail has period 1
-    expect(findRepeat(made(['a', 'b', 'b', 'b']))).toEqual({ period: 1, from: 3, showTo: 4 });
+describe('the first column that repeats an earlier one', () => {
+  it('is found as soon as it is there, with the level it repeats', () => {
+    // levels 0 1 2 3: a b c b, so level 3 is level 1 again
+    expect(firstRepeat(made(['a', 'b', 'c', 'b']))).toEqual({ level: 3, same: 1, period: 2 });
+    // more levels after it change nothing
+    expect(firstRepeat(made(['a', 'b', 'c', 'b', 'c', 'b', 'c']))).toEqual({ level: 3, same: 1, period: 2 });
+    // every level the same from level 1 on
+    expect(firstRepeat(made(['a', 'b', 'b', 'b']))).toEqual({ level: 2, same: 1, period: 1 });
+    // level 0 counts as a column too
+    expect(firstRepeat(made(['a', 'b', 'a']))).toEqual({ level: 2, same: 0, period: 2 });
   });
 
-  it('half a repetition is not one', () => {
-    expect(findRepeat(made(['a', 'b', 'c', 'b']))).toBeNull();
-    expect(findRepeat(made(['a']))).toBeNull();
-    expect(findRepeat(made(['a', 'b', 'c', 'd']))).toBeNull();
+  it('nothing has repeated while every column is new', () => {
+    expect(firstRepeat(made(['a']))).toBeNull();
+    expect(firstRepeat(made(['a', 'b', 'c', 'd']))).toBeNull();
+    expect(firstRepeat([])).toBeNull();
   });
 
-  it('a level where only some types match does not count, and a later break undoes it', () => {
-    const items = made(['a', 'b', 'c', 'b', 'c']);
-    const broken = items.map((c) => (c.level === 5 && c.type === 'B' ? { ...c, sameAs: c.key } : c));
-    expect(findRepeat(broken)).toBeNull();
-    // the pattern holds to level 7 and breaks at 8
-    expect(findRepeat(made(['a', 'b', 'c', 'b', 'c', 'b', 'c']))).not.toBeNull();
-    expect(findRepeat(made(['a', 'b', 'c', 'b', 'c', 'b', 'c', 'z']))).toBeNull();
+  it('a column where only some types match is not a repeat, nor one with a type missing', () => {
+    const items = made(['a', 'b', 'c', 'b']);
+    expect(firstRepeat(items.map((c) => (c.level === 3 && c.type === 'B' ? { ...c, sameAs: c.key } : c)))).toBeNull();
+    expect(firstRepeat(items.filter((c) => !(c.level === 3 && c.type === 'C')))).toBeNull();
   });
-
 });
