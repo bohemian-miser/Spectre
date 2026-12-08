@@ -63,11 +63,13 @@ export const VERTEX_FLOATS = 11;
  * open (it closes on no chain), or still being climbed.
  */
 export type CircuitStat =
-  | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string }
+  | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string; readonly at: CircuitAt }
   | { readonly kind: 'neighbour'; readonly closesAt: number }
   | { readonly kind: 'open' }
   /** Still being climbed: not closed below level `above`. */
   | { readonly kind: 'climbing'; readonly above: number };
+/** A line of a closed circuit, one level below the level it closes at: the chain, the slots of its supertile's links up to the chain (lowest first) and its border position. */
+export interface CircuitAt { readonly chain: ChainSpec; readonly level: number; readonly node: readonly number[]; readonly a: number }
 /** To tell circuits apart, borders are worked out one level past the first with more crossings than this. */
 export const ID_BUDGET = 8000;
 /** A drawn curve is within about this many pixels of the true one. */
@@ -857,7 +859,8 @@ export class MetaEngine {
       const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
       let tiles = 0n;
       for (const l of cycle) tiles += counts[l.node.type][l.a];
-      return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString() };
+      const at: CircuitAt = { chain: this.options.chain ?? { leaf: 'Delta', links: [], seed: this.options.seed ?? 7 }, level: line.level, node: line.node.up.map((l) => l.slot), a: line.a };
+      return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString(), at };
     } catch (e) {
       if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
       throw e;
