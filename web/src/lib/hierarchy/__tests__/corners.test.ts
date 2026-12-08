@@ -80,6 +80,7 @@ describe('the vertex atlas', () => {
       const d = g[(i + 1) % 3];
       expect(allowed.has(`${c.type}.${(c.corner + 1) % 6}|${d.type}.${d.corner}`), configName(g)).toBe(true);
     });
+    expect(atlas.filter((g) => new Set(g.map((c) => `${c.type}.${c.corner}`)).size < 3).map(configName)).toEqual(['Pi.1 Pi.1 Psi.1', 'Pi.1 Psi.1 Psi.1', 'Phi.2 Phi.2 Phi.2', 'Psi.1 Psi.1 Psi.1']);
     // every corner of every type is in some configuration
     expect(new Set(atlas.flatMap((g) => g.map((c) => `${c.type}.${c.corner}`))).size).toBe(54);
   });
@@ -410,6 +411,24 @@ describe('numbers of CORNERS.md', () => {
       const full = fullStates('258', combo, 6);
       for (const n of [4, 5, 6]) expect(Math.max(...HEX_TYPES.map((T) => Math.max(...full[n][T].chords)))).toBe(longest);
     }
+  });
+});
+
+describe('what is left', () => {
+  /** Lines, corner arcs, and configurations whose three corners all have the innermost arc, in the reduced metatiles of a level. */
+  const left = (rule: string, combo: string, level: number): number[] => {
+    const s = depokedState(digits(rule), combo, level, { corners: 'circles' });
+    const inner = (T: HexType, c: number): boolean => cornerArcs(s[T], c).some((a) => a.depth[0] === 0 && a.depth[1] === 0);
+    return [
+      HEX_TYPES.reduce((a, T) => a + s[T].mate.length / 2, 0),
+      HEX_TYPES.reduce((a, T) => a + [0, 1, 2, 3, 4, 5].reduce((x, c) => x + cornerArcs(s[T], c).length, 0), 0),
+      vertexAtlas().filter((g) => g.every((y) => inner(y.type, y.corner))).length,
+    ];
+  };
+
+  it('corner arcs remain where not every corner of the class has one, and in 01234568 · 400420040 one configuration keeps a circle at even levels', () => {
+    expect([5, 6].map((n) => left('023468', '110000001', n))).toEqual([[26, 14, 0], [30, 21, 0]]);
+    expect([5, 6].map((n) => left('01234568', '400420040', n))).toEqual([[17, 17, 0], [10, 3, 1]]);
   });
 });
 
