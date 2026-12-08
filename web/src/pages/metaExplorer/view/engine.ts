@@ -27,6 +27,7 @@ import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
 import { across, chainOf, childOf, nodeKey, parentOf, seededChain, type Chain, type ChainSpec, type Node } from '../address';
 import { Borders } from '../borders';
+import { Fates } from '../../../lib/hierarchy/fates';
 import type { MorphCluster, Samples } from '../cluster';
 import { linePoint, type LineShape } from '../curves';
 import type { Placed } from '../layout';
@@ -56,15 +57,17 @@ const offsetsOf = (perEdge: readonly number[]): number[] => {
 export const VERTEX_FLOATS = 11;
 
 /**
- * The circuit a depoked line is on, as `MetaEngine.circuitAt` finds it:
+ * The circuit a depoked line is on, as `MetaEngine.climbCircuit` finds it:
  * closed at a level with its tiles fully expanded (a decimal string, as
  * the count is a BigInt), closed with a count that depends on neighbours,
- * or open.
+ * open (it closes on no chain), or still being climbed.
  */
 export type CircuitStat =
   | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string }
   | { readonly kind: 'neighbour'; readonly closesAt: number }
-  | { readonly kind: 'open' };
+  | { readonly kind: 'open' }
+  /** Still being climbed: not closed below level `above`. */
+  | { readonly kind: 'climbing'; readonly above: number };
 /** To tell circuits apart, borders are worked out one level past the first with more crossings than this. */
 export const ID_BUDGET = 8000;
 /** A drawn curve is within about this many pixels of the true one. */
@@ -703,34 +706,56 @@ export class MetaEngine {
   }
 
   /**
-   * In the Depoked mode, the circuit through a point of a depoked line:
-   * climbed as `depokedInstance` climbs it, to the loop it closes on. Its
-   * tiles fully expanded are the exact counts of its lines one level below
-   * (`depokedTiles`), once round. A line that does not close within the
-   * climb is open; a level whose counts depend on what lies across a pair
-   * (`NeighbourDependent`) gives no count.
+   * In the Depoked mode, `links` more links of the climb from a point of a
+   * depoked line to the loop it closes on, as `depokedInstance` climbs (up,
+   * and a turn given up across to the line it joins). The climb has no
+   * end of its own: it stops when the line is on a loop, or when the
+   * depoked borders have repeated and the line's fate (`Fates`) is that it
+   * closes on no chain. Until then `stat` is null and `at` is where it has
+   * got to.
+   *
+   * A closed circuit's tiles fully expanded are the exact counts of its
+   * lines one level below (`depokedTiles`), once round; a level whose counts
+   * depend on what lies across a pair (`NeighbourDependent`) gives none.
    */
-  circuitAt(start: Pos): CircuitStat {
+  climbCircuit(from: Pos, links: number): { at: Pos; stat: CircuitStat | null } {
     const src = this.followSource();
-    let at: Pos | null = start;
-    for (let k = 0; k <= CLIMB && at; k++) {
+    let at = from;
+    for (let k = 0; k < links; k++) {
       const s = seat(src, at);
-      if (!s.loop) { at = up(src, at); continue; }
-      const t: Pos | null = src.turnUp?.(at.level, s.parent, s.index) ?? null;
-      if (t) { at = t; continue; }
-      const line: Line = { level: at.level, node: at.node, a: at.a, b: at.b };
-      const cycle = cycleFrom(src, line, Infinity)!;
-      try {
-        const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
-        let tiles = 0n;
-        for (const l of cycle) tiles += counts[l.node.type][l.a];
-        return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString() };
-      } catch (e) {
-        if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
-        throw e;
+      if (s.loop) {
+        const t: Pos | null = src.turnUp?.(at.level, s.parent, s.index) ?? null;
+        if (t) { at = t; continue; }
+        return { at, stat: this.closedCircuit(src, { level: at.level, node: at.node, a: at.a, b: at.b }) };
       }
+      if (this.neverCloses(at)) return { at, stat: { kind: 'open' } };
+      at = up(src, at)!;
     }
-    return { kind: 'open' };
+    return { at, stat: null };
+  }
+
+  private closedCircuit(src: StrandSource, line: Line): CircuitStat {
+    const cycle = cycleFrom(src, line, Infinity)!;
+    try {
+      const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
+      let tiles = 0n;
+      for (const l of cycle) tiles += counts[l.node.type][l.a];
+      return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString() };
+    } catch (e) {
+      if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
+      throw e;
+    }
+  }
+
+  private depokedBorders: Borders | null = null;
+  private depokedFates: Fates | null = null;
+
+  /** Whether a depoked line closes on no chain: known once the depoked borders up to its level have repeated. */
+  private neverCloses(at: Pos): boolean {
+    const b = (this.depokedBorders ??= new Borders(this.options.rule, this.options.combo, { depoked: true }));
+    b.id(at.level + 1);
+    this.depokedFates ??= Fates.of(b);
+    return this.depokedFates?.fate(at.level, at.node.type, at.a).kind === 'never';
   }
 
   /**

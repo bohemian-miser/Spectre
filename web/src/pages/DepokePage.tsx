@@ -143,11 +143,12 @@ function explorerHref(choice: Choice, place: Place | null): string | null {
 
 /** The circuit tapped on the board: its tiles fully expanded and the level it closes at. */
 function CircuitLine({ stat, href }: { stat: CircuitStat; href: string | null }): JSX.Element {
-  const text = stat.kind === 'open' ? 'Tapped line: open, no total.'
+  const text = stat.kind === 'climbing' ? `Tapped line: not closed below ${levelName(stat.above)} yet, climbing.`
+    : stat.kind === 'open' ? 'Tapped line: open, no total.'
     : stat.kind === 'neighbour' ? `Tapped circuit: closes at ${levelName(stat.closesAt)}; tiles: depends on neighbour.`
       : `Tapped circuit: ${BigInt(stat.tiles).toLocaleString('en-US')} tiles fully expanded; closes at ${levelName(stat.closesAt)}.`;
   return (
-    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'open' ? '' : stat.closesAt}>
+    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'closed' || stat.kind === 'neighbour' ? stat.closesAt : ''}>
       <span data-testid="dp-circuit-text">{text}</span>
       {href ? <a className="mx-open" data-testid="dp-open-explorer" href={href} title="Opens on a tile of this strand and traces it from there.">Open in Explorer</a> : null}
     </p>

@@ -57,7 +57,10 @@ async function tapCircuit(page: Page): Promise<{ tiles: bigint; closes: number; 
   for (const spot of (await spots(page)).slice(0, 12)) {
     await page.mouse.click(box.x + spot.x, box.y + spot.y);
     const stat = page.getByTestId('dp-circuit');
-    try { await expect(stat).toBeVisible({ timeout: 20_000 }); } catch { continue; }
+    try {
+      await expect(stat).toBeVisible({ timeout: 20_000 });
+      await expect(stat).not.toHaveAttribute('data-kind', 'climbing', { timeout: LONG });
+    } catch { continue; }
     if ((await stat.getAttribute('data-kind')) !== 'closed') continue;
     return { tiles: BigInt((await stat.getAttribute('data-tiles'))!), closes: Number(await stat.getAttribute('data-closes')), text: await page.getByTestId('dp-circuit-text').innerText() };
   }

@@ -10,7 +10,7 @@
  */
 import { circuitPieces, down } from '../../../lib/hierarchy/climb';
 import { chainNode, childOf, nodeKey, type Node } from '../address';
-import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, type TrailStatus } from '../follow';
+import { Trail, posAt, reversed, seat, type Line, type Lit, type Pos, type StrandSource, type TrailStatus } from '../follow';
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
 import { VERTEX_FLOATS, type CircuitStat, type MetaEngine } from './engine';
@@ -35,7 +35,7 @@ export interface TrailState {
   readonly tau: readonly [number, number];
   /** The part drawn wider, as trail coordinates; null for none. */
   readonly mark: readonly [number, number] | null;
-  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.circuitAt`); null otherwise. */
+  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.climbCircuit`); null otherwise. */
   readonly circuit: CircuitStat | null;
 }
 
@@ -54,13 +54,18 @@ const lerp = (xy: Float64Array, f: number, k: number): number => {
   return xy[2 * i + k] + (xy[2 * i + 2 + k] - xy[2 * i + k]) * (f - i);
 };
 
+/** Links of a circuit's climb taken at a time, between other work. */
+export const CLIMB_LINKS = 8;
+
 export class Follower {
   private trail: Trail | null = null;
   /** The line drawn wider. */
   private mark: Line | null = null;
   private id = 0;
-  /** In the Depoked mode, for the line picked: its circuit (`MetaEngine.circuitAt`) and a tile on it (`tileOn`). */
+  /** In the Depoked mode, for the line picked: its circuit (`MetaEngine.climbCircuit`) and a tile on it (`tileOn`). */
   private circuit: CircuitStat | null = null;
+  /** Where the climb to the circuit has got to, while it goes on. */
+  private climbAt: Pos | null = null;
   private tile: Line | null = null;
   /** The raw lines, for a lit line of the chain (`light`). */
   private readonly src: StrandSource;
@@ -94,7 +99,9 @@ export class Follower {
     this.mark = null;
     this.id++;
     // in the Depoked mode: the circuit it is on, and a tile of it for the Explorer
-    this.circuit = this.engine.depokeMode ? this.engine.circuitAt(at) : null;
+    this.climbAt = this.engine.depokeMode ? at : null;
+    this.circuit = this.engine.depokeMode ? { kind: 'climbing', above: at.level + 1 } : null;
+    this.climbOn(CLIMB_LINKS);
     this.tile = this.engine.depokeMode ? this.engine.tileOn(at) : null;
     return true;
   }
@@ -115,6 +122,7 @@ export class Follower {
     const at = out.findIndex((l) => nodeKey(l.node) === '' && Math.min(l.a, l.b) === c.mark);
     this.walked = this.src;
     this.circuit = null;
+    this.climbAt = null;
     this.tile = null;
     this.trail = Trail.over(this.src, out, Math.max(0, at), c.closes);
     // counted in the lines of the top level, so that zooming up to it does not renumber the trail
@@ -123,7 +131,22 @@ export class Follower {
     this.id++;
   }
 
-  clear(): void { this.trail = null; this.mark = null; this.circuit = null; this.tile = null; }
+  clear(): void { this.trail = null; this.mark = null; this.circuit = null; this.climbAt = null; this.tile = null; }
+
+  /** Whether the climb to the picked line's circuit is still going on. */
+  climbing(): boolean { return this.climbAt !== null; }
+
+  /** `links` more links of the climb to the picked line's circuit; true if the stat changed. */
+  climbOn(links: number): boolean {
+    if (!this.climbAt) return false;
+    const r = this.engine.climbCircuit(this.climbAt, links);
+    if (r.stat) { this.circuit = r.stat; this.climbAt = null; return true; }
+    const above = r.at.level + 1, was = this.circuit?.kind === 'climbing' ? this.circuit.above : -1;
+    this.climbAt = r.at;
+    if (above === was) return false;
+    this.circuit = { kind: 'climbing', above };
+    return true;
+  }
 
   /** A tile of the strand picked in the Depoked mode and its full line there; otherwise the trail's start (`startLine`). */
   tileLine(): Line | null { return this.tile ?? this.startLine(); }
