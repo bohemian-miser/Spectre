@@ -479,6 +479,13 @@ export class MetaEngine {
     }
   }
 
+  /** The highest level of a metatile ever built; 0 if none has been. */
+  highestCached(): number {
+    let top = 0;
+    for (const r of this.records.values()) top = Math.max(top, r.level);
+    return top;
+  }
+
   /** True once after the cache has changed. */
   takeCacheChange(): boolean { const c = this.cacheChanged; this.cacheChanged = false; return c; }
 

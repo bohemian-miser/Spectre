@@ -62,4 +62,7 @@
 .mx-tile .metatile__hex { stroke-width: 0.02; }
 .mx-tile .metatile__line { stroke-width: 0.03; stroke-linejoin: round; }
 .mx-tile .metatile__line.is-thin { stroke-width: 0.012; }
+.mx-tile .metatile__line.is-faded { stroke-opacity: 0.2; }
+.mx-tile .mx-tile__lit { stroke: var(--accent); stroke-width: 0.05; }
+.mx-tile .mx-tile__lit.is-thin { stroke-width: 0.024; }
 .mx-tile figcaption { font-size: 0.68rem; text-align: center; padding: 0 2px 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

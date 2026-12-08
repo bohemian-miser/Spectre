@@ -456,3 +456,67 @@ describe('a walk at level L reads only level L and above', () => {
     expect(total(c.reads)).toBeLessThanOrEqual(6 * STEPS + 4 * trail.lines);
   });
 });
+
+/** (type, lower position) of every child line lit, in whole or in part, in the supertiles round the chain at a level: the drawing's own answer, supertile by supertile. */
+function litByInstance(w: World, trail: Trail, level: number): { set: Set<string>; tau: number } {
+  const set = new Set<string>();
+  let tau = 0;
+  for (const c of w.tiling.morph(level).near(0, 0, REACH)) {
+    for (const lit of trail.litIn(level, c.node)) {
+      tau += Math.abs(lit.tau1 - lit.tau0);
+      const { pieces, starts } = (lit.loop ? c.loops : c.strands)[lit.index];
+      for (let k = 0; k < pieces.length; k++) {
+        if (Math.min(lit.f1, starts[k + 1]) - Math.max(lit.f0, starts[k]) <= 1e-9) continue;
+        set.add(`${childOf(w.chain, level + 1, c.node, pieces[k].slot)!.type}|${Math.min(pieces[k].p, pieces[k].q)}`);
+      }
+    }
+  }
+  return { set, tau };
+}
+
+const asKeys = (byType: Map<string, Set<number>> | undefined): string[] => [...(byType ?? new Map<string, Set<number>>())].flatMap(([t, lows]) => [...lows].map((p) => `${t}|${p}`)).sort();
+
+describe.each(WORLDS.map((make) => [make().name, make] as const))('the lines a trail passes through on %s', (_name, make) => {
+  it('below the record\'s level they are the lines the drawing lights, found from the top down', () => {
+    const w = make();
+    const trail = new Trail(w.src, pick(w, 1, 4));
+    trail.advance(1, 6.3);
+    const by = trail.linesByLevel(1);
+    const [lo, hi] = trail.tauRange();
+    for (const level of [0, 1]) {
+      const drawn = litByInstance(w, trail, level);
+      // the supertiles round the chain hold the whole trail
+      expect(drawn.tau).toBeCloseTo(hi - lo, 6);
+      expect(asKeys(by.get(level))).toEqual([...drawn.set].sort());
+    }
+  });
+
+  it('they are the same whichever level the record is kept at', () => {
+    const w = make();
+    const trail = new Trail(w.src, pick(w, 1, 4));
+    trail.advance(1, 6.3);
+    const low = trail.linesByLevel(3);
+    // drawing level 3 keeps the record there
+    trail.litIn(3, w.tiling.morph(3).near(0, 0, 2 * SCALE)[0].node);
+    const high = trail.linesByLevel(3);
+    for (const level of [0, 1, 2, 3]) expect(asKeys(high.get(level))).toEqual(asKeys(low.get(level)));
+    expect(asKeys(low.get(0)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the lines the infinite line passes through', () => {
+  it('once the borders repeat, levels k and k + 2 light the same lines of each type', () => {
+    const w = WORLDS[0]();
+    const K = 8;
+    const trail = new Trail(w.src, pick(w, K, 0));
+    trail.advance(K, 300);
+    const by = trail.linesByLevel(K);
+    let compared = 0;
+    for (let k = 0; k + 2 < K; k++) {
+      if (w.borders.id(k) !== w.borders.id(k + 2) || w.borders.id(k + 1) !== w.borders.id(k + 3)) continue;
+      expect(asKeys(by.get(k + 2))).toEqual(asKeys(by.get(k)));
+      compared++;
+    }
+    expect(compared).toBeGreaterThan(2);
+  });
+});

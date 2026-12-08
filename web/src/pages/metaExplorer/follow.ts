@@ -162,6 +162,42 @@ export function down(src: StrandSource, pos: Pos): Pos {
   return forward ? p : { level, node: p.node, a: p.b, b: p.a, u: 1 - p.u };
 }
 
+/** A line of a metatile: the supertile's type and the line's lower border position. */
+export interface TypeLine { readonly type: HexType; readonly low: number }
+const pieceLines = new WeakMap<Composition, Map<number, readonly TypeLine[]>>();
+
+/** The child lines a strand through a level-(level + 1) supertile of a type is made of, from the substitution alone. */
+function piecesOf(borders: Borders, level: number, type: HexType, low: number): readonly TypeLine[] {
+  const comp = borders.composition(level, type);
+  let m = pieceLines.get(comp);
+  if (!m) pieceLines.set(comp, (m = new Map()));
+  let out = m.get(low);
+  if (!out) {
+    const state = borders.state(level);
+    const kid = new Map(comp.kids.map((k) => [k.slot, k.type]));
+    out = comp.routes[routeFrom(comp, low)].enters.map((e) => {
+      const t = kid.get(e.slot)!;
+      return { type: t, low: Math.min(e.pos, state[t].mate[e.pos]) };
+    });
+    m.set(low, out);
+  }
+  return out;
+}
+
+/** The parent's line a line is a piece of, from the substitution alone; null if it is on a circuit that closes inside the parent. */
+function lineAbove(src: StrandSource, line: Line): Line | null {
+  const parent = parentOf(src.chain, line.level, line.node);
+  const slot = linkOf(src.chain, line.level, line.node).slot;
+  const comp = src.borders.composition(line.level, parent.type);
+  const place = placeIn(comp, slot, line.a) ?? placeIn(comp, slot, line.b);
+  if (!place || place.loop) return null;
+  const r = comp.routes[place.index];
+  return { level: line.level + 1, node: parent, a: r.from, b: r.to };
+}
+
+/** Overlaps shorter than this, in point indices, are where two lines meet. */
+const TOUCH = 1e-9;
+
 /** Part of a line on the trail: from u0 to u1 in the direction walked, and the trail coordinate at each. */
 interface Cover { readonly a: number; readonly b: number; readonly u0: number; readonly u1: number; readonly tau0: number; readonly tau1: number }
 
@@ -442,6 +478,74 @@ export class Trail {
       out.push(fwd
         ? { a: piece.p, b: piece.q, u0: v0, u1: v1, tau0: tauAt(g0), tau1: tauAt(g1) }
         : { a: piece.q, b: piece.p, u0: 1 - v1, u1: 1 - v0, tau0: tauAt(g1), tau1: tauAt(g0) });
+    }
+    return out;
+  }
+
+  /**
+   * The lines of each level's metatiles the trail passes through, by type,
+   * from `highest` down to level 0. At the record's level they are the
+   * record's lines; above it, the lines those are pieces of. Below, each lit
+   * line is taken apart into its child lines: a line the trail covers end to
+   * end by the substitution alone, and the few it covers only in part (at
+   * the head and the tail) by their lit runs (`litIn`).
+   */
+  linesByLevel(highest: number): Map<number, Map<HexType, Set<number>>> {
+    const out = new Map<number, Map<HexType, Set<number>>>();
+    const add = (level: number, type: HexType, low: number): void => {
+      let byType = out.get(level);
+      if (!byType) out.set(level, (byType = new Map()));
+      let lows = byType.get(type);
+      if (!lows) byType.set(type, (lows = new Set()));
+      lows.add(low);
+    };
+    let full = new Map<string, TypeLine>();
+    let part = new Map<string, Node>();
+    let ups = new Map<string, Line>();
+    for (const e of this.record) {
+      if (ups.has(e.key)) continue;
+      const { node } = e.line, low = Math.min(e.line.a, e.line.b);
+      const covers = this.coverTop(nodeKey(node), low);
+      if (covers.length === 0) continue;
+      ups.set(e.key, e.line);
+      add(this.top, node.type, low);
+      if (covers.some((c) => c.u0 <= 0 && c.u1 >= 1)) full.set(`${node.type}|${low}`, { type: node.type, low });
+      else part.set(nodeKey(node), node);
+    }
+    for (let level = this.top + 1; level <= highest && ups.size > 0; level++) {
+      const above = new Map<string, Line>();
+      for (const l of ups.values()) {
+        const p = lineAbove(this.src, l);
+        if (p) above.set(lineKey(p), p);
+      }
+      ups = above;
+      for (const l of ups.values()) add(level, l.node.type, Math.min(l.a, l.b));
+    }
+    for (let level = this.top - 1; level >= 0; level--) {
+      const nextFull = new Map<string, TypeLine>(), nextPart = new Map<string, Node>();
+      for (const { type, low } of full.values()) {
+        for (const c of piecesOf(this.src.borders, level, type, low)) {
+          const k = `${c.type}|${c.low}`;
+          if (!nextFull.has(k)) { nextFull.set(k, c); add(level, c.type, c.low); }
+        }
+      }
+      for (const node of part.values()) {
+        const { strands } = this.src.lines(level, node.type);
+        for (const lit of this.litIn(level, node)) {
+          const { pieces, starts } = strands[lit.index];
+          for (let k = 0; k < pieces.length; k++) {
+            const lo = Math.max(lit.f0, starts[k]), hi = Math.min(lit.f1, starts[k + 1]);
+            if (!(hi - lo > TOUCH)) continue;
+            const child = childOf(this.src.chain, level + 1, node, pieces[k].slot)!;
+            const low = Math.min(pieces[k].p, pieces[k].q);
+            add(level, child.type, low);
+            if (lo <= starts[k] + TOUCH && hi >= starts[k + 1] - TOUCH) nextFull.set(`${child.type}|${low}`, { type: child.type, low });
+            else nextPart.set(nodeKey(child), child);
+          }
+        }
+      }
+      full = nextFull;
+      part = nextPart;
     }
     return out;
   }

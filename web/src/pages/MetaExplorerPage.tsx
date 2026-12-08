@@ -13,7 +13,8 @@ import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { drawMetatile } from './metaExplorer/view/metaDraw';
 import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type ViewState } from './metaExplorer/view/metaView';
-import { firstRepeat } from './metaExplorer/view/repeats';
+import { firstRepeat, shownLevel } from './metaExplorer/view/repeats';
+import type { CacheLit } from './metaExplorer/view/protocol';
 import '../styles/meta.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -91,18 +92,28 @@ const nameFor = (c: CachedMetatile, other: CachedMetatile): string => (other.typ
  * round. `first` is the earliest metatile with the same pairing (itself if
  * none is earlier); `original` says later ones are the same as it; `mirror`
  * is the earliest whose pairing is this one's read the other way round.
+ * `lit`: the lines a traced strand passes through, by lower border
+ * position; null with no trail.
  */
-function CachedTile({ c, colour, first, original, mirror }: { c: CachedMetatile; colour: string | null; first: CachedMetatile; original: boolean; mirror: CachedMetatile | null }): JSX.Element {
+function CachedTile({ c, colour, first, original, mirror, lit }: { c: CachedMetatile; colour: string | null; first: CachedMetatile; original: boolean; mirror: CachedMetatile | null; lit: ReadonlySet<number> | null }): JSX.Element {
+  const d = useMemo(() => drawMetatile(c.perEdge, c.lines, PATH_POINTS), [c]);
+  const hex = useMemo(() => {
+    const out: string[] = [];
+    for (let i = 0; i < 12; i += 2) out.push(`${d.corners[i].toFixed(4)},${(-d.corners[i + 1]).toFixed(4)}`);
+    return out.join(' ');
+  }, [d]);
   const drawn = useMemo(() => {
-    const d = drawMetatile(c.perEdge, c.lines, PATH_POINTS);
-    const hex: string[] = [];
-    for (let i = 0; i < 12; i += 2) hex.push(`${d.corners[i].toFixed(4)},${(-d.corners[i + 1]).toFixed(4)}`);
-    let lines = '';
-    for (let l = 0; l < d.paths.length; l += 2 * PATH_POINTS) {
-      for (let k = 0; k < PATH_POINTS; k++) lines += `${k ? 'L' : 'M'}${d.paths[l + 2 * k].toFixed(3)} ${(-d.paths[l + 2 * k + 1]).toFixed(3)}`;
+    const start = [0];
+    for (const n of c.perEdge) start.push(start[start.length - 1] + n);
+    let lines = '', on = '', n = 0;
+    for (let l = 0, at = 0; at < c.lines.length; l += 2 * PATH_POINTS, at += 4) {
+      let path = '';
+      for (let k = 0; k < PATH_POINTS; k++) path += `${k ? 'L' : 'M'}${d.paths[l + 2 * k].toFixed(3)} ${(-d.paths[l + 2 * k + 1]).toFixed(3)}`;
+      const low = Math.min(start[c.lines[at]] + c.lines[at + 1], start[c.lines[at + 2]] + c.lines[at + 3]);
+      if (lit?.has(low)) { on += path; n++; } else lines += path;
     }
-    return { hex: hex.join(' '), lines };
-  }, [c]);
+    return { hex, lines, on, n };
+  }, [c, d, hex, lit]);
   const pairs = useMemo(() => {
     const out: string[] = [];
     for (let i = 0; i < c.lines.length; i += 4) out.push(`${c.lines[i]}.${c.lines[i + 1]}-${c.lines[i + 2]}.${c.lines[i + 3]}`);
@@ -114,17 +125,18 @@ function CachedTile({ c, colour, first, original, mirror }: { c: CachedMetatile;
   const kind = copy ? 'same' : original ? 'original' : mirror ? 'mirror' : 'alone';
   const style = copy || original ? { borderColor: colour ?? undefined, boxShadow: original ? `0 0 0 2px ${colour}` : undefined } : undefined;
   return (
-    <figure className={`mx-tile is-${kind}${!copy && mirror ? ' is-mirror' : ''}`} data-testid="mx-cached" data-key={c.key} data-type={c.type} data-level={c.level} data-kind={kind} data-same-as={copy ? first.key : ''} data-mirror-of={!copy && mirror ? mirror.key : ''} data-original={original ? 'yes' : 'no'} data-lines={count} data-pairs={pairs} style={style}>
+    <figure className={`mx-tile is-${kind}${!copy && mirror ? ' is-mirror' : ''}`} data-testid="mx-cached" data-lit={lit ? drawn.n : ''} data-key={c.key} data-type={c.type} data-level={c.level} data-kind={kind} data-same-as={copy ? first.key : ''} data-mirror-of={!copy && mirror ? mirror.key : ''} data-original={original ? 'yes' : 'no'} data-lines={count} data-pairs={pairs} style={style}>
       <svg className="metatile mx-tile__svg" viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={`${c.type}, ${c.level === 0 ? 'the tile' : `level ${c.level}`}: ${count} lines`}>
         <polygon points={drawn.hex} className="metatile__hex" />
-        <path d={drawn.lines} className={`metatile__line${count > 40 ? ' is-thin' : ''}`} stroke="currentColor" />
+        <path d={drawn.lines} className={`metatile__line${count > 40 ? ' is-thin' : ''}${lit ? ' is-faded' : ''}`} stroke="currentColor" />
+        {drawn.on ? <path d={drawn.on} className={`metatile__line mx-tile__lit${count > 40 ? ' is-thin' : ''}`} /> : null}
       </svg>
       <figcaption style={copy && colour ? { color: colour } : undefined}>{label || '\u00a0'}</figcaption>
     </figure>
   );
 }
 
-function CachePanel({ items: all }: { items: readonly CachedMetatile[] }): JSX.Element {
+function CachePanel({ items: all, lit }: { items: readonly CachedMetatile[]; lit: readonly CacheLit[] | null }): JSX.Element {
   // once a whole column is an earlier column, the state has come round and the rest is determined: the table stops there
   const repeat = useMemo(() => firstRepeat(all), [all]);
   const items = useMemo(() => (repeat ? all.filter((c) => c.level <= repeat.level) : all), [all, repeat]);
@@ -138,10 +150,25 @@ function CachePanel({ items: all }: { items: readonly CachedMetatile[] }): JSX.E
     return { size, colour };
   }, [items]);
   const at = useMemo(() => new Map(items.map((c) => [`${c.type}|${c.level}`, c])), [items]);
+  // a level past the last column is lit in the column it repeats
+  const litAt = useMemo(() => {
+    if (!lit) return null;
+    const out = new Map<string, Set<number>>();
+    for (const { level, type, lows } of lit) {
+      const key = `${type}|${shownLevel(level, repeat)}`;
+      let set = out.get(key);
+      if (!set) out.set(key, (set = new Set()));
+      for (const p of lows) set.add(p);
+    }
+    return out;
+  }, [lit, repeat]);
+  const empty = useMemo(() => new Set<number>(), []);
+  let litTotal = 0;
+  if (litAt) for (const c of items) litTotal += litAt.get(`${c.type}|${c.level}`)?.size ?? 0;
   const same = items.filter((c) => c.sameAs !== c.key).length;
   const mirrored = items.filter((c) => c.sameAs === c.key && c.mirrorOf !== '').length;
   return (
-    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-mirrors={mirrored} data-groups={groups.colour.size} data-columns={levels.length} data-repeat-level={repeat ? repeat.level : ''} data-repeat-same={repeat ? repeat.same : ''} data-period={repeat ? repeat.period : ''}>
+    <div className="mx-cache" data-testid="mx-cache" data-count={items.length} data-compared={items.length} data-same={same} data-mirrors={mirrored} data-groups={groups.colour.size} data-columns={levels.length} data-repeat-level={repeat ? repeat.level : ''} data-repeat-same={repeat ? repeat.same : ''} data-period={repeat ? repeat.period : ''} data-lit={litAt ? litTotal : ''}>
       <p className="mx-cache__sum" data-testid="mx-cache-sum">
         {items.length} metatiles, each compared with every other: {same === 0 ? 'no two are the same' : `${same} repeat an earlier one`}{mirrored > 0 ? `, ${mirrored} more are an earlier one the other way round` : ''}.
       </p>
@@ -160,7 +187,7 @@ function CachePanel({ items: all }: { items: readonly CachedMetatile[] }): JSX.E
                 const c = at.get(`${T}|${l}`);
                 if (!c) return <span key={l} />;
                 const first = byKey.get(c.sameAs) ?? c;
-                return <CachedTile key={l} c={c} colour={groups.colour.get(c.sameAs) ?? null} first={first} original={first.key === c.key && (groups.size.get(c.key) ?? 1) > 1} mirror={c.mirrorOf ? byKey.get(c.mirrorOf) ?? null : null} />;
+                return <CachedTile key={l} c={c} colour={groups.colour.get(c.sameAs) ?? null} first={first} original={first.key === c.key && (groups.size.get(c.key) ?? 1) > 1} mirror={c.mirrorOf ? byKey.get(c.mirrorOf) ?? null : null} lit={litAt ? litAt.get(`${T}|${l}`) ?? empty : null} />;
               })}
             </div>
           ))}
@@ -184,6 +211,7 @@ export default function MetaExplorerPage(): JSX.Element {
   const [state, setState] = useState<ViewState | null>(null);
   const [cached, setCached] = useState<readonly CachedMetatile[]>([]);
   const [showCache, setShowCache] = useState(false);
+  const [lit, setLit] = useState<readonly CacheLit[] | null>(null);
   // the picker's tiles can be folded away; the choice is kept for next time where the browser allows
   const [tiles, setTiles] = useState<boolean>(() => {
     try { return window.localStorage.getItem(TILES_KEY) !== 'hidden'; } catch { return true; }
@@ -252,6 +280,10 @@ export default function MetaExplorerPage(): JSX.Element {
   }, [choice]);
 
   useEffect(() => { viewRef.current?.setEdges(edges); }, [edges]);
+  useEffect(() => {
+    viewRef.current?.setLitListener(showCache ? setLit : null);
+    if (!showCache) setLit(null);
+  }, [showCache]);
   useEffect(() => { viewRef.current?.setFollow(follow); }, [follow]);
   useEffect(() => { viewRef.current?.setPace(pace); }, [pace]);
   useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
@@ -383,7 +415,7 @@ export default function MetaExplorerPage(): JSX.Element {
             {showCache ? '▾' : '▸'} Cached metatiles ({cached.filter((c) => c.level > 0).length})
           </button>
         </h2>
-        {showCache ? <CachePanel items={cached} /> : null}
+        {showCache ? <CachePanel items={cached} lit={lit} /> : null}
       </section>
     </div>
   );
