@@ -57,7 +57,10 @@ export class Follower {
   /** The line drawn wider. */
   private mark: Line | null = null;
   private id = 0;
+  /** The raw lines, for a lit line of the chain (`light`). */
   private readonly src: StrandSource;
+  /** What the trail walks: the source it was started on (`MetaEngine.followSource`). */
+  private walked: StrandSource;
 
   /**
    * The trail is kept against the engine's first chain, which names a
@@ -66,6 +69,7 @@ export class Follower {
    */
   constructor(private readonly engine: MetaEngine) {
     this.src = { chain: engine.firstChain, borders: engine.borders, lines: (level, type) => engine.lines(level, type) };
+    this.walked = this.src;
   }
 
   /**
@@ -76,10 +80,12 @@ export class Follower {
   pick(level: number, key: string, loop: boolean, index: number, f: number): boolean {
     const placed = this.engine.tiling.morph(level).layout.byKey.get(key);
     if (!placed) return false;
-    const lines = this.engine.lines(level, placed.node.type);
+    const src = this.engine.followSource();
+    const lines = src.lines(level, placed.node.type);
     if (!(loop ? lines.loops : lines.strands)[index]) return false;
-    const at = posAt(this.src, level, this.engine.toFirst(level + 1, placed.node), loop, index, f);
-    this.trail = new Trail(this.src, at.u >= 0.5 ? at : { ...reversed(at), u: 1 - at.u });
+    const at = posAt(src, level, this.engine.toFirst(level + 1, placed.node), loop, index, f);
+    this.walked = src;
+    this.trail = new Trail(src, at.u >= 0.5 ? at : { ...reversed(at), u: 1 - at.u });
     this.mark = null;
     this.id++;
     return true;
@@ -88,7 +94,7 @@ export class Follower {
   /** Light a line of the first chain as a trail that is not walked (`ChainLine`); null clears the trail. */
   light(c: ChainLine | null): void {
     if (!c) { this.clear(); return; }
-    const { chain, borders } = this.src;
+    const { chain } = this.src, borders = this.engine.borders;
     const out: Line[] = [];
     // a line of a level-`level` node walked from border position a, as its level-`from` lines in order
     const lines = (level: number, node: Node, a: number): void => {
@@ -99,6 +105,7 @@ export class Follower {
     if (c.closes) for (const p of circuitPieces(borders, c.top - 1, top.type, c.index)) lines(c.top - 1, childOf(chain, c.top, top, p.slot)!, p.p);
     else lines(c.top, top, c.index);
     const at = out.findIndex((l) => nodeKey(l.node) === '' && Math.min(l.a, l.b) === c.mark);
+    this.walked = this.src;
     this.trail = Trail.over(this.src, out, Math.max(0, at), c.closes);
     // counted in the lines of the top level, so that zooming up to it does not renumber the trail
     this.trail.keepAt(c.closes ? c.top - 1 : c.top);
@@ -158,7 +165,7 @@ export class Follower {
     let n = 0;
     const a = [0, 0, 0, 0], b = [0, 0, 0, 0];
     for (const { lit, from, to, p } of runs) {
-      const lines = this.engine.lines(level, p.node.type);
+      const lines = this.walked.lines(level, p.node.type);
       const line = (lit.loop ? lines.loops : lines.strands)[lit.index];
       const point = (f: number, out: number[]): void => {
         const x0 = lerp(line.from, f, 0), y0 = lerp(line.from, f, 1), x1 = lerp(line.to, f, 0), y1 = lerp(line.to, f, 1);
@@ -170,6 +177,7 @@ export class Follower {
       while (f < lit.f1) {
         const g = Math.min(lit.f1, Math.floor(f) + 1);
         point(g, b);
+        if (line.gaps?.[Math.floor(f)]) { a[0] = b[0]; a[1] = b[1]; a[2] = b[2]; a[3] = b[3]; f = g; continue; }
         for (let k = 0; k < 4; k++) {
           const o = (n * 4 + k) * VERTEX_FLOATS;
           verts[o] = a[0]; verts[o + 1] = a[1]; verts[o + 2] = b[0]; verts[o + 3] = b[1];
@@ -188,12 +196,12 @@ export class Follower {
   private head(level: number): TrailLevel['head'] {
     const h = this.trail!.headAt(level);
     if (!h) return null;
-    const s = seat(this.src, h);
+    const s = seat(this.walked, h);
     const m = this.engine.tiling.morph(level);
     // the head may have run on past what the view has laid out
     const p = this.engine.locate(level + 1, this.engine.fromFirst(level + 1, s.parent));
     if (!p) return null;
-    const lines = this.engine.lines(level, s.parent.type);
+    const lines = this.walked.lines(level, s.parent.type);
     const line = (s.loop ? lines.loops : lines.strands)[s.index];
     const from = fromXf(p), to = toXf(m.sim, p);
     const x0 = lerp(line.from, s.f, 0), y0 = lerp(line.from, s.f, 1), x1 = lerp(line.to, s.f, 0), y1 = lerp(line.to, s.f, 1);
