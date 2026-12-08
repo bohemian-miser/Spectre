@@ -93,6 +93,8 @@ export interface DrawnStrand {
   /** drawn thicker, or thinner */
   readonly bold?: boolean;
   readonly thin?: boolean;
+  /** drawn over a wider line of this colour: the picked circuit's */
+  readonly halo?: string;
   /** the strand picked out: drawn thickest, on top, and if short with a ring round each of its tiles */
   readonly hot?: boolean;
 }
@@ -161,7 +163,8 @@ export function SupertilePicture({ T, k, rule, edges = [], crossings = null, str
       {k > 0 && edgeD && <path d={edgeD} className="stp__edge" strokeWidth={sw * 2.5} />}
       {[...strands.filter((s) => !s.hot), ...strands.filter((s) => s.hot)].map((s, i) => {
         const d = strandPathD(s.steps.map((x) => ({ type: x.type, entry: x.entry, exit: x.exit, xform: xf(x.path) })), rule);
-        return <path key={i} d={d} className={`stp__strand${s.tone === 'second' ? ' is-second' : ''}${s.faded ? ' is-faded' : ''}${s.hot ? ' is-hot' : ''}`} style={{ stroke: s.color, strokeWidth: `calc(${sw * (s.hot ? 5.5 : s.bold ? 3.4 : s.thin ? 1.3 : 2)}px * var(--zp-thin, 1))` }} data-testid={s.hot ? `${testid}-hot` : undefined} data-tiles={s.hot ? s.steps.length : undefined} />;
+        const line = <path key={i} d={d} className={`stp__strand${s.tone === 'second' ? ' is-second' : ''}${s.faded ? ' is-faded' : ''}${s.hot ? ' is-hot' : ''}`} style={{ stroke: s.color, strokeWidth: `calc(${sw * (s.hot ? 5.5 : s.bold ? 3.4 : s.thin ? 1.3 : 2)}px * var(--zp-thin, 1))` }} data-testid={s.hot ? `${testid}-hot` : undefined} data-tiles={s.hot ? s.steps.length : undefined} />;
+        return s.halo && !s.faded ? [<path key={`h${i}`} d={d} className="stp__halo" style={{ stroke: s.halo, strokeWidth: `calc(${sw * 7}px * var(--zp-thin, 1))` }} />, line] : line;
       })}
       {strands.filter((s) => s.hot && s.steps.length < SHORT_STRAND).flatMap((s) => s.steps.map((x, i) => {
         const c = tileCentre(xf(x.path));
@@ -205,6 +208,8 @@ export interface HexLine {
   readonly faded?: boolean;
   readonly bold?: boolean;
   readonly thin?: boolean;
+  /** drawn over a wider line of this colour: the picked circuit's */
+  readonly halo?: string;
 }
 
 export interface MetatileProps {
@@ -241,6 +246,7 @@ export function Metatile({ T, k, perEdge, lines, edge = null, onEdge, testid, ru
   return (
     <svg className="metatile" viewBox={vb} data-testid={testid} data-type={T} data-level={k} data-edge={edge ?? ''} data-lines={lines.length} data-uturns={uTurns} data-ends={2 * lines.length} data-crossings={perEdge.reduce((a, x) => a + x, 0)} data-pairs={lines.map((l) => `${l.from.j}.${l.from.i}-${l.to.j}.${l.to.i}`).join(' ')} role="img" aria-label={`The level-${k} ${T} metatile: ${lines.length} strands between its edges`}>
       <polygon points={corners.map((p) => `${p.x},${p.y}`).join(' ')} className="metatile__hex" />
+      {drawn.map(({ l, a, b }, n) => l.halo && !l.faded && <path key={`h${n}`} d={hexLineD(a, b, l.from.j === l.to.j)} className="metatile__halo" stroke={l.halo} />)}
       {drawn.map(({ l, a, b }, n) => (
         <path key={n} d={hexLineD(a, b, l.from.j === l.to.j)} className={`metatile__line${l.faded ? ' is-faded' : ''}${line === n ? ' is-hot' : l.bold ? ' is-bold' : l.thin ? ' is-thin' : ''}`} stroke={l.color} data-testid={testid ? `${testid}-line` : undefined} />
       ))}

@@ -143,6 +143,7 @@ import { useXrayItems, washXray, XrayInfinite, XrayRooted, XrayWashSvg } from '.
 import { lowestXrayLevel } from './explorer/xray';
 import { XrayControl, XRAY_INFINITE_MAX } from './explorer/XrayControl';
 import { TraceActions } from './explorer/TraceActions';
+import { INFINITE_SEED } from './explorer/locate';
 import { useComparePick } from './explorer/comparePick';
 import { clampSettings, DEFAULT_HARMONIC_SETTINGS, HarmonicControl, HarmonicLayer, openStrandStart, useHarmonicSearch, type HarmonicSettings } from './explorer/HarmonicSearch';
 import type { PatchStrands } from './explorer/harmonicSearchClient';
@@ -183,13 +184,6 @@ const ROOTED_MATERIALIZE_MAX = 7;
 /** Overlay chords are `<use>`d per instance; skip past this many tiles. */
 const OVERLAY_BUDGET = 6000;
 const OVERLAY_DEF_PREFIX = 'ex-ov';
-/**
- * World seed for the Explorer's infinite mode. Fixed on purpose: the Explorer
- * is about a CONFIGURATION (rule + matchings), not about which of the 2^32
- * plane-fillings you happen to be standing in. The Infinite Map page owns the
- * seed control.
- */
-const INFINITE_SEED = 1;
 /**
  * Rooted-view strand width at scale 1, in WORLD units — so the lines scale
  * with the tiles the way they always have. The map's views measure in CSS px

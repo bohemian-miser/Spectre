@@ -12,6 +12,14 @@
 import { instanceAffine, instanceTypeId, inv, leafPts, transPt, unrootedEngineFor, UNROOTED_MAX_LEVEL, type HexType, type Pt, type TileTypeId, type UnrootedEngine } from '../../core';
 import { insideLoop, pathFromAncestor } from './xray';
 
+/**
+ * World seed for the Explorer's infinite mode. Fixed on purpose: the Explorer
+ * is about a CONFIGURATION (rule + matchings), not about which of the 2^32
+ * plane-fillings you happen to be standing in. The Infinite Map page owns the
+ * seed control.
+ */
+export const INFINITE_SEED = 1;
+
 /** The root type every located tile is named in. */
 export const LOCATE_ROOT: HexType = 'Delta';
 

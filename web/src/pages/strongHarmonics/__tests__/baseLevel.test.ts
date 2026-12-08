@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { HEX_TYPES } from '../../../core';
+import { HEX_TYPES, buildSystem, flatten, unrootedEngineFor, type HexType } from '../../../core';
 import { baseLevels, setup, testAt, type Pick } from '../compute';
 import { edgePairs, supertileStrands } from '../edgeSummary';
-import { pickStrand } from '../pickStrand';
+import { INFINITE_SEED } from '../../explorer/locate';
+import { pickStrand, worldAncestors } from '../pickStrand';
 import { repeatingTypes } from '../repeat';
-import { TILING_LEVEL } from '../TilingPicker';
 
 const R128 = [1, 2, 8];
 
@@ -91,7 +91,12 @@ describe('strong harmonic from level k', () => {
 
   it('the infinite line of 128 · 010100000: its stretch fails at tile level and passes from L2', () => {
     const s = setup('010100000', R128, 5);
-    const p = pickStrand(s, [0, 0, 0, 0], TILING_LEVEL, 0);
+    // the strand into the world's first tile (under its level-4 ancestor) by its first edge with a strand
+    const e = unrootedEngineFor(INFINITE_SEED, 'hex');
+    e.ensureLevel(4);
+    const t = flatten(buildSystem('hex', 4)[e.ancestorType(4) as HexType])[0];
+    const edge = s.states[0][t.type as HexType].perEdge.findIndex((x) => x > 0);
+    const p = pickStrand(s, worldAncestors(e, t.id.split('.').map(Number), 5), edge);
     expect(p.closed).toBe(false);
     const r = baseLevels(s, p.pick).map((k) => testAt(s, p.pick, k));
     expect(r[0].strong).toBe(false);

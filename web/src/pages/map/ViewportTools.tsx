@@ -34,9 +34,9 @@ export interface ViewportToolsProps {
   /**
    * The page's recording control (`useCanvasRecording`) — the SAME object
    * the page-level Record button uses, so the two buttons never disagree
-   * about whether a take is running.
+   * about whether a take is running. Left out, there is no record button.
    */
-  readonly rec: CanvasRecordingControl;
+  readonly rec?: CanvasRecordingControl;
   /** Stats overlay visibility, shown as a toggle when `onToggleHud` is given. */
   readonly hudShown?: boolean;
   onToggleHud?(): void;
@@ -87,16 +87,18 @@ export function ViewportTools(props: ViewportToolsProps): JSX.Element {
       onPointerUp={swallow}
       onClick={swallow}
     >
-      <button
-        type="button"
-        className={rec.recording ? 'is-recording' : undefined}
-        data-testid="tools-record"
-        aria-pressed={rec.recording}
-        title="Record the canvas to a movie file — press again to stop and save"
-        onClick={rec.toggle}
-      >
-        {compactRecordingLabel(rec.recording, rec.elapsed)}
-      </button>
+      {rec ? (
+        <button
+          type="button"
+          className={rec.recording ? 'is-recording' : undefined}
+          data-testid="tools-record"
+          aria-pressed={rec.recording}
+          title="Record the canvas to a movie file — press again to stop and save"
+          onClick={rec.toggle}
+        >
+          {compactRecordingLabel(rec.recording, rec.elapsed)}
+        </button>
+      ) : null}
       {onToggleHud ? (
         <button
           type="button"
@@ -126,7 +128,7 @@ export function ViewportTools(props: ViewportToolsProps): JSX.Element {
         </label>
       ) : null}
       {props.children}
-      {isFull && rec.note ? (
+      {isFull && rec?.note ? (
         <span className="viewport-tools-note" role="status">
           {rec.note}
         </span>

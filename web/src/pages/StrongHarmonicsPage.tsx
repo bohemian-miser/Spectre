@@ -13,16 +13,18 @@
  * and the sweep over every combination (`strongHarmonics/lines.ts`,
  * `compute.ts`, `repeat.ts`).
  *
- * A strand can also be picked from the tiling (`TilingPicker`): one that
- * closes is that circuit, and one that doesn't close by the top level is an
- * open strand, of which a stretch is tested the same way (`pickStrand.ts`).
+ * A strand can also be picked from the Explorer's infinite view
+ * (`CircuitPicker`): one that closes is that circuit, and one that doesn't
+ * close by the top level is an open strand, of which a stretch is tested the
+ * same way (`pickStrand.ts`).
  *
  * State in the address: `?rule=023468&combo=110000001&level=5&tiles=57`,
- * `&n=2` for a base level picked by hand, or `&strand=0.0.0.0e1` for the
- * strand entering tile 0.0.0.0 of the tiling by edge 1.
+ * `&n=2` for a base level picked by hand, or `&strand=3.0.5.1e2` for the
+ * strand entering by edge 2 the tile at slot path 3.0.5.1 from the level-4
+ * ancestor of the Explorer's world.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { transPt, type Affine } from '../core';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { rgbToCss, transPt, unrootedEngineFor, type Affine } from '../core';
 import { HEX_CENTRE, HEX_OUTLINE, chordD, pointOnEdge, strandPathD, tileCentre, tilePoints } from '../lib/hexBoard';
 import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { tileColor } from './certificate/Pictures';
@@ -32,8 +34,9 @@ import { edgeOfPos, offsets } from './harmonicProof/simulation';
 import type { State } from './period/period';
 import { EdgeNumbers } from './strongHarmonics/SupertilePicture';
 import { META_LEVELS, MetatileGrid } from './strongHarmonics/MetatileGrid';
-import { pickStrand, type PickedStrand } from './strongHarmonics/pickStrand';
-import { TILING_LEVEL, TilingPicker } from './strongHarmonics/TilingPicker';
+import { pickStrand, worldAncestors, type PickedStrand } from './strongHarmonics/pickStrand';
+import { CircuitPicker, circuitPalette, type PickedTile } from './strongHarmonics/CircuitPicker';
+import { INFINITE_SEED } from './explorer/locate';
 import '../styles/shapes.css';
 import '../styles/buildup.css';
 import '../styles/strong.css';
@@ -44,7 +47,7 @@ const ID: Affine = [1, 0, 0, 0, 1, 0];
 const aff = (x: readonly number[]) => x as unknown as Affine;
 const PIECES = ['tiles', 'level-1 supertiles', 'level-2 supertiles'];
 
-interface Named { readonly path: readonly number[]; readonly edge: number }
+type Named = PickedTile;
 interface PageState { rule: string; combo: string; level: number; tiles: number | null; n: number | null; strand: Named | null }
 const DEFAULT: PageState = { rule: '023468', combo: '110000001', level: 5, tiles: 57, n: null, strand: null };
 const strandText = (x: Named) => `${x.path.join('.')}e${x.edge}`;
@@ -60,7 +63,7 @@ function readState(search: string): PageState {
     level: num('level', LEVELS[0], LEVELS[LEVELS.length - 1]) ?? DEFAULT.level,
     tiles: num('tiles', 1, 1e7) ?? (named ? null : DEFAULT.tiles),
     n: num('n', 0, 9),
-    strand: ((m) => (m && named ? { path: m[1].split('.').map(Number), edge: Number(m[2]) } : null))(/^((?:[0-7]\.){3}[0-7])e([0-5])$/.exec(q.get('strand') ?? '')),
+    strand: ((m) => (m && named ? { path: m[1].split('.').map(Number), edge: Number(m[2]) } : null))(/^((?:[0-7]\.)*[0-7])e([0-5])$/.exec(q.get('strand') ?? '')),
   };
 }
 
@@ -220,7 +223,7 @@ function Product({ setupStates, rule, res, hover, onHover }: { setupStates: read
 }
 
 /** A circuit drawn small: its tile centres joined. */
-function Thumb({ tiles }: { tiles: readonly TilePass[] }): JSX.Element {
+function Thumb({ tiles, color }: { tiles: readonly TilePass[]; color?: string }): JSX.Element {
   if (!tiles.length) return <span className="sh-thumb is-none" aria-hidden="true">…</span>;
   const step = Math.max(1, Math.floor(tiles.length / 400));
   const pts = tiles.filter((_, i) => i % step === 0).map((t) => tileCentre(aff(t.x)));
@@ -229,7 +232,7 @@ function Thumb({ tiles }: { tiles: readonly TilePass[] }): JSX.Element {
   const cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   return (
     <svg className="sh-thumb" viewBox={`${cx - side / 2} ${cy - side / 2} ${side} ${side}`} aria-hidden="true">
-      <path d={`M${pts.map((p) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('L')}Z`} strokeWidth={side / 30} />
+      <path d={`M${pts.map((p) => `${p.x.toFixed(2)} ${p.y.toFixed(2)}`).join('L')}Z`} strokeWidth={side / 30} style={color ? { stroke: color } : undefined} />
     </svg>
   );
 }
@@ -248,8 +251,9 @@ export default function StrongHarmonicsPage(): JSX.Element {
   // a base level picked by hand, for the pick it was picked on (null: the one the page opened on)
   const [chosen, setChosen] = useState<{ key: string | null; k: number } | null>(first.n === null ? null : { key: null, k: first.n });
   const [hover, setHover] = useState<number | null>(null);
-  // a strand picked from the tiling, and whether the tiling is open
+  // a strand picked from the tiling, the tap that picked it, and whether the tiling is open
   const [named, setNamed] = useState<Named | null>(first.strand);
+  const [tapped, setTapped] = useState<readonly [number, number, number, number] | null>(null);
   const [tiling, setTiling] = useState(false);
   const [sweep, setSweep] = useState<Sweep | null>(null);
   useEffect(() => {
@@ -262,9 +266,12 @@ export default function StrongHarmonicsPage(): JSX.Element {
     try { return { s: setup(choice.combo, choice.subset, choice.level), error: null }; } catch (e) { return { s: null, error: String((e as Error).message ?? e) }; }
   }, [choice]);
   const s = made.s;
+  // each circuit's colour, the same in the tiling, the chips and the metatiles
+  const colours = useMemo(() => circuitPalette(s ? s.circuits.map((c) => c.length) : []), [s]);
+  const circuitCss = (length: number) => rgbToCss(colours(length));
   const picked = useMemo((): { strand: PickedStrand | null; error: string | null } => {
     if (!s || !named) return { strand: null, error: null };
-    try { return { strand: pickStrand(s, named.path, TILING_LEVEL, named.edge), error: null }; } catch (e) { return { strand: null, error: String((e as Error).message ?? e) }; }
+    try { return { strand: pickStrand(s, worldAncestors(unrootedEngineFor(INFINITE_SEED, 'hex'), named.path, s.states.length - 1), named.edge), error: null }; } catch (e) { return { strand: null, error: String((e as Error).message ?? e) }; }
   }, [s, named]);
   const strand = picked.strand;
   // a strand that closes as one of the circuits offered is that circuit
@@ -278,14 +285,12 @@ export default function StrongHarmonicsPage(): JSX.Element {
   if (firstKey.current === null && pickKey) firstKey.current = pickKey;
   const handK = chosen && (chosen.key ?? firstKey.current) === pickKey && levels.some((r) => r.k === chosen.k) ? chosen.k : null;
   const n = handK ?? levels.find((r) => r.strong)?.k ?? 0;
-  const pickFrom = (path: readonly number[], edge: number) => {
-    if (!s) return;
-    const x = pickStrand(s, path, TILING_LEVEL, edge);
-    const chip = chipOf(x);
-    setNamed({ path, edge });
-    if (chip) setTiles(chip.length);
-    setTiling(false);
-  };
+  const pickFrom = useCallback((tile: PickedTile, seed: readonly [number, number, number, number]) => {
+    setNamed(tile);
+    setTapped(seed);
+  }, []);
+  // a strand that closes as one of the circuits offered selects its chip
+  useEffect(() => { const c = strand && chipOf(strand); if (c) setTiles(c.length); }, [strand]);
   const res = useMemo(() => (s && pick ? analyse(s, pick, n) : null), [s, pick, n]);
   const ownThumb = useMemo(() => (s && own && own.length <= 20000 ? tilesOf(s, own, 0, new LineCounter(s.u, 0)) : []), [s, own]);
   const thumbs = useMemo(() => {
@@ -326,24 +331,24 @@ export default function StrongHarmonicsPage(): JSX.Element {
 
       <section className="sh-step" aria-labelledby="sh-pick-h">
         <h2 id="sh-pick-h">A circuit</h2>
-        <ComboPicker key={`${ruleText}-${choice.combo}-${choice.level}`} busy={false} onAdd={(c) => { setChoice(c); setTiles(null); setNamed(null); }} levels={LEVELS} verb="Find circuits of" count={false} initialRule={ruleText} initialCombo={choice.combo} initialLevel={choice.level} />
+        <ComboPicker key={`${ruleText}-${choice.combo}-${choice.level}`} busy={false} onAdd={(c) => { setChoice(c); setTiles(null); setNamed(null); setTapped(null); }} levels={LEVELS} verb="Find circuits of" count={false} initialRule={ruleText} initialCombo={choice.combo} initialLevel={choice.level} />
         {made.error && <p className="error" data-testid="sh-error">{made.error}</p>}
         {s && (
           <div className="sh-circuits" data-testid="sh-circuits" data-combo={choice.combo} data-count={s.circuits.length}>
             {s.circuits.map((c) => (
-              <button key={c.length} type="button" className={`sh-cchip${c === pick ? ' is-active' : ''}`} aria-pressed={c === pick} data-tiles={c.length} onClick={() => { setTiles(c.length); setNamed(null); }} title={`${nf(c.length)} tiles, closes at level ${c.level}`}>
-                <Thumb tiles={thumbs.get(c.length) ?? []} />
+              <button key={c.length} type="button" className={`sh-cchip${c === pick ? ' is-active' : ''}`} aria-pressed={c === pick} data-tiles={c.length} onClick={() => { setTiles(c.length); setNamed(null); setTapped(null); }} title={`${nf(c.length)} tiles, closes at level ${c.level}`}>
+                <Thumb tiles={thumbs.get(c.length) ?? []} color={circuitCss(c.length)} />
                 <span>{nf(c.length)}</span>
               </button>
             ))}
             {!s.circuits.length && <span className="bu-muted">No circuits up to level {choice.level}.</span>}
             {own && (
               <button type="button" className={`sh-cchip${own === pick ? ' is-active' : ''}`} aria-pressed={own === pick} data-tiles={own.length} data-testid="sh-own-chip" onClick={() => setTiling(true)} title={strand!.closed ? `${nf(own.length)} tiles, closes in a level-${own.level} ${own.type}` : `open strand: ${nf(own.length)} tiles walked`}>
-                <Thumb tiles={ownThumb} />
+                <Thumb tiles={ownThumb} color={strand!.closed ? circuitCss(own.length) : undefined} />
                 <span>{strand!.closed ? nf(own.length) : 'open'}</span>
               </button>
             )}
-            <button type="button" className="sh-cchip sh-cchip--pick" onClick={() => setTiling(true)} data-testid="sh-pick-tiling">Pick from the tiling</button>
+            <button type="button" className="sh-cchip sh-cchip--pick" aria-pressed={tiling} onClick={() => setTiling((t) => !t)} data-testid="sh-pick-tiling">Pick from the tiling</button>
           </div>
         )}
         {strand && (
@@ -354,7 +359,7 @@ export default function StrongHarmonicsPage(): JSX.Element {
           </p>
         )}
         {picked.error && <p className="error" data-testid="sh-strand-error">{picked.error}</p>}
-        {tiling && s && <TilingPicker states={s.states} rule={rule} label={`A level-${TILING_LEVEL} supertile of ${ruleText} · ${choice.combo}`} strand={strand?.patch ?? null} onPick={pickFrom} onClose={() => setTiling(false)} />}
+        {tiling && s && <CircuitPicker subset={rule} combo={choice.combo} colours={colours} seed={tapped} onPick={pickFrom} onClose={() => setTiling(false)} />}
         {pick && (
           <div className="sh-levels" data-testid="sh-levels" data-first-pass={firstPass ?? ''} data-shown={n}>
             <p className="sh-summary" data-testid="sh-summary">{summary}</p>
@@ -376,10 +381,10 @@ export default function StrongHarmonicsPage(): JSX.Element {
           <h2 id="sh-meta-h">Metatiles</h2>
           <p className="mtg-key" data-testid="sh-meta-key">
             <span><svg width="44" height="22" viewBox="-0.3 -0.32 1.3 0.64" aria-hidden="true"><EdgeNumbers T="Delta" j={0} at={{ x: 0, y: 0 }} out={{ x: 1, y: 0 }} size={0.36} rule={[3]} /></svg> edge index 0–5, then the edge number from the picker (filled: in the rule)</span>
-            <span>Thick: strands the {pick?.open ? 'open strand' : `${pick ? `${nf(pick.length)}-tile ` : ''}circuit`} runs along</span>
+            <span>{pick && !pick.open && <i className="sh-swatch" style={{ background: circuitCss(pick.length) }} />}Thick: strands the {pick?.open ? 'open strand' : `${pick ? `${nf(pick.length)}-tile ` : ''}circuit`} runs along</span>
             <span>Hover a metatile for its supertile, a line for its strand</span>
           </p>
-          <MetatileGrid u={s.u} rule={rule} used={used} combo={`${ruleText}.${choice.combo}`} />
+          <MetatileGrid u={s.u} rule={rule} used={used} combo={`${ruleText}.${choice.combo}`} halo={pick && !pick.open ? circuitCss(pick.length) : null} />
         </section>
       )}
 

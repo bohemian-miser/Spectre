@@ -96,3 +96,7 @@
 .sh-kchips button.is-pass { color: var(--ok, #1f8a4c); border-color: color-mix(in srgb, var(--ok, #1f8a4c) 55%, var(--line)); }
 .sh-kchips button.is-fail { color: var(--danger); }
 .sh-kchips button.is-active { color: var(--text); }
+
+.sh-picker { flex-basis: 100%; margin: 4px 0; }
+.sh-picker .map-viewport { height: min(70vh, 640px); min-height: 320px; }
+.sh-swatch { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 5px; border-radius: 2px; vertical-align: -1px; }

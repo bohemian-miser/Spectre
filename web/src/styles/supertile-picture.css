@@ -35,6 +35,8 @@
 .metatile__line.is-thin { stroke-width: 0.014; }
 .metatile__line.is-faded { stroke-opacity: 0.18; }
 .metatile__line.is-bold { stroke-width: 0.05; }
+.metatile__halo { fill: none; stroke-width: 0.12; stroke-linecap: round; stroke-opacity: 0.55; pointer-events: none; }
+.stp__halo { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-opacity: 0.55; pointer-events: none; }
 .metatile__line.is-hot { stroke-width: 0.07; stroke-opacity: 1; }
 .metatile__hit { fill: none; stroke: transparent; stroke-width: 0.1; stroke-linecap: round; pointer-events: stroke; cursor: pointer; }
 .metatile__end { stroke: none; }
