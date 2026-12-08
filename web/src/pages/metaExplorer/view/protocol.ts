@@ -3,18 +3,21 @@ import type { Pt } from '../scene';
 import type { HexType, WorldChain } from '../../../core';
 import type { State } from '../../period/period';
 import type { ChainSpec } from '../address';
+import type { DepokeStep } from '../depokeStep';
 import type { TrailStatus } from '../follow';
 import type { CachedMetatile, CircuitStat, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
+  /** The next step of depoking from `at`, drawn on the level-`level` supertiles the page holds (`MetaEngine.stepOverlay`). Answered with `stepOverlay`. */
+  | { readonly type: 'stepOverlay'; readonly id: number; readonly level: number; readonly at: DepokeStep }
   /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
   | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
   | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus; readonly depoke?: boolean; readonly corners?: boolean }
   /** Light a line of the chain and the lines it is made of (`ChainLine`), as the trail; null clears it. Answered with `trail`. */
   | { readonly type: 'light'; readonly line: ChainLine | null }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
-  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean; readonly depoke: boolean; readonly corners: boolean }
+  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean; readonly depoke: boolean; readonly depokeStep?: DepokeStep; readonly corners: boolean }
   /** Anchor the camera on another point of the screen. */
   | { readonly type: 'anchor'; readonly id: number; readonly level: number; readonly offset: Pt; readonly next: Pt; readonly unit: number }
   | { readonly type: 'reset'; readonly id: number }
@@ -47,6 +50,8 @@ export interface CacheLit { readonly level: number; readonly type: HexType; read
 export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly mark: readonly [number, number] | null; readonly circuit: CircuitStat | null; readonly levels: readonly TrailLevel[] };
 
 export type FromWorker =
+  /** The step asked for, in the trail's form, in the level's frame. */
+  | { readonly type: 'stepOverlay'; readonly id: number; readonly level: number; readonly verts: Float32Array }
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
   | { readonly type: 'tracks'; readonly anchor: number; readonly ok: boolean; readonly tracks: Tracks }
   | { readonly type: 'mesh'; readonly level: number; readonly mesh: PackedMesh; readonly drops: number }

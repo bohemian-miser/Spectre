@@ -11,6 +11,7 @@
  * component's own effects, which make the view.
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { STABLE, type DepokeStep } from './depokeStep';
 import type { CachedMetatile } from './view/engine';
 import type { Look, Rgb } from './view/glRenderer';
 import { MetaView, type Place, type TilingPlace, type ViewState } from './view/metaView';
@@ -58,6 +59,8 @@ export interface MetaCanvasProps {
   readonly plain?: boolean;
   /** Lines as straight segments (`ZoomToggles`). */
   readonly straight?: boolean;
+  /** In the Depoked mode, how far depoking has gone (`DepokeStep`); left out, stable. */
+  readonly depokeStep?: DepokeStep;
   readonly follow: boolean;
   readonly onFollow: (on: boolean) => void;
   readonly viewRef?: MutableRefObject<MetaView | null>;
@@ -70,7 +73,7 @@ export interface MetaCanvasProps {
 
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
-export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, corners = false, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
+export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, corners = false, depokeStep = STABLE, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -138,7 +141,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
     const tiling = `${rule}|${combo}|${placeKey}`;
     if (shown.current.tiling !== tiling) {
       // the mode first, so that a Depoked view never builds the full metatiles for its first picture
-      view.setDepoke(depoke, corners);
+      view.setDepoke(depoke, depokeStep, corners);
       view.setStraight(straight);
       view.setCombination([...rule].map(Number), combo, place, line);
       shown.current = { tiling, line: lineKey };
@@ -149,7 +152,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
   }, [rule, combo, placeKey, lineKey]);
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
-  useEffect(() => { own.current?.setDepoke(depoke, corners); }, [depoke, corners]);
+  useEffect(() => { own.current?.setDepoke(depoke, depokeStep, corners); }, [depoke, corners, depokeStep.iteration, depokeStep.top]);
   useEffect(() => { own.current?.setPlain(plain); }, [plain]);
   useEffect(() => { own.current?.setStraight(straight); }, [straight]);
 

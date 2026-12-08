@@ -31,6 +31,7 @@ import type { MetaView, Place, ViewState } from './metaExplorer/view/metaView';
 import type { CircuitStat } from './metaExplorer/view/engine';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { circuitHref } from './circuit/circuitUrl';
+import type { DepokeStep } from './metaExplorer/depokeStep';
 import '../styles/climb.css';
 import '../styles/depoke.css';
 
@@ -304,10 +305,30 @@ export default function DepokePage(): JSX.Element {
   const steps = useMemo(() => Math.max(0, ...[...runs.values()].map(stepCount)), [runs]);
   const allBuilt = levels.length > 0 && levels[levels.length - 1] >= built;
 
-  const next = (): void => { if (iter < steps) { setMorph({ step: iter, back: false }); setIter(iter + 1); } };
-  const undo = (): void => { if (iter > 0) { setMorph({ step: iter - 1, back: true }); setIter(iter - 1); } };
-  const toStable = (): void => { setMorph(null); setIter(steps); };
-  const reset = (): void => { setMorph(null); setIter(0); };
+  // the board steps with the grid at the levels the grid steps from the full metatiles; above them it draws the stable metatiles
+  const top = useMemo(() => Math.max(-1, ...[...runs].filter(([, r]) => r.from === 'raw').map(([l]) => l)), [runs]);
+  // until the stepper is first used the board draws the stable metatiles, so that opening the page builds no full metatile for it
+  const [boardFollows, setBoardFollows] = useState(false);
+  useEffect(() => { setBoardFollows(false); }, [choice]);
+  const boardAt = (k: number): DepokeStep => ({ iteration: k >= steps ? Infinity : k, top });
+  const boardStep = useMemo(() => (boardFollows ? boardAt(iter) : boardAt(steps)), [boardFollows, iter, steps, top]);
+  /** The board to iteration k: played as a step when it already follows the stepper, otherwise drawn there at once. */
+  const stepBoard = (k: number): void => {
+    if (!boardFollows) { setBoardFollows(true); return; }
+    if (depoked) viewRef.current?.stepDepoke(boardAt(k), MORPH_MS);
+  };
+  const next = (): void => {
+    if (iter >= steps) return;
+    setMorph({ step: iter, back: false }); setIter(iter + 1);
+    stepBoard(iter + 1);
+  };
+  const undo = (): void => {
+    if (iter <= 0) return;
+    setMorph({ step: iter - 1, back: true }); setIter(iter - 1);
+    stepBoard(iter - 1);
+  };
+  const toStable = (): void => { setMorph(null); setIter(steps); setBoardFollows(true); };
+  const reset = (): void => { setMorph(null); setIter(0); setBoardFollows(true); };
 
   // the metatiles at the step shown, by level
   const columns = useMemo(() => {
@@ -576,7 +597,7 @@ export default function DepokePage(): JSX.Element {
       ) : null}
 
 
-      <section className="dp-board" data-testid="dp-board">
+      <section className="dp-board" data-testid="dp-board" data-iteration={Number.isFinite(boardStep.iteration) ? boardStep.iteration : 'stable'} data-top={top}>
         <div className="cl-controls">
           <h2>Whole tiling</h2>
           <span className="cl-pair" role="group" aria-label="Metatiles">
@@ -595,9 +616,14 @@ export default function DepokePage(): JSX.Element {
           ) : null}
           {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
-        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} corners={corners} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
+        {depoked ? <p className="dp-caveat" data-testid="dp-board-note">{stableNow || !boardFollows ? 'Every supertile is drawn from its stable metatile; the stepper above steps it too.' : `The supertiles of the level in view, up to ${levelName(top)}, are drawn at iteration ${iter}, as in the grid; each zooms out to its parent's stable metatile, so the picture changes at a whole level.`}</p> : null}
+        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} depokeStep={boardStep} corners={corners} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
       </section>
-      {depoked && boardTrail?.circuit ? <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} rule={[...choice.rule].map(Number)} combo={choice.combo} /> : null}
+      {depoked && boardTrail?.circuit
+        ? Number.isFinite(boardStep.iteration)
+          ? <p className="dp-circuit" data-testid="dp-circuit" data-kind="part-way">Tile counts are of the stable metatiles: Run to stable, then tap the circuit.</p>
+          : <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} rule={[...choice.rule].map(Number)} combo={choice.combo} />
+        : null}
     </div>
   );
 }
