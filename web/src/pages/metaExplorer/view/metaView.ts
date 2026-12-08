@@ -700,7 +700,7 @@ export class MetaView {
       const mesh = store.meshes.get(inst.mesh)?.mesh;
       if (!mesh) continue;
       const [fr, fi, fx, fy] = inst.from, [tr, ti, tx, ty] = inst.to;
-      for (const kind of (t < 1 ? ['strand', 'loop'] : ['strand']) as Kind[]) {
+      for (const kind of (t < 1 ? ['strand', 'turn', 'loop'] : ['strand', 'turn']) as Kind[]) {
         const r = rangeOf(mesh, kind), v = mesh.verts;
         for (let seg = r.start; seg < r.start + r.count; seg++) {
           const o = seg * 4 * VERTEX_FLOATS;
