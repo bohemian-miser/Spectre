@@ -365,6 +365,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'List the combinations whose nine metatiles come back every p levels, with the period and the level it starts at.',
   },
   {
+    id: 'climb',
+    label: 'Climb',
+    short: 'Climb',
+    entry: 'climb.html',
+    status: 'ready',
+    added: '2026-12-08',
+    blurb: 'Pick a line of a metatile and light up every line it is part of in the levels above, over every parent or along one chain.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
