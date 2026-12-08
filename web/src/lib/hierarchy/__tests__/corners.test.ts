@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { HEX_TYPES, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
+import { HEX_TYPES, childType, edgeParts, gluedPairs, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
 import { adjacencies } from '../../../pages/harmonicProof/adjacency';
 import { compose, sameState, step, type State } from '../../../pages/period/period';
 import { Borders } from '../borders';
@@ -35,9 +35,13 @@ function cornersUp(a: Address, corner: number): number[] {
   return out;
 }
 
-/** By level k: the configurations at the vertices of level-k supertiles inside the level-`depth` supertiles of all nine types, each from its least corner. */
-function verticesBuilt(depth: number): Set<string>[] {
-  const seen = Array.from({ length: depth }, () => new Set<string>());
+/**
+ * By level k: the configurations at the vertices of level-k supertiles inside the level-`depth` supertiles of all nine
+ * types, each from its least corner. `pairs`: for a vertex that is one at levels k and k + 1, its two configurations and k.
+ */
+function verticesBuilt(depth: number): Set<string>[] & { pairs: Set<readonly [string, string, number]> } {
+  const seen = Object.assign(Array.from({ length: depth }, () => new Set<string>()), { pairs: new Set<readonly [string, string, number]>() });
+  const met = new Set<string>();
   const id = (T: HexType, c: number): number => HEX_TYPES.indexOf(T) * 6 + c;
   const name = (i: number): string => `${HEX_TYPES[Math.floor(i / 6)]}.${i % 6}`;
   for (const root of HEX_TYPES) for (const a of tilesOf(root, depth)) for (let c = 0; c < 6; c++) {
@@ -58,11 +62,16 @@ function verticesBuilt(depth: number): Set<string>[] {
     const levels = Math.min(...ups.map((u) => u.length), depth);
     // the three tiles are at corners of their ancestors up to the same level
     expect(new Set(ups.map((u) => Math.min(u.length, depth))).size).toBe(1);
+    let below = '';
     for (let k = 0; k < levels; k++) {
       const ids = ring.map((x, i) => id(k === 0 ? x.a.leaf : x.a.path[k - 1].parent, ups[i][k]));
       // each level is the mirror image of the one below, so the turning order alternates
       if (k % 2) ids.reverse();
-      seen[k].add(leastTurn(ids).map(name).join(' '));
+      const here = leastTurn(ids).map(name).join(' ');
+      seen[k].add(here);
+      // the configuration of a vertex at level k − 1 and at level k
+      if (k && !met.has(`${below}|${here}|${k - 1}`)) { met.add(`${below}|${here}|${k - 1}`); seen.pairs.add([below, here, k - 1]); }
+      below = here;
     }
   }
   return seen;
@@ -90,6 +99,15 @@ describe('the vertex atlas', () => {
     for (let k = 0; k < 5; k++) for (const g of built[k]) expect(names.has(g), `level ${k}: ${g}`).toBe(true);
     // the patch is too small to show every configuration at the higher levels
     expect(built.map((b) => b.size).slice(0, 3)).toEqual([45, 45, 44]);
+    // a vertex of class 5 is a vertex one level up, of class 4 or 5; one of class 4 is not
+    const cls = cornerClasses(), classOf = (g: string): number => cls.findIndex((k) => k.configs.some((x) => configName(x) === g));
+    for (const [below, above] of built.pairs) {
+      if (classOf(below) === 5) expect([4, 5]).toContain(classOf(above));
+    }
+    for (let k = 0; k < 4; k++) {
+      const up = new Set([...built.pairs].filter((x) => x[2] === k).map((x) => x[0]));
+      for (const g of built[k]) { if (classOf(g) === 5) expect(up.has(g), `${g} at level ${k}`).toBe(true); if (classOf(g) === 4) expect(up.has(g)).toBe(false); }
+    }
     expect(built[3].size).toBeGreaterThan(20);
     expect(built[4].size).toBeGreaterThan(0);
   });
@@ -227,31 +245,47 @@ describe('a corner step', () => {
     }
   });
 
-  it('keeps every strand: in a built patch, the full lines sent to one reduced line lie on one strand, and those on a removed circle or closed circuit on a strand that closes', () => {
-    let lines = 0, merged = 0, closed = 0, circled = 0;
-    for (const opts of MODES) for (const [rule, combo, level] of [['023468', '110000001', 2], ['023468', '110000001', 3], ['01234568', '400420040', 2], ['258', '001010110', 2]] as const) {
-      const states = fullStates(rule, combo, level + 3);
+  it('keeps every strand: in a built patch, the full lines sent to one reduced line lie on one strand, and an arc of a removed circle on a closed strand with the tile count recorded for the circle', () => {
+    let lines = 0, merged = 0, circled = 0, deepPieces = 0;
+    // level 4 of 023468 needs a patch four levels up to have pieces far enough inside
+    const patches: [string, string, number, number][] = [['023468', '110000001', 2, 3], ['01234568', '400420040', 2, 3], ['258', '001010110', 2, 3]];
+    if (process.env.CORNERS_DEEP) patches.push(['023468', '110000001', 4, 4]);
+    for (const opts of MODES) for (const [rule, combo, level, depth] of patches) {
+      const states = fullStates(rule, combo, level + depth);
       const steps = reduceAll(states[level], opts).steps;
       const maps = Object.fromEntries(HEX_TYPES.map((T) => [T, depokedLines(digits(rule), combo, level, T, opts)]));
-      // full positions of the arcs of removed circles, by type
+      // full positions of the arcs of removed circles, by type: a circle in every configuration the corner takes part in,
+      // so the arc is on a closed strand wherever the type lies
       const onCircle = Object.fromEntries(HEX_TYPES.map((T) => [T, new Set<number>()])) as Record<HexType, Set<number>>;
       const at = Object.fromEntries(HEX_TYPES.map((T) => [T, Int32Array.from({ length: states[level][T].mate.length }, (_, p) => p)])) as Record<HexType, Int32Array>;
       for (const s of steps) {
-        // a circle in every configuration its corner takes part in: the arc is on a closed strand wherever the type lies
         if (isCornerStep(s)) for (const T of HEX_TYPES) for (const r of s.types[T].corners) if (r.kind === 'arc' && r.cases.every((c) => c.circle)) onCircle[T].add(at[T][r.at[0]]);
         for (const T of HEX_TYPES) at[T] = s.types[T].from.map((q) => at[T][q]);
       }
+      // the tile counts recorded for the circles of this level; none where counts depend on the neighbour (01234568)
+      let sizes: Set<bigint> | null = null;
+      if (rule !== '01234568') sizes = new Set(depokedCircuits(digits(rule), combo, level, opts).filter((c) => c.kind === 'corners').map((c) => c.tiles));
       for (const root of ['Gamma', 'Psi'] as const) {
-        const pt = patch(states, level, root, 3, steps.length);
-        expect(pt.deep.filter(Boolean).length).toBeGreaterThan(20);
+        const pt = patch(states, level, root, depth, steps.length);
+        // tiles of each strand of the patch: its lines' tile passes, each line once
+        const tiles = new Map<number, bigint>();
+        pt.pieces.forEach((piece, k) => {
+          const b = states[level][piece.type];
+          for (let p = 0; p < b.mate.length; p++) if (b.mate[p] > p) tiles.set(pt.strand(k, p), (tiles.get(pt.strand(k, p)) ?? 0n) + BigInt(b.chords[p]));
+        });
         pt.pieces.forEach((piece, k) => {
           if (!pt.deep[k]) return;
+          deepPieces++;
           const { into } = maps[piece.type];
           const strandOf = new Map<number, number>();
-          for (const p of onCircle[piece.type]) { circled++; expect(pt.open.has(pt.strand(k, p))).toBe(false); }
+          for (const p of onCircle[piece.type]) {
+            circled++;
+            expect(pt.open.has(pt.strand(k, p))).toBe(false);
+            if (sizes) expect(sizes, `${rule} level ${level}: a circle of ${tiles.get(pt.strand(k, p))} tiles`).toContain(tiles.get(pt.strand(k, p)));
+          }
           for (let p = 0; p < into.length; p++) {
             const s = pt.strand(k, p);
-            if (into[p] === -2) { closed++; expect(pt.open.has(s)).toBe(false); }
+            if (into[p] === -2) expect(pt.open.has(s)).toBe(false);
             if (into[p] < 0) continue;
             lines++;
             if (!strandOf.has(into[p])) strandOf.set(into[p], s);
@@ -260,6 +294,7 @@ describe('a corner step', () => {
         });
       }
     }
+    expect(deepPieces).toBeGreaterThan(200);
     expect(lines).toBeGreaterThan(1000);
     expect(merged).toBeGreaterThan(1000);
     expect(circled).toBeGreaterThan(100);
@@ -369,17 +404,24 @@ describe('numbers of CORNERS.md', () => {
       expect(sizes.length).toBe(2);
       if (l.level >= 4) for (const n of r.levels[l.level - 2].circles.tiles!) expect(sizes[0] > BigInt(n)).toBe(true);
     }
-    expect(r.levels[2].circles.tiles).toEqual(['57', '57', '60', '60', '57', '60']);
+    expect(r.levels[2].circles.tiles).toEqual(['57', '57', '57', '60', '60', '60']);
+    expect(r.levels[8].circles.tiles).toEqual(['5592396', '5592396', '5592396', '7261917', '7261917', '7261917']);
     // 01234568 · 400420040 has no counts: a turn taken in while depoking depends on the neighbour (tileCount.ts)
     expect(row('01234568', '400420040').levels[1].circles.tiles).toBeNull();
   });
 
-  it('128 · 010100000 and 15 · 000000000 have no ring at any level', () => {
-    for (const [rule, combo] of [['128', '010100000'], ['15', '000000000']] as const) for (const l of row(rule, combo).levels) {
+  it('128 · 010100000 has no ring at any level; every line of 15 · 000000000 is on a circle of 3 tiles round a corner of one class, removed at the tiles', () => {
+    for (const l of row('128', '010100000').levels) {
       expect(l.circles.rings).toBe(0);
       expect(l.rings.rings).toBe(0);
       expect(l.circles.crossings).toBe(l.depoked);
     }
+    const r = row('15', '000000000');
+    expect(r.levels[0].depoked).toBe(20);
+    expect(r.levels[0].circles.rings).toBe(1);
+    expect(r.levels[0].circles.tiles).toEqual(new Array(11).fill('3'));
+    expect(rings(fullStates('15', '000000000', 0)[0]).map((x) => x.cls)).toEqual([0]);
+    for (const l of r.levels) expect(l.circles.crossings).toBe(0);
   });
 
   it('all 64 combinations of rule 258 still repeat with circles removed; 53 of them have no crossing left from level 3 at the latest', () => {
@@ -435,10 +477,13 @@ describe('what is left', () => {
 describe('tile counts and the catalogue with circles removed', () => {
   const R = [0, 2, 3, 4, 6, 8], combo = '110000001', opts: ReduceOptions = { corners: 'circles' };
 
-  it('every circle removed is a circuit of the full supertiles, of the same tile count', () => {
+  it('every circle removed by level 2 is a circuit of the full supertiles by level 6, of the same tile count; those of level 4 by level 8 (CORNERS_DEEP=1)', () => {
+    // a circle of this combination is round a vertex of class 5, which is a vertex of the supertiles of the next levels too,
+    // so the full supertiles close it several levels later
+    const [upTo, top] = process.env.CORNERS_DEEP ? [4, 8] : [2, 6];
     const sizes = new Set<bigint>();
     let raw = fullStates('023468', combo, 0)[0];
-    for (let level = 1; level <= 6; level++) {
+    for (let level = 1; level <= top; level++) {
       for (const T of HEX_TYPES) {
         const c = compose(raw, T), typeOf = new Map(c.kids.map((k) => [k.slot, k.type]));
         for (const w of c.circuits) sizes.add(w.reduce((a, e) => a + BigInt(raw[typeOf.get(e.slot)!].chords[e.pos]), 0n));
@@ -446,13 +491,40 @@ describe('tile counts and the catalogue with circles removed', () => {
       raw = step(raw).state;
     }
     let circles = 0;
-    for (let level = 0; level <= 4; level++) for (const c of depokedCircuits(R, combo, level, opts)) {
+    for (let level = 0; level <= upTo; level++) for (const c of depokedCircuits(R, combo, level, opts)) {
       if (c.kind !== 'corners') continue;
       circles++;
       expect(c.round!.map((y) => y.type)).toContain(c.type);
+      expect(cornerClasses()[5].configs.map(configName)).toContain(configName(c.round!));
       expect(sizes, `level ${level}: ${c.tiles}`).toContain(c.tiles);
     }
-    expect(circles).toBe(12);
+    expect(circles).toBe(upTo === 4 ? 12 : 6);
+  });
+
+  it('no configuration of corner classes 0, 4 and 5 occurs inside a supertile; a child at a supertile corner is of class 0, 1 or 5, and at a corner of class 5 of class 5', () => {
+    const cls = cornerClasses();
+    const classOf = (T: HexType, c: number): number => cls.findIndex((k) => k.corners.some((y) => y.type === T && y.corner === c));
+    const inside = new Set<number>();
+    for (const P of HEX_TYPES) {
+      const glue = new Map<string, { s: number; e: number }>();
+      for (const [a, b] of gluedPairs(P)) { glue.set(`${a.s}.${a.e}`, b); glue.set(`${b.s}.${b.e}`, a); }
+      for (let s = 0; s < 8; s++) for (let c = 0; c < 6; c++) {
+        if (!childType(P, s)) continue;
+        // all three edges at the child's corner glued inside P
+        const next = glue.get(`${s}.${(c + 1) % 6}`);
+        if (next && glue.has(`${next.s}.${(next.e + 1) % 6}`) && glue.has(`${s}.${c}`)) inside.add(classOf(childType(P, s)!, c));
+      }
+    }
+    expect([...inside].sort()).toEqual([1, 2, 3]);
+    const atCorner = new Set<number>();
+    for (const P of HEX_TYPES) for (let J = 0; J < 6; J++) {
+      // the first part of edge J + 1 is the child edge that ends at corner J
+      const first = edgeParts(P, (J + 1) % 6)[0], k = classOf(childType(P, first.s)!, first.e);
+      atCorner.add(k);
+      if (classOf(P, J) === 5) expect(k).toBe(5);
+      if (k === 5) expect([4, 5]).toContain(classOf(P, J));
+    }
+    expect([...atCorner].sort()).toEqual([0, 1, 5]);
   });
 
   it('023468 · 110000001 has a catalogue: the recurrence gives every circuit at every level, the circles round corners among them, checked six periods on', () => {

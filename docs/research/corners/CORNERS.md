@@ -16,9 +16,10 @@ off all nine metatiles at once. Doing that together with depoking, both
 023468 · 110000001 and 01234568 · 400420040 repeat with period 2 (from
 level 3 and from level 2, checked to level 30). The circles removed are
 circuits, 6 every second level in 023468 · 110000001, of 57 and 60 tiles at
-level 2 and 5592396 and 7261917 at level 8. All 64 combinations of rule 258
+level 2 and 5592396 and 7261917 at level 8, all round vertices of one
+class. All 64 combinations of rule 258
 still repeat, 53 of them with no crossing left at all. 128 · 010100000 is
-untouched. The reduction is proved to keep every strand, to give the same
+untouched; 15 · 000000000 is all circles of 3 tiles and nothing is left. The reduction is proved to keep every strand, to give the same
 metatiles in any order, and to commute with substitution. Taking a ring off
 where only two of the three supertiles have the arc (a poke round a corner)
 also keeps every strand, but the result then depends on the order of steps,
@@ -142,6 +143,15 @@ Four configurations have a corner more than once: `Phi.2 Phi.2 Phi.2`,
 `Psi.1 Psi.1 Psi.1`, `Pi.1 Pi.1 Psi.1` and `Pi.1 Psi.1 Psi.1` (test: "has
 45 configurations").
 
+Where the classes are (test: "no configuration of corner classes 0, 4 and
+5 occurs inside a supertile"). Only classes 1, 2 and 3 have a vertex inside
+a supertile. The child at a supertile's corner has a corner of class 0, 1
+or 5 there. A vertex of class 5 is always at a corner of the supertiles one
+level up, where the class is 4 or 5; a vertex of class 4 is always on an
+edge of the supertiles one level up. So a vertex of class 5 stays a vertex
+for one or more levels, then lies on an edge, and is inside a supertile
+only at some level after that.
+
 ## The step, and the choices in it
 
 **Why the whole class.** Taking the arc off corner c of T deletes two
@@ -228,8 +238,15 @@ up, at the level whose metatiles the step is reducing
 (`depokedCircuits(rule, combo, level, { corners })`, and the same in
 `catalogue.ts`). It is listed once per configuration, as a turn against a
 turn is listed once per pair of edges that meet; the catalogue does not
-count how many vertices have each configuration. Test: "every circle
-removed is a circuit of the full supertiles, of the same tile count".
+count how many vertices have each configuration. The level is lower than
+the one at which the full supertiles close the circuit: the circles of
+023468 · 110000001 are round vertices of class 5, which no supertile has
+inside it until some levels later. Its circles of level 2 are among the
+circuits of the full supertiles by level 6, with the same tile counts, and
+those of level 4 by level 8 (test: "every circle removed by level 2 is a
+circuit of the full supertiles by level 6"). In a built patch, each arc
+removed as part of a circle lies on a closed strand whose tiles add up to
+the count recorded (test: "keeps every strand").
 
 **T3. R(S) does not depend on the order.** Taking off removable orbits and
 circle rings in any order, one or many at a time, until there is neither,
@@ -325,13 +342,72 @@ off at that level, one per configuration, with their tile counts; "= n − 2"
 whether the reduced metatiles equal those two levels down. Rings is the
 crossings with `{ corners: 'rings' }`.
 
-{{TABLES}}
+### 023468 · 110000001
+
+| Level | Full | Depoked | Circles | Steps | Removed | Tiles of each | = n − 2 | Rings |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 34 | 34 | 34 | 0 (0) | 0 |  |  | 34 |
+| 1 | 70 | 52 | 52 | 1 (0) | 0 |  |  | 52 |
+| 2 | 214 | 60 | 52 | 4 (2) | 6 | 57 ×3, 60 ×3 | no | 46 |
+| 3 | 814 | 128 | 52 | 2 (0) | 0 |  | no | 46 |
+| 4 | 3366 | 144 | 60 | 4 (2) | 6 | 1662 ×3, 2244 ×3 | no | 46 |
+| 5 | 14166 | 204 | 52 | 2 (0) | 0 |  | yes | 46 |
+| 6 | 59926 | 220 | 60 | 4 (2) | 6 | 101271 ×3, 130434 ×3 | yes | 46 |
+| 7 | 253758 | 280 | 52 | 2 (0) | 0 |  | yes | 46 |
+| 8 |  | 296 | 60 | 4 (2) | 6 | 5592396 ×3, 7261917 ×3 | yes | 46 |
+| 9 |  | 356 | 52 | 2 (0) | 0 |  | yes | 46 |
+| 10 |  | 372 | 60 | 4 (2) | 6 | 310031859 ×3, 402626814 ×3 | yes | 46 |
+
+Levels 11 to 30 go on the same way: depoked only the crossings reach 1116 and 1132 at levels 29 and 30; with circles removed they are 52 and 60, each level equal to the one two below from level 5 (period 2 from level 3; test: "repeat with period 2 once circles are removed").
+
+### 01234568 · 400420040
+
+| Level | Full | Depoked | Circles | Steps | Removed | Tiles of each | = n − 2 | Rings |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | 54 | 54 | 54 | 0 (0) | 0 |  |  | 48 |
+| 1 | 196 | 46 | 22 | 5 (1) | 14 | no count |  | 22 |
+| 2 | 798 | 84 | 20 | 3 (1) | 1 | no count | no | 20 |
+| 3 | 3348 | 132 | 34 | 3 (2) | 22 | no count | no | 34 |
+| 4 | 14150 | 124 | 20 | 2 (1) | 1 | no count | yes | 20 |
+| 5 | 59908 | 172 | 34 | 3 (2) | 22 | no count | yes | 34 |
+| 6 | 253742 | 164 | 20 | 2 (1) | 1 | no count | yes | 20 |
+| 7 | 1074836 | 212 | 34 | 3 (2) | 22 | no count | yes | 34 |
+| 8 |  | 204 | 20 | 2 (1) | 1 | no count | yes | 20 |
+| 9 |  | 252 | 34 | 3 (2) | 22 | no count | yes | 34 |
+| 10 |  | 244 | 20 | 2 (1) | 1 | no count | yes | 20 |
+
+Levels 11 to 30 go on the same way: depoked only the crossings reach 652 and 644 at levels 29 and 30; with circles removed they are 34 and 20, each level equal to the one two below from level 4 (period 2 from level 2; test: "repeat with period 2 once circles are removed").
+
+### All 64 combinations of rule 258
+
+| Depoked crossings, levels 11 and 12 | With circles removed | Period | Combinations |
+| --- | --- | --- | --- |
+| 38, 38 | 0, 0 | 1 | 32 |
+| 48, 48 | 28, 28 | 1 | 4 |
+| 48, 48 | 28, 28 | 2 | 6 |
+| 56, 66 | 36, 46 | 2 | 1 |
+| 70, 70 | 0, 0 | 1 | 5 |
+| 78, 78 | 0, 0 | 1 | 16 |
+
+Levels 0 to 12 from below, 0 to 6 also from the full metatiles. The reduced metatiles first repeat at level 1 in 38 combinations, at level 2 in 25 and at level 3 in one. Circles are taken off at levels 0 to 3 only (917 over the 64 combinations, one per configuration). The 53 combinations left with no crossing have only short strands: no line of a full metatile of 258 · 000000000 passes more than 2 tiles at levels 4 to 6, of 258 · 000010010 more than 7 (test: "a combination left with no crossing has only short strands").
+
+258 · 001010110: level 0: 30 depoked, 30 reduced, 0 circles; level 1: 48 depoked, 28 reduced, 11 circles of 3 tiles each; level 2: 48 depoked, 28 reduced, 0 circles; level 3: 48 depoked, 28 reduced, 0 circles; then period 2 from level 1.
+
+### Checks
+
+- **128 · 010100000**: no ring at any level to 30, with or without joins; the reduced metatiles are the depoked ones (28 crossings).
+- **15 · 000000000**: the 20 crossings of the tiles are one circle ring, of corner class 0: 11 configurations, each a circle of 3 tiles. Nothing is left at any level; every strand of this combination is a triangle round a vertex.
 
 ## Where it stops
 
-1. A circle goes only when its whole corner class has it. Circles that
-   occur at some vertices of a class and not at others stay in the reduced
-   metatiles. {{LEFT}}
+1. A circle goes only when its whole corner class has it. Arcs and circles
+   that occur at some corners of a class and not at others stay in the
+   reduced metatiles. In 023468 · 110000001, 14 of the 26 lines at level 5
+   and 21 of the 30 at level 6 are corner arcs; no configuration has all
+   three innermost arcs. In 01234568 · 400420040 all 17 lines at level 5 are
+   corner arcs, and at level 6 one configuration of the 45 still has a
+   circle, in a class where 2 of 10 corners have the arc (test: "corner
+   arcs remain"). These do not grow.
 2. The circles removed are not small, and they grow with the level (the
    table of 023468 · 110000001). Removing them makes the metatiles repeat;
    it does not bound the circuits.
