@@ -1,8 +1,8 @@
 import type { MorphCluster } from '../../cluster';
 import { build as flow } from './flow';
-import { buildSheet, carry, childSide, densify, foldedCount, lineAt, strandAt, locate, retriangulate, setFixed, type Sheet } from './sheet';
-import { lastReport, rideOn } from './ride';
-import type { Motion } from '../motion';
+import { firstContact, type Moving } from '../certificate';
+import { buildSheet, carry, childSide, densify, foldedCount, lineAt, strandAt, locate, retriangulate, setFixed, meanValueRows, relax, type Sheet, type Spots } from './sheet';
+import { pictureAt, type Motion } from '../motion';
 
 export const about = 'As-rigid-as-possible interpolation of the whole sheet between the strands (Alexa, Cohen-Or and Levin, 2000): every triangle turns and stretches by its own share, so the tangle unwinds as one piece; circuits ride the sheet.';
 
@@ -11,14 +11,22 @@ export interface ArapReport {
   triangles: number;
   /** Triangles with area zero or less in each waypoint picture, on that segment's sheet. */
   foldedWaypoints: number[];
-  /** Waypoint knots of the ride motion used (0 is the first). */
+  /** Times of the legs' ends (0 first). */
   waypoints: number[];
+  /** Steps accepted although a triangle folded. */
+  forced: number;
   /** Per sample: triangles with area zero or less. */
   folded: number[];
+  /** Straight pieces (by their start time) that still touch after the samples were added. */
+  touching: number[];
 }
 export const lastArap: { value: ArapReport | null } = { value: null };
 
 const KNOTS = 24;
+const MAX_KNOTS = 64;
+const MAX_ROUNDS = 6;
+const MAX_STEP = 1 / 48;
+const MIN_STEP = 1e-5;
 
 /** Compressed rows of a symmetric matrix: the stiffness of the sheet's triangles against their own shapes. */
 interface Stiff {
@@ -74,10 +82,10 @@ function unwrapped(tris: Int32Array, A: Float64Array): Float64Array {
   return theta;
 }
 
-/** The sheet between two pictures of one triangulation, as the vertex positions at each given time. */
-function interpolate(
-  sheet: Sheet, p0: Float64Array, p1: Float64Array, pins: (s: number) => Float64Array, ss: readonly number[],
-): Float64Array[] {
+/** The sheet between two pictures of one triangulation: a function from the share s of the way (0 to 1) to the vertex positions. */
+function interpolator(
+  sheet: Sheet, p0: Float64Array, p1: Float64Array, pins: (s: number) => Float64Array,
+): (s: number) => Float64Array {
   const { tris } = sheet;
   const nv = p0.length / 2, nt = tris.length / 3;
   const { A, area } = triangleMaps(tris, p0, p1);
@@ -124,11 +132,9 @@ function interpolate(
   }
   const K: Stiff = { start: Int32Array.from(start), col: Int32Array.from(col), val: Float64Array.from(val), diag };
 
-  const out: Float64Array[] = [];
   const pinned = new Uint8Array(nv);
   sheet.sideVerts.forEach((vs) => vs.forEach((v) => { pinned[v] = 1; }));
-  let guess = Float64Array.from(p0);
-  for (const s of ss) {
+  return (s: number): Float64Array => {
     const pin = pins(s);
     const b = new Float64Array(2 * nv);
     for (let t = 0; t < nt; t++) {
@@ -146,13 +152,13 @@ function interpolate(
     for (let v = 0; v < nv; v++) {
       b[2 * v] += weak * ((1 - s) * p0[2 * v] + s * p1[2 * v]); b[2 * v + 1] += weak * ((1 - s) * p0[2 * v + 1] + s * p1[2 * v + 1]);
     }
-    const x = Float64Array.from(guess);
+    // start from the straight-line mix, so that the result does not depend on the order of the calls
+    const x = new Float64Array(2 * nv);
+    for (let v = 0; v < 2 * nv; v++) x[v] = (1 - s) * p0[v] + s * p1[v];
     for (let v = 0; v < nv; v++) if (pinned[v]) { x[2 * v] = pin[2 * v]; x[2 * v + 1] = pin[2 * v + 1]; }
     conjugate(K, pinned, b, x);
-    guess = x;
-    out.push(x);
-  }
-  return out;
+    return x;
+  };
 }
 
 /** Preconditioned conjugate gradients on the free vertices, one coordinate at a time; pinned vertices keep their values in x. */
@@ -203,72 +209,131 @@ export function build(c: MorphCluster): Motion {
   return arapFrom(c, flow(c));
 }
 
-/** ARAP interpolation between pictures of the sheet that the ride motion produced (chained: each step ends at the latest knot that has no folded triangle on the sheet triangulated at the step start). */
+interface Pic { readonly t: number; readonly xy: Float64Array; readonly sheet: number }
+
+/**
+ * The sheet followed along the strands' motion in steps: each step puts the constrained vertices where the driving motion has them and
+ * relaxes the others, and is taken only if no triangle folds (smaller steps otherwise). When even a very small step folds, the same
+ * vertices are triangulated again at the current picture. Returns the sheets and the pictures (all fold-free on their own sheet).
+ */
+function walk(driven: Motion, sheet0: Sheet, spacing: number): { sheets: Sheet[]; pics: Pic[]; forced: number } {
+  const tol = 1e-9 * spacing;
+  const sheets = [sheet0];
+  let cur = sheet0, xy = Float64Array.from(sheet0.xy), rows = meanValueRows({ tris: cur.tris, nFixed: cur.nFixed, xy });
+  const pics: Pic[] = [{ t: 0, xy: Float64Array.from(xy), sheet: 0 }];
+  let t = 0, dt = MAX_STEP, stuck = 0, forced = 0;
+  while (t < 1) {
+    const t2 = Math.min(1, t + dt);
+    const trial = Float64Array.from(xy);
+    const now = pictureAt(driven, t2);
+    setFixed(cur, now.strands, now.outline, trial);
+    relax(rows, cur.nFixed, trial, tol);
+    const folds = foldedCount(trial, cur.tris);
+    if (folds === 0 || (dt < MIN_STEP && stuck >= 2)) {
+      if (folds > 0) forced++;
+      xy = trial; t = t2; dt = Math.min(dt * 2, MAX_STEP); stuck = 0;
+      pics.push({ t, xy: Float64Array.from(xy), sheet: sheets.length - 1 });
+      rows = meanValueRows({ tris: cur.tris, nFixed: cur.nFixed, xy });
+    } else {
+      dt /= 2;
+      if (dt < MIN_STEP) {
+        cur = retriangulate(cur, Float64Array.from(xy));
+        sheets.push(cur);
+        pics.push({ t, xy: Float64Array.from(xy), sheet: sheets.length - 1 });
+        rows = meanValueRows({ tris: cur.tris, nFixed: cur.nFixed, xy });
+        stuck++; dt = MAX_STEP;
+      }
+    }
+  }
+  return { sheets, pics, forced };
+}
+
+/**
+ * ARAP interpolation (Alexa, Cohen-Or and Levin, 2000) of one sheet along the strands' motion, in legs. Each leg runs between two
+ * fold-free pictures of one triangulation, as long as the interpolated pictures inside it stay fold-free; otherwise the leg is cut.
+ */
 export function arapFrom(c: MorphCluster, driven: Motion): Motion {
   const spacing = 0.3 * childSide(c);
   const refStrands = driven.strands.map((f) => f[0]), refOutline = driven.outline.map((f) => f[0]);
   const sheet0 = buildSheet(refStrands, refOutline, spacing);
   const nv = sheet0.xy.length / 2;
-  // carry every Steiner point of the reference sheet along the ride
-  const track = sheet0.xy.slice(2 * sheet0.nFixed);
-  const ride = rideOn(c, driven, { track });
-  const rep = lastReport.value!;
-  const K = ride.times.length;
-  const picture = (k: number): Float64Array => {
-    const xy = new Float64Array(2 * nv);
-    setFixed(sheet0, ride.strands.map((f) => f[k]), ride.outline.map((f) => f[k]), xy);
-    xy.set(rep.tracked[k], 2 * sheet0.nFixed);
-    return xy;
+  const { sheets, pics, forced } = walk(driven, sheet0, spacing);
+  const pinsOf = (sh: Sheet, pa: Float64Array, pb: Float64Array) => (s: number): Float64Array => {
+    const out = new Float64Array(2 * nv);
+    for (const vs of sh.sideVerts) for (const v of vs) { out[2 * v] = (1 - s) * pa[2 * v] + s * pb[2 * v]; out[2 * v + 1] = (1 - s) * pa[2 * v + 1] + s * pb[2 * v + 1]; }
+    return out;
   };
-  // waypoints: from each one, the latest knot whose picture has no folded triangle on that waypoint's sheet (the next knot if there is none)
-  const waypoints = [0];
-  const sheets: Sheet[] = [sheet0];
-  const pics: Float64Array[] = [picture(0)];
-  const foldedWaypoints: number[] = [0];
-  while (waypoints[waypoints.length - 1] < K - 1) {
-    const from = waypoints[waypoints.length - 1], sh = sheets[sheets.length - 1];
-    let k = K - 1;
-    while (k > from + 1 && foldedCount(picture(k), sh.tris) > 0) k--;
-    waypoints.push(k);
-    const pic = picture(k);
-    pics.push(pic);
-    foldedWaypoints.push(foldedCount(pic, sh.tris));
-    if (k < K - 1) sheets.push(retriangulate(sheet0, pic));
+  // legs: from each picture the farthest later picture of the same sheet to which the interpolation does not fold
+  const legs: { sheet: number; a: Pic; b: Pic }[] = [];
+  const foldedWaypoints: number[] = [];
+  for (let r = 0; r < sheets.length; r++) {
+    const own = pics.filter((p) => p.sheet === r);
+    let i = 0;
+    while (i + 1 < own.length) {
+      let j = own.length - 1;
+      for (; j > i + 1; j = i + Math.max(1, Math.floor((j - i) / 2))) {
+        const at = interpolator(sheets[r], own[i].xy, own[j].xy, pinsOf(sheets[r], own[i].xy, own[j].xy));
+        if ([0.25, 0.5, 0.75].every((s) => foldedCount(at(s), sheets[r].tris) === 0)) break;
+      }
+      legs.push({ sheet: r, a: own[i], b: own[j] });
+      foldedWaypoints.push(foldedCount(own[j].xy, sheets[r].tris));
+      i = j;
+    }
   }
-  // 24 samples over the time of the waypoints; the outline is lerped between the waypoints' outlines
-  const times = Array.from({ length: KNOTS }, (_, i) => i / (KNOTS - 1));
-  const strands: Float64Array[][] = c.strands.map((_, j) => [driven.strands[j][0]]);
-  const sides: Float64Array[][] = driven.outline.map((f) => [f[0]]);
+  const waypoints = [0, ...legs.map((l) => l.b.t)];
+  // Samples over the time of the waypoints; the outline is lerped between the waypoints' outlines.
+  // Each sample is the sheet's own ARAP picture at that time. Where a straight piece between two samples touches, a sample is added in it.
   const loopsFrom = c.loops.map((l) => densify(l.from, 0.05 * childSide(c)));
-  const loops: Float64Array[][] = loopsFrom.map((l) => [l]);
-  const folded: number[] = [0];
+  interface Segment { ta: number; tb: number; sh: Sheet; pb: Float64Array; at: (s: number) => Float64Array; spots: Spots[] }
+  const segments: Segment[] = [];
   let carried: Float64Array[] = loopsFrom;
-  for (let seg = 0; seg + 1 < waypoints.length; seg++) {
-    const sh = sheets[seg];
-    const ta = ride.times[waypoints[seg]], tb = ride.times[waypoints[seg + 1]];
-    const here = times.filter((t) => t > ta && t <= tb);
-    const pa = pics[seg], pb = pics[seg + 1];
-    const mid = (s: number): Float64Array => {
-      const out = new Float64Array(2 * nv);
-      for (const vs of sh.sideVerts) for (const v of vs) { out[2 * v] = (1 - s) * pa[2 * v] + s * pb[2 * v]; out[2 * v + 1] = (1 - s) * pa[2 * v + 1] + s * pb[2 * v + 1]; }
-      return out;
-    };
-    const xs = interpolate(sh, pa, pb, mid, here.map((t) => (t - ta) / (tb - ta)));
-    // circuits sit in this segment's sheet at its first picture and are carried to each picture
+  const close = (l: Float64Array): Float64Array => { l[l.length - 2] = l[0]; l[l.length - 1] = l[1]; return l; };
+  for (const leg of legs) {
+    const sh = sheets[leg.sheet], pa = leg.a.xy, pb = leg.b.xy;
     const spots = carried.map((l) => locate(pa, sh.tris, l));
-    const close = (l: Float64Array): Float64Array => { l[l.length - 2] = l[0]; l[l.length - 1] = l[1]; return l; };
-    here.forEach((t, i) => {
-      const xy = t === tb && seg === waypoints.length - 2 ? pb : xs[i];
-      strands.forEach((f, j) => f.push(t === 1 ? driven.strands[j][driven.times.length - 1] : strandAt(sh, j, xy)));
-      sh.sideVerts.forEach((v, j) => sides[j].push(lineAt(v, xy)));
-      spots.forEach((s, j) => loops[j].push(close(carry(s, sh.tris, xy))));
-      folded.push(foldedCount(xy, sh.tris));
-    });
+    segments.push({ ta: leg.a.t, tb: leg.b.t, sh, pb, at: interpolator(sh, pa, pb, pinsOf(sh, pa, pb)), spots });
     carried = spots.map((s) => close(carry(s, sh.tris, pb)));
   }
-  lastArap.value = { vertices: nv, triangles: sheet0.tris.length / 3, foldedWaypoints, waypoints, folded };
+  const nSeg = segments.length;
+  interface Sample { strands: Float64Array[]; sides: Float64Array[]; loops: Float64Array[]; folded: number }
+  const samples = new Map<number, Sample>();
+  const sampleAt = (t: number): Sample => {
+    let got = samples.get(t);
+    if (got) return got;
+    const g = t === 0 ? segments[0] : (segments.find((s) => t > s.ta && t <= s.tb) ?? segments[nSeg - 1]);
+    const xy = t === g.tb && g === segments[nSeg - 1] ? g.pb : g.at((t - g.ta) / (g.tb - g.ta));
+    got = {
+      strands: c.strands.map((_, j) => (t === 1 ? driven.strands[j][driven.times.length - 1] : strandAt(g.sh, j, xy))),
+      sides: g.sh.sideVerts.map((v) => lineAt(v, xy)),
+      loops: g.spots.map((s) => close(carry(s, g.sh.tris, xy))),
+      folded: foldedCount(xy, g.sh.tris),
+    };
+    samples.set(t, got);
+    return got;
+  };
+  const faded = (t: number): number => (t === 1 ? 0 : 1 - t);
+  const bad = (a: number, b: number): boolean => {
+    const A = sampleAt(a), B = sampleAt(b);
+    const lines: Moving[] = [];
+    A.strands.forEach((f, j) => lines.push({ from: f, to: B.strands[j] }));
+    if (faded(a) > 0) A.loops.forEach((f, j) => lines.push({ from: f, to: B.loops[j] }));
+    A.sides.forEach((f, j) => lines.push({ from: f, to: B.sides[j] }));
+    return firstContact(lines) !== null;
+  };
+  let times = Array.from({ length: KNOTS }, (_, i) => i / (KNOTS - 1));
+  for (let round = 0; round < MAX_ROUNDS && times.length < MAX_KNOTS; round++) {
+    const split: number[] = [];
+    for (let k = 0; k + 1 < times.length; k++) if (bad(times[k], times[k + 1])) split.push((times[k] + times[k + 1]) / 2);
+    if (!split.length) break;
+    times = [...times, ...split.slice(0, MAX_KNOTS - times.length)].sort((a, b) => a - b);
+  }
+  const at = times.map(sampleAt);
+  lastArap.value = { vertices: nv, triangles: sheet0.tris.length / 3, foldedWaypoints, waypoints, forced, folded: at.map((a) => a.folded), touching: times.filter((t, k) => k + 1 < times.length && bad(t, times[k + 1])) };
   return {
-    name: 'arap', times, strands, loops, outline: sides,
-    fade: times.map((t, k) => (k === times.length - 1 ? 0 : 1 - t)),
+    name: 'arap', times,
+    strands: c.strands.map((_, j) => at.map((a) => a.strands[j])),
+    loops: c.loops.map((_, j) => at.map((a) => a.loops[j])),
+    outline: driven.outline.map((_, j) => at.map((a) => a.sides[j])),
+    fade: times.map(faded),
   };
 }

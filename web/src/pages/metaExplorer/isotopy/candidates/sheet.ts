@@ -294,3 +294,60 @@ export function densify(xy: Float64Array, step: number): Float64Array {
   }
   return Float64Array.from(out);
 }
+
+/** Mean value weights of the free vertices of a sheet at its own picture, as rows: neighbours and weights. */
+export interface Rows { readonly start: Int32Array; readonly nb: Int32Array; readonly w: Float64Array }
+
+export function meanValueRows(sheet: Pick<Sheet, 'xy' | 'tris' | 'nFixed'>): Rows {
+  const n = sheet.xy.length / 2, p = sheet.xy;
+  const after: Map<number, number>[] = Array.from({ length: n - sheet.nFixed }, () => new Map());
+  for (let i = 0; i < sheet.tris.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = sheet.tris[i + k];
+    if (a >= sheet.nFixed) after[a - sheet.nFixed].set(sheet.tris[i + (k + 1) % 3], sheet.tris[i + (k + 2) % 3]);
+  }
+  const start: number[] = [0], nb: number[] = [], w: number[] = [];
+  for (let f = 0; f < after.length; f++) {
+    const v = sheet.nFixed + f, ring: number[] = [];
+    let x = after[f].keys().next().value as number | undefined;
+    const first = x;
+    while (x !== undefined && ring.length <= after[f].size) {
+      ring.push(x);
+      x = after[f].get(x);
+      if (x === first) break;
+    }
+    const closed = x === first && ring.length === after[f].size && ring.length >= 3;
+    const ws: number[] = [];
+    if (closed) {
+      const m = ring.length;
+      const r = ring.map((q) => Math.hypot(p[2 * q] - p[2 * v], p[2 * q + 1] - p[2 * v + 1]));
+      // tan(half the angle at v between ring[i] and ring[i + 1])
+      const tanHalf = ring.map((q, i) => {
+        const q2 = ring[(i + 1) % m];
+        const ax = p[2 * q] - p[2 * v], ay = p[2 * q + 1] - p[2 * v + 1], bx = p[2 * q2] - p[2 * v], by = p[2 * q2 + 1] - p[2 * v + 1];
+        return (ax * by - ay * bx) / (r[i] * r[(i + 1) % m] + ax * bx + ay * by);
+      });
+      for (let i = 0; i < m; i++) ws.push((tanHalf[(i + m - 1) % m] + tanHalf[i]) / r[i]);
+    } else ring.forEach(() => ws.push(1));
+    const sum = ws.reduce((a, b) => a + b, 0);
+    ring.forEach((q, i) => { nb.push(q); w.push(ws[i] / sum); });
+    start.push(nb.length);
+  }
+  return { start: Int32Array.from(start), nb: Int32Array.from(nb), w: Float64Array.from(w) };
+}
+
+/** Gauss-Seidel on the free vertices, the constrained ones held where xy has them; returns the sweeps used. */
+export function relax(rows: Rows, nFixed: number, xy: Float64Array, tol: number): number {
+  const nf = rows.start.length - 1;
+  for (let it = 1; it <= 20000; it++) {
+    let moved = 0;
+    for (let f = 0; f < nf; f++) {
+      let sx = 0, sy = 0;
+      for (let e = rows.start[f]; e < rows.start[f + 1]; e++) { const q = rows.nb[e], w = rows.w[e]; sx += w * xy[2 * q]; sy += w * xy[2 * q + 1]; }
+      const v = nFixed + f;
+      moved = Math.max(moved, Math.abs(sx - xy[2 * v]), Math.abs(sy - xy[2 * v + 1]));
+      xy[2 * v] = sx; xy[2 * v + 1] = sy;
+    }
+    if (moved < tol) return it;
+  }
+  return 20000;
+}
