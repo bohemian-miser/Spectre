@@ -13,17 +13,17 @@ import type { Border, State } from '../period/period';
 import { TypeIcon } from '../strongHarmonics/SupertilePicture';
 import { POINTS, drawnOf, offsetsOf, pathOf } from './model';
 
-const corner = (j: number): [number, number] => [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)];
+export const corner = (j: number): [number, number] => [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)];
 
 /** Where a point of the neighbour's own drawing lies when its side jj is glued onto side j: turned, then half a turn about the side's middle. */
-function across(j: number, jj: number): (x: number, y: number) => [number, number] {
+export function across(j: number, jj: number): (x: number, y: number) => [number, number] {
   const a = ((j - jj) * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
   const p = corner(j), q = corner(j + 1), mx = p[0] + q[0], my = p[1] + q[1];
   return (x, y) => [mx - (c * x - s * y), my - (s * x + c * y)];
 }
 
 /** Path data of a metatile's lines (as `drawnOf` lists them), split into those in `lit` and the rest, each point moved by `at`. */
-function lines(b: Border, lit: ReadonlySet<number>, at: (x: number, y: number) => [number, number]): { rest: string; on: string } {
+export function lines(b: Border, lit: ReadonlySet<number>, at: (x: number, y: number) => [number, number]): { rest: string; on: string } {
   const d = drawMetatile(b.perEdge, drawnOf(b).lines, POINTS);
   const rest: number[][] = [], on: number[][] = [];
   for (let l = 0; l * 2 * POINTS < d.paths.length; l++) {
@@ -40,8 +40,8 @@ function lineAt(b: Border, j: number, k: number): number {
   return drawnOf(b).lows.indexOf(low);
 }
 
-const hexPoints = (at: (x: number, y: number) => [number, number]): string => [0, 1, 2, 3, 4, 5].map((j) => { const [x, y] = at(...corner(j)); return `${x.toFixed(4)},${(-y).toFixed(4)}`; }).join(' ');
-const same = (x: number, y: number): [number, number] => [x, y];
+export const hexPoints = (at: (x: number, y: number) => [number, number]): string => [0, 1, 2, 3, 4, 5].map((j) => { const [x, y] = at(...corner(j)); return `${x.toFixed(4)},${(-y).toFixed(4)}`; }).join(' ');
+export const same = (x: number, y: number): [number, number] => [x, y];
 
 function Glued({ T, j, x, g, state }: { T: HexType; j: number; x: EdgeInspection; g: GluedEdge; state: State }): JSX.Element {
   const U = g.neighbour.type, jj = g.neighbour.edge, move = useMemo(() => across(j, jj), [j, jj]);
