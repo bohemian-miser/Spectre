@@ -19,6 +19,7 @@ import { LevelGrid, type GridMarks, type GridTile } from '../components/hierarch
 import { drawMetatile } from '../lib/hierarchy/metatileDrawing';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { DepokePair } from '../lib/hierarchy/depoke';
+import { EdgeInspector } from './depoke/EdgeInspector';
 import type { FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
 import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
 import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
@@ -122,6 +123,12 @@ function PairMarks({ state, pairs, picked }: { state: Border; pairs: readonly De
   );
 }
 
+/** Side j of the hexagon, drawn heavy. */
+function SideMark({ j }: { j: number }): JSX.Element {
+  const a = [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)], b = [Math.cos(((j + 1) * Math.PI) / 3), Math.sin(((j + 1) * Math.PI) / 3)];
+  return <path className="dp-side" data-testid="dp-side-mark" d={`M${a[0].toFixed(4)} ${(-a[1]).toFixed(4)}L${b[0].toFixed(4)} ${(-b[1]).toFixed(4)}`} />;
+}
+
 /** A step's morph at time s, over a hexagon whose own lines are left out. */
 function MorphPaths({ tw, s }: { tw: Tween; s: number }): JSX.Element {
   const p = tweenPaths(tw, s);
@@ -167,6 +174,8 @@ export default function DepokePage(): JSX.Element {
   const [size, setSize] = useState(110);
   const [focus, setFocus] = useState<{ type: HexType; level: number } | null>(null);
   const [pairIndex, setPairIndex] = useState(0);
+  /** The side of the opened metatile inspected, or none. */
+  const [side, setSide] = useState<number | null>(null);
   const [depoked, setDepoked] = useState(first.depoked);
   const [follow, setFollow] = useState(false);
   /** The board's trail, for the circuit tapped, and where the view is, for the Explorer link. */
@@ -353,9 +362,13 @@ export default function DepokePage(): JSX.Element {
   const pick = Math.min(pairIndex, Math.max(0, focusRemoved.length - 1));
   const pair = focusRemoved[pick] ?? null;
   useEffect(() => { setPairIndex(0); }, [focus?.type, focus?.level, iter]);
+  /** Every type at the opened cell's level and the iteration shown, for the side inspected. */
+  const focusAll = useMemo(() => (focusRun ? Object.fromEntries(HEX_TYPES.map((T) => [T, stateAt(focusRun, iter, T)])) as unknown as State : null), [focusRun, iter]);
   const focusStep = focus ? morphing(focus.level) : null;
   const focusTween = focus && focusStep !== null ? tweenAt(focus.type, focus.level, focusStep) : null;
   const pickPair = (x: number, y: number): void => {
+    // the side the tap is nearest the middle of, away from the centre
+    if (Math.hypot(x, y) > 0.45) setSide(Math.floor(((Math.atan2(y, x) / (Math.PI / 3)) % 6 + 6) % 6));
     if (!focusState || focusRemoved.length === 0) return;
     const st = focusState, o = offsetsOf(st.perEdge);
     let best = -1, bestD = 0.08;
@@ -448,6 +461,7 @@ export default function DepokePage(): JSX.Element {
                 <TileSvg tile={{ perEdge: [0, 0, 0, 0, 0, 0], lines: [] }} label={`${focus.type} ${levelName(focus.level)}, a step`}><MorphPaths tw={focusTween} s={s} /></TileSvg>
               ) : (
                 <TileSvg tile={drawnOf(focusState)} lit={focusRemoved.length ? linesThrough(focusState, focusRemoved) : null} label={`${focus.type} ${levelName(focus.level)}`} onClick={pickPair}>
+                  {side !== null ? <SideMark j={side} /> : null}
                   <PairMarks state={focusState} pairs={focusRemoved} picked={pick} />
                 </TileSvg>
               )}
@@ -481,6 +495,12 @@ export default function DepokePage(): JSX.Element {
               ) : <p className="cl-note" data-testid="dp-no-pairs">No pair comes off this metatile in the next step.</p>}
             </div>
           </div>
+          <div className="cl-pathpick dp-sides" role="group" aria-label="Side to inspect">
+            <span>Side</span>
+            {[0, 1, 2, 3, 4, 5].map((j) => <button key={j} type="button" data-testid={`dp-side-${j}`} aria-pressed={side === j} onClick={() => setSide(side === j ? null : j)}>{j}</button>)}
+            {side === null ? <span className="cl-note">tap a side of the hexagon to see everything that can lie across it</span> : null}
+          </div>
+          {side !== null && focusAll ? <EdgeInspector state={focusAll} type={focus.type} side={side} /> : null}
         </section>
       ) : null}
 
