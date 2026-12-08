@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstRepeat, type LevelItem } from '../repeats';
+import { firstRepeat, shownLevel, type LevelItem } from '../repeats';
 
 /** Levels 0, 1, 2, … whose types fall in the groups given: groups[level] names what every type at that level is the same as. */
 const made = (groups: readonly string[], types = ['A', 'B', 'C']): LevelItem[] =>
@@ -27,5 +27,16 @@ describe('the first column that repeats an earlier one', () => {
     const items = made(['a', 'b', 'c', 'b']);
     expect(firstRepeat(items.map((c) => (c.level === 3 && c.type === 'B' ? { ...c, sameAs: c.key } : c)))).toBeNull();
     expect(firstRepeat(items.filter((c) => !(c.level === 3 && c.type === 'C')))).toBeNull();
+  });
+});
+
+describe('the column a level is shown in', () => {
+  it('is its own up to the last column, and above it the column of the last period that it repeats', () => {
+    // levels 0 1 2 3: a b c b; the table stops at 3, which is 1 again
+    const r = firstRepeat(made(['a', 'b', 'c', 'b']));
+    expect([0, 1, 2, 3, 4, 5, 6, 7].map((l) => shownLevel(l, r))).toEqual([0, 1, 2, 3, 2, 3, 2, 3]);
+    const every = firstRepeat(made(['a', 'b', 'b']));
+    expect([0, 1, 2, 3, 9].map((l) => shownLevel(l, every))).toEqual([0, 1, 2, 2, 2]);
+    expect(shownLevel(9, null)).toBe(9);
   });
 });

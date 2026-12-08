@@ -223,6 +223,8 @@ scope.onmessage = (event) => {
         view: tile ? { chain: worldChainOf(engine.chain, tile.node), exact: tile.exact } : null,
         trace: line ? { chain: worldChainOf(engine.firstChain, line.node), seed: traceSeedOf(engine.borders, line) } : null,
       });
+    } else if (m.type === 'lit') {
+      post({ type: 'lit', id: m.id, trail: follower?.has() ? follower.state().id : 0, lines: follower?.litLines(engine.highestCached()) ?? [] });
     } else if (m.type === 'clearTrail') {
       follower?.clear();
       postTrail();

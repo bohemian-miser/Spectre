@@ -12,6 +12,7 @@ import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, t
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
 import { VERTEX_FLOATS, type MetaEngine } from './engine';
+import type { CacheLit } from './protocol';
 import { fromXf, toXf, xfX, xfY, type Xf } from './local';
 
 export interface TrailLevel {
@@ -98,6 +99,16 @@ export class Follower {
   }
 
   has(): boolean { return this.trail !== null; }
+
+  /** The lines of the metatiles of each level up to `highest` that the trail passes through (`Trail.linesByLevel`). */
+  litLines(highest: number): CacheLit[] {
+    const out: CacheLit[] = [];
+    if (!this.trail) return out;
+    for (const [level, byType] of this.trail.linesByLevel(highest)) {
+      for (const [type, lows] of byType) out.push({ level, type, lows: [...lows].sort((a, b) => a - b) });
+    }
+    return out;
+  }
 
   /** The trail over the given supertiles of a level, and its head there. */
   level(level: number, placed: readonly Placed[]): TrailLevel {

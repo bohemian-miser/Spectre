@@ -46,3 +46,13 @@ export function firstRepeat(items: readonly LevelItem[]): Repeat | null {
   }
   return null;
 }
+
+/**
+ * The column a level is shown in when the table stops at `repeat.level`:
+ * the level itself up to there, and above it the level of the last period
+ * shown that it repeats.
+ */
+export function shownLevel(level: number, repeat: Repeat | null): number {
+  if (!repeat || level <= repeat.level) return level;
+  return repeat.level - ((((repeat.level - level) % repeat.period) + repeat.period) % repeat.period);
+}

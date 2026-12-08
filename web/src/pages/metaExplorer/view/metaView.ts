@@ -25,7 +25,7 @@ import { SCALE } from '../shape';
 import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
-import type { FromWorker, ToWorker, TrailMessage } from './protocol';
+import type { CacheLit, FromWorker, ToWorker, TrailMessage } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
@@ -163,6 +163,8 @@ export interface Place {
 }
 /** The least time between two requests for the place, in milliseconds. */
 const PLACE_MS = 300;
+/** The least time between two requests for the lit lines of the cached metatiles, in milliseconds. */
+const LIT_MS = 250;
 
 /** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
 export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
@@ -262,6 +264,13 @@ export class MetaView {
   private placeId = 0;
   private placeAt = 0;
   private placeTimer = 0;
+  private onLit: ((lit: readonly CacheLit[] | null) => void) | null = null;
+  /** The trail and cache the lit lines were last asked for, whether an answer is awaited, and when. */
+  private litKey = '';
+  private litAsked = false;
+  private litId = 0;
+  private litAt = 0;
+  private litTimer = 0;
   private readonly observer: ResizeObserver;
   private readonly stop: (() => void)[] = [];
 
@@ -311,6 +320,8 @@ export class MetaView {
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
     this.placeKey = ''; this.placeAsked = null;
     this.onPlace?.(null);
+    this.litKey = ''; this.litAsked = false;
+    this.onLit?.(null);
     this.onCache([]);
     const w = new Worker(new URL('./meta.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
@@ -351,6 +362,30 @@ export class MetaView {
   clearTrail(): void { this.send({ type: 'clearTrail' }); }
   /** Hear where the view is, each time it has changed: null while it is not known. */
   setPlaceListener(fn: ((p: Place | null) => void) | null): void { this.onPlace = fn; }
+
+  /** Hear which lines of the cached metatiles the trail passes through, each time that changes: null with no trail. */
+  setLitListener(fn: ((lit: readonly CacheLit[] | null) => void) | null): void {
+    this.onLit = fn;
+    this.litKey = '';
+    this.askLit();
+  }
+
+  /** Ask the worker for the lit lines, if the trail or the cache has changed since the last answer; not more often than `LIT_MS`. */
+  private askLit(): void {
+    if (!this.onLit || this.litAsked || !this.worker) return;
+    const t = this.trail;
+    const key = t ? `${t.id}|${t.status}|${t.lines}|${t.tau[0]}|${t.tau[1]}|${this.cached.length}` : '';
+    if (key === this.litKey) return;
+    const wait = this.litAt + LIT_MS - performance.now();
+    if (wait > 0) {
+      if (!this.litTimer) this.litTimer = window.setTimeout(() => { this.litTimer = 0; this.askLit(); }, wait);
+      return;
+    }
+    this.litKey = key;
+    this.litAt = performance.now();
+    this.litAsked = true;
+    this.send({ type: 'lit', id: ++this.litId });
+  }
 
   /** Ask the worker where the view is, if it has changed since the last answer; not more often than `PLACE_MS`. */
   private askPlace(): void {
@@ -446,9 +481,15 @@ export class MetaView {
       }
     } else if (m.type === 'trail') {
       this.takeTrail(m);
+    } else if (m.type === 'lit') {
+      if (m.id === this.litId) {
+        this.litAsked = false;
+        this.onLit?.(m.trail === 0 ? null : m.lines);
+      }
     } else {
       this.error = m.error;
     }
+    this.askLit();
     this.invalidate();
   }
 
@@ -930,6 +971,7 @@ export class MetaView {
   dispose(): void {
     cancelAnimationFrame(this.raf);
     window.clearTimeout(this.placeTimer);
+    window.clearTimeout(this.litTimer);
     window.clearTimeout(this.later);
     this.observer.disconnect();
     for (const s of this.stop) s();

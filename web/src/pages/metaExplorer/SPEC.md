@@ -362,6 +362,17 @@ kept, a drag pauses it, the zoom stays with the wheel.
   strands (`view/followEngine.ts`), cut at the start and the head and placed
   by the same two maps; the shader mixes them by t as it does the strands.
 
+- **The cached metatiles.** With the panel open, each metatile in it
+  draws the lines the trail passes through, in at least one supertile of
+  its type and level, in the trail's colour, and the rest faded
+  (`Trail.linesByLevel`). They are found from the top: at the record's
+  level they are the record's lines, and above it the lines those are
+  pieces of. Below, a line the trail covers end to end is taken apart into
+  its child lines by the substitution alone (the route through its
+  parent); one it covers only in part, at the head or the tail, by its lit
+  runs (`litIn`). A level past the panel's last column is lit in the
+  column it repeats (`shownLevel`).
+
 The view cannot follow past the reach of the layouts (§6, Reach): the pan
 stops there, and the walk with it once its head's supertile is not laid
 out.
@@ -418,7 +429,7 @@ The tests compare points on the curves.
 | `tiling.ts` | `MetaTiling(chain, borders, samples)`: `tiles(level, …)`, `morph(level)` → `MorphLevel` (`near`, `sim`, `back`), `keep` |
 | `scene.ts` | `Camera`, `split`, `scaleAt`, `fadeAt`, `frameAt`, `fromMaterial`, `toMaterial`, `zoomTo`, `pan`; `AnchoredCamera` with `anchored`, `resolve`, `zoomAnchored`, `panAnchored`, `reanchor` |
 | `strandId.ts` | `strandId`: the circuit a line belongs to, or open |
-| `follow.ts` | `next`, `up`, `down`, `seat`, `posAt`; `Trail`: `advance`, `headAt`, `litIn`, `hold`, `status` |
+| `follow.ts` | `next`, `up`, `down`, `seat`, `posAt`; `Trail`: `advance`, `headAt`, `litIn`, `linesByLevel`, `hold`, `status` |
 | `explorerLink.ts` | `worldChainOf`, `explorerZoomLevel`, `traceSeedOf`, `metaExplorerHref`: the view as a link to the Explorer |
 | `check.ts` | `leastArea`, `leastMeshArea`, `outlineAt`, `inside` |
 | `line.ts` | the infinite line's rule, combination and a chain |

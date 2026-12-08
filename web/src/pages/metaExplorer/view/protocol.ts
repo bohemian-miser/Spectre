@@ -1,6 +1,6 @@
 /** Messages between the page and `meta.worker.ts`. */
 import type { Pt } from '../scene';
-import type { WorldChain } from '../../../core';
+import type { HexType, WorldChain } from '../../../core';
 import type { TrailStatus } from '../follow';
 import type { CachedMetatile, Instance, PackedMesh, Recoloured, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
@@ -20,7 +20,12 @@ export type ToWorker =
   | { readonly type: 'walk'; readonly seq: number; readonly level: number; readonly amount: number; readonly hold: number | null }
   | { readonly type: 'clearTrail' }
   /** Where the view is, for a link to the Explorer: the camera as in `view`. Answered with `where`. */
-  | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt; readonly unit: number };
+  | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt; readonly unit: number }
+  /** The lines of the cached metatiles the trail passes through. Answered with `lit`. */
+  | { readonly type: 'lit'; readonly id: number };
+
+/** The lines of the level-`level` metatile of a type that the trail passes through, each by its lower border position. */
+export interface CacheLit { readonly level: number; readonly type: HexType; readonly lows: readonly number[] }
 
 /** The trail as far as it has been walked, over the levels the page holds, in those levels' frames. */
 export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] };
@@ -55,4 +60,6 @@ export type FromWorker =
    * null if out of reach. `trace`: the tile the trail starts on as a world, and the Explorer's trace seed in it; null with no trail.
    */
   | { readonly type: 'where'; readonly id: number; readonly view: { readonly chain: WorldChain; readonly exact: boolean } | null; readonly trace: { readonly chain: WorldChain; readonly seed: readonly [number, number, number, number] } | null }
+  /** `trail`: the id of the trail the lines are of, 0 with no trail. */
+  | { readonly type: 'lit'; readonly id: number; readonly trail: number; readonly lines: readonly CacheLit[] }
   | { readonly type: 'error'; readonly error: string };
