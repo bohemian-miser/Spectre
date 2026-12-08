@@ -1,0 +1,17 @@
+/* Circuit (pages/CircuitPage.tsx); the header is climb.css */
+.cv-board { display: block; width: 100%; height: min(72vh, 720px); min-height: 300px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); touch-action: none; cursor: grab; }
+.cv-board:active { cursor: grabbing; }
+.cv-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.88rem; }
+.cv-controls button { font: inherit; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; background: var(--panel); color: var(--text); cursor: pointer; }
+.cv-controls button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
+.cv-controls button:disabled { opacity: 0.45; cursor: default; }
+.cv-budget input { width: 8em; margin: 0 4px; font: 12px/1.5 var(--mono); }
+.cv-status { font: 12px/1.5 var(--mono); color: var(--muted); }
+.cv-stats { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; font-size: 0.88rem; }
+.cv-stats div { display: flex; gap: 6px; align-items: baseline; }
+.cv-stats dt { color: var(--muted); }
+.cv-stats dd { margin: 0; font-family: var(--mono); overflow-wrap: anywhere; }
+.cv-harmonic p { margin: 0 0 6px; font-size: 0.88rem; }
+.cv-thumbs { display: flex; gap: 8px; margin: 0; padding: 0 0 4px; list-style: none; overflow-x: auto; }
+.cv-thumb { display: grid; justify-items: center; flex: none; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font: 11px/1.5 var(--mono); }
+.cv-thumb[data-strong='true'] b { color: var(--accent); }

@@ -44,7 +44,7 @@ import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName, cycleFrom } from './circuitName';
 import { depokedLines } from '../../../lib/hierarchy/depoke';
-import { NeighbourDependent, depokedTiles } from '../../../lib/hierarchy/tileCount';
+import { circuitTilesInTiling, type Tiling } from '../../../lib/hierarchy/tileCount';
 import { frameOffset } from './track';
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
@@ -59,15 +59,15 @@ export const VERTEX_FLOATS = 11;
 /**
  * The circuit a depoked line is on, as `MetaEngine.climbCircuit` finds it:
  * closed at a level with its tiles fully expanded (a decimal string, as
- * the count is a BigInt), closed with a count that depends on neighbours,
- * open (it closes on no chain), or still being climbed.
+ * the count is a BigInt), open (it closes on no chain), or still being climbed.
  */
 export type CircuitStat =
-  | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string }
-  | { readonly kind: 'neighbour'; readonly closesAt: number }
+  | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string; readonly at: CircuitAt }
   | { readonly kind: 'open' }
   /** Still being climbed: not closed below level `above`. */
   | { readonly kind: 'climbing'; readonly above: number };
+/** A line of a closed circuit, one level below the level it closes at: the chain, the slots of its supertile's links up to the chain (lowest first) and its border position. */
+export interface CircuitAt { readonly chain: ChainSpec; readonly level: number; readonly node: readonly number[]; readonly a: number }
 /** To tell circuits apart, borders are worked out one level past the first with more crossings than this. */
 export const ID_BUDGET = 8000;
 /** A drawn curve is within about this many pixels of the true one. */
@@ -122,11 +122,12 @@ export interface PackedMesh {
   readonly verts: Float32Array;
   /** Six per segment. */
   readonly index: Uint32Array;
-  /** In segments, in drawing order: child edges inside, circuits closed inside, the supertile's edges, strands. */
+  /** In segments, in drawing order: child edges inside, circuits closed inside, the supertile's edges, strands, and turns that end on a strand (`packDepoked`). */
   readonly inner: Range;
   readonly loops: Range;
   readonly outline: Range;
   readonly strands: Range;
+  readonly turns: Range;
   /** Lines with a colour: strands first, then circuits closed inside. */
   readonly strandCount: number;
   readonly loopCount: number;
@@ -244,16 +245,24 @@ export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh 
   const loops = range(() => c.loops.forEach((l, j) => lineSegs(l, c.strands.length + j)));
   const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
   const strands = range(() => c.strands.forEach((l, j) => lineSegs(l, j)));
-  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: c.strands.length, loopCount: c.loops.length, piece, buildMs };
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, turns: { start: n, count: 0 }, strandCount: c.strands.length, loopCount: c.loops.length, piece, buildMs };
 }
+
+/** Where a turn of a depoked cluster goes at t = 1 (`MetaEngine.turnTargets`): a point of the supertile's frame, and whether a depoked line is joined there. */
+export interface TurnTarget { readonly x: number; readonly y: number; readonly line: boolean }
 
 /**
  * Segments of a cluster drawn from the stable metatiles: its edges as
  * `packMesh` has them, and the lines of `depokeCluster`. A line's colour is
  * that of the line it is part of in `follow`, strands then loops; its piece
  * number is its own place in the list, one per stable child line.
+ *
+ * A turn with a target (by its index in `d.follow.loops`) shrinks to that
+ * point by t = 1: one that ends where a depoked line across the side is
+ * joined is part of that line and is drawn as a strand is (`turns`), the
+ * others fade with the circuits.
  */
-export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, buildMs = 0): PackedMesh {
+export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, buildMs = 0, targets: ReadonlyMap<number, TurnTarget> = new Map()): PackedMesh {
   let segs = c.inner.length / 2;
   for (const s of c.sides) segs += s.length - 1;
   for (const l of [...d.strands, ...d.loops]) segs += l.from.length / 2 - 1;
@@ -277,20 +286,24 @@ export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, bui
     n++;
   };
   let ordinal = 0;
+  const targetOf = (l: DepokedLine): TurnTarget | undefined => (l.pick.loop ? targets.get(l.pick.index) : undefined);
   const lines = (list: readonly DepokedLine[]): void => list.forEach((l) => {
     const m = l.from.length / 2 - 1, span = l.pick.f1 - l.pick.f0;
+    const goal = targetOf(l);
+    const to = goal ? l.to.map((_, k) => (k & 1 ? goal.y : goal.x)) : l.to;
     for (let k = 0; k + 1 < l.starts.length; k++, ordinal++) for (let i = l.starts[k]; i < l.starts[k + 1]; i++) {
       picks.set([l.pick.loop ? 1 : 0, l.pick.index, l.pick.f0 + (span * i) / m, l.pick.f0 + (span * (i + 1)) / m], 4 * n);
       piece[n] = ordinal;
-      seg(l.from, l.to, i, i + 1, l.colour);
+      seg(l.from, to, i, i + 1, l.colour);
     }
   });
   const range = (fill: () => void): Range => { const start = n; fill(); return { start, count: n - start }; };
   const inner = range(() => { for (let i = 0; i < c.inner.length; i += 2) seg(c.from, c.to, c.inner[i], c.inner[i + 1], -1); });
-  const loops = range(() => lines(d.loops));
+  const loops = range(() => lines(d.loops.filter((l) => !targetOf(l)?.line)));
   const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
   const strands = range(() => lines(d.strands));
-  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: d.follow.strands.length, loopCount: d.follow.loops.length, piece, picks, buildMs };
+  const turns = range(() => lines(d.loops.filter((l) => targetOf(l)?.line)));
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, turns, strandCount: d.follow.strands.length, loopCount: d.follow.loops.length, piece, picks, buildMs };
 }
 
 /** A colour for a closed circuit: the same for every line of it, different for most others. */
@@ -337,7 +350,15 @@ export interface CachedMetatile {
 }
 
 type Record = Omit<CachedMetatile, 'sameAs' | 'mirrorOf'>;
-interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array; readonly depoked: DepokedCluster | null }
+interface Local {
+  readonly L: number;
+  readonly mesh: PackedMesh;
+  readonly lines: Pick<MorphCluster, 'strands' | 'loops'>;
+  readonly ends: Int32Array;
+  readonly depoked: DepokedCluster | null;
+  /** In the Depoked mode: the mesh again, with turns drawn to the given targets (`packDepoked`). */
+  readonly repack: ((key: string, targets: ReadonlyMap<number, TurnTarget>) => PackedMesh) | null;
+}
 
 export class MetaEngine {
   /** The chain the layouts are built out from. It moves with the camera (`reroot`). */
@@ -357,6 +378,10 @@ export class MetaEngine {
   private readonly circuits = new Map<string, string>();
   cam: AnchoredCamera;
   private readonly locals = new Map<string, Local>();
+  /** Meshes of the Depoked mode drawn for the supertiles round a placed one (`meshOf`), by key. */
+  private readonly variants = new Map<string, PackedMesh>();
+  /** By level and placed key: the key of the mesh it is drawn with. */
+  private readonly meshKeys = new Map<number, Map<string, { key: string; targets: ReadonlyMap<number, TurnTarget> }>>();
   private readonly placed = new Map<number, Map<string, Instance>>();
   private readonly counts: number[] = [];
   private tracked: { cam: AnchoredCamera; out: Tracks } | null = null;
@@ -452,6 +477,7 @@ export class MetaEngine {
     this.joins = r.chain.top;
     this.tiling = new MetaTiling(r.chain, this.borders, 1, false, this.geometry());
     this.placed.clear();
+    this.meshKeys.clear();
     this.tracked = null;
     this.roots++;
     return true;
@@ -523,6 +549,8 @@ export class MetaEngine {
     this.straight = on;
     this.samples = this.options.samples ?? (on ? 1 : lineSamples(this.drawnFor));
     this.locals.clear();
+    this.variants.clear();
+    this.meshKeys.clear();
     this.cacheChanged = true;
     return true;
   }
@@ -537,6 +565,8 @@ export class MetaEngine {
     this.tracked = null;
     // the two modes colour different lines: every supertile is placed again
     this.placed.clear();
+    this.variants.clear();
+    this.meshKeys.clear();
     this.cacheChanged = true;
     return true;
   }
@@ -547,6 +577,8 @@ export class MetaEngine {
     this.drawnFor = size;
     this.samples = this.options.samples ?? (this.straight ? 1 : lineSamples(size));
     this.locals.clear();
+    this.variants.clear();
+    this.meshKeys.clear();
     this.cacheChanged = true;
     return true;
   }
@@ -576,14 +608,16 @@ export class MetaEngine {
     if (!l) {
       const started = performance.now();
       // in the Depoked mode nothing here reads the full metatiles: each level is built from the depoked level below
-      let mesh: PackedMesh, depoked: DepokedCluster | null = null, lines: Pick<MorphCluster, 'strands' | 'loops'>;
+      let mesh: PackedMesh, depoked: DepokedCluster | null = null, repack: Local['repack'] = null, lines: Pick<MorphCluster, 'strands' | 'loops'>;
       let perEdge: readonly number[], end: (pos: number) => { j: number; i: number };
       if (this.depoke) {
         const d = this.depokedLevels();
         const source = d.source(L);
         const dc = localCluster(source, L, type, this.samples, this.straight, d.spacing(L, type));
         depoked = depokeCluster(dc, d.above(L, type), this.straight, source.composition(L, type));
-        mesh = packDepoked(key, dc, depoked);
+        const it = depoked;
+        mesh = packDepoked(key, dc, it);
+        repack = (k, targets) => packDepoked(k, dc, it, 0, targets);
         lines = depoked.follow;
         perEdge = d.state(L + 1)[type].perEdge;
         const o = offsetsOf(perEdge);
@@ -601,7 +635,7 @@ export class MetaEngine {
         const x = end(st.ends!.p), y = end(st.ends!.q);
         ends.push(x.j, x.i, y.j, y.i);
       }
-      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: lines.strands, loops: lines.loops }, ends: Int32Array.from(lines.strands, (st) => st.ends!.p), depoked };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: lines.strands, loops: lines.loops }, ends: Int32Array.from(lines.strands, (st) => st.ends!.p), depoked, repack };
       this.records.set(key, { key, type, level: L + 1, perEdge: [...perEdge], lines: ends, loops: lines.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
@@ -612,6 +646,89 @@ export class MetaEngine {
   }
 
   mesh(L: number, type: HexType): PackedMesh { return this.local(L, type).mesh; }
+
+  /**
+   * The mesh a placed level-(L + 1) supertile is drawn with: its type's, or
+   * in the Depoked mode, where its turns end at t = 1 depends on the
+   * supertiles round it (`turnTargets`), the type's mesh with those targets.
+   */
+  meshOf(L: number, p: Placed): PackedMesh {
+    const { key, targets } = this.drawnAs(L, p), l = this.local(L, p.node.type);
+    if (key === l.mesh.key) return l.mesh;
+    let m = this.variants.get(key);
+    if (!m) this.variants.set(key, (m = l.repack!(key, targets)));
+    return m;
+  }
+
+  meshKeyOf(L: number, p: Placed): string { return this.drawnAs(L, p).key; }
+
+  /** The turns of a placed supertile, by index in `followLines(L, type).loops`, that end elsewhere at t = 1 than its type's mesh has them, and where. */
+  turnsOf(L: number, p: Placed): ReadonlyMap<number, TurnTarget> { return this.drawnAs(L, p).targets; }
+
+  private drawnAs(L: number, p: Placed): { key: string; targets: ReadonlyMap<number, TurnTarget> } {
+    let level = this.meshKeys.get(L);
+    if (!level) this.meshKeys.set(L, (level = new Map()));
+    let out = level.get(p.key);
+    if (!out) {
+      const base = this.meshKey(L, p.node.type);
+      const targets = this.depoke ? this.turnTargets(L, p.node) : new Map<number, TurnTarget>();
+      const key = targets.size === 0 ? base : `${base}|${[...targets].map(([i, g]) => `${i}:${g.x.toFixed(6)},${g.y.toFixed(6)},${g.line ? 1 : 0}`).join(';')}`;
+      level.set(p.key, (out = { key, targets }));
+    }
+    return out;
+  }
+
+  /**
+   * Where each turn of a level-(L + 1) supertile ends at t = 1, by its index
+   * in `follow.loops`, in the supertile's frame. A turn given up at a pair
+   * is a U-turn into the supertile across the pair's side; that one has
+   * taken the pair in, joining two of its lines there. Where it joined
+   * two parts of a depoked line, the turn shrinks to the point where the
+   * two meet, so that the line stays one curve while its parts close up;
+   * where the joined run is itself a turn given up later, to where that one
+   * goes, and so on. Turns that end on a run the joins close go to its point
+   * and fade with it. A turn whose supertile across gave up a turn at the
+   * same pair (the two close on each other) keeps its own place.
+   */
+  turnTargets(L: number, node: Node): Map<number, TurnTarget> {
+    const out = new Map<number, TurnTarget>();
+    const d = this.local(L, node.type).depoked;
+    if (!d) return out;
+    for (const [index, start] of d.turns) {
+      const g = this.landing(L, node, start);
+      if (g) out.set(index, g);
+    }
+    return out;
+  }
+
+  /** Where the crossing taken off at composed position x of a placed supertile is at t = 1, as the supertile across draws it, in this one's frame. */
+  private landing(L: number, node: Node, x: number): TurnTarget | null {
+    const composed = this.depokedLevels().composed(L);
+    const here = composed[node.type].perEdge, o = offsetsOf(here);
+    let j = 0;
+    while (x >= o[j + 1]) j++;
+    const nb = across(this.chain, L + 1, node, j);
+    if (!nb) return null;
+    const there = this.local(L, nb.node.type).depoked!;
+    const y = offsetsOf(composed[nb.node.type].perEdge)[nb.edge] + here[j] - 1 - (x - o[j]);
+    const m = there.meets.get(y);
+    if (!m) return null;
+    let g: TurnTarget | null;
+    if (m.kind === 'turn') {
+      // that run was given up at a later step than this pair, at another pair: it goes where that one does
+      const s = there.turns.get(m.index)!;
+      g = s === y || this.depokedLevels().above(L, nb.node.type).partner[s] === y ? null : this.landing(L, nb.node, s);
+    } else g = { x: m.x, y: m.y, line: m.kind === 'line' };
+    if (!g) return null;
+    // the supertile across, in this one's frame: its corner nb.edge + 1 is this one's corner j, its corner nb.edge this one's j + 1
+    const a = this.local(L, node.type).depoked!.corners, b = there.corners;
+    const a0 = 2 * j, a1 = 2 * ((j + 1) % 6), b0 = 2 * nb.edge, b1 = 2 * ((nb.edge + 1) % 6);
+    // z ↦ k·(z − B1) + A0, k = (A1 − A0) / (B0 − B1)
+    const nx = a[a1] - a[a0], ny = a[a1 + 1] - a[a0 + 1], dx = b[b0] - b[b1], dy = b[b0 + 1] - b[b1 + 1], den = dx * dx + dy * dy;
+    const kr = (nx * dx + ny * dy) / den, ki = (ny * dx - nx * dy) / den;
+    const px = g.x - b[b1], py = g.y - b[b1 + 1];
+    return { x: kr * px - ki * py + a[a0], y: ki * px + kr * py + a[a0 + 1], line: g.line };
+  }
 
   /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
   lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
@@ -672,7 +789,7 @@ export class MetaEngine {
    * one that does not close within the climb is drawn as open.
    */
   private depokedInstance(L: number, p: Placed): Instance {
-    const { mesh, lines } = this.local(L, p.node.type);
+    const { lines } = this.local(L, p.node.type), mesh = this.meshOf(L, p);
     const src = this.followSource();
     const node = this.toFirst(L + 1, p.node);
     const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
@@ -714,9 +831,8 @@ export class MetaEngine {
    * closes on no chain. Until then `stat` is null and `at` is where it has
    * got to.
    *
-   * A closed circuit's tiles fully expanded are the exact counts of its
-   * lines one level below (`depokedTiles`), once round; a level whose counts
-   * depend on what lies across a pair (`NeighbourDependent`) gives none.
+   * A closed circuit's tiles fully expanded are counted in this tiling
+   * (`closedCircuit`).
    */
   climbCircuit(from: Pos, links: number): { at: Pos; stat: CircuitStat | null } {
     const src = this.followSource();
@@ -734,17 +850,25 @@ export class MetaEngine {
     return { at, stat: null };
   }
 
+  /**
+   * A closed circuit's tiles: its depoked lines one level below where it
+   * closes, once round, counted in this tiling (`circuitTilesInTiling`):
+   * every turn a line takes in is counted in the supertile that lies across
+   * here, so the count is exact even where the neighbours that could lie
+   * across hold turns of different counts.
+   */
   private closedCircuit(src: StrandSource, line: Line): CircuitStat {
     const cycle = cycleFrom(src, line, Infinity)!;
-    try {
-      const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
-      let tiles = 0n;
-      for (const l of cycle) tiles += counts[l.node.type][l.a];
-      return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString() };
-    } catch (e) {
-      if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
-      throw e;
-    }
+    const chain = this.firstChain;
+    const tiling: Tiling<Node> = {
+      key: nodeKey,
+      type: (n) => n.type,
+      across: (level, n, j) => across(chain, level, n, j),
+      child: (level, n, slot) => childOf(chain, level, n, slot)!,
+    };
+    const tiles = circuitTilesInTiling(this.options.rule, this.options.combo, tiling, cycle.map((l) => ({ level: l.level, node: l.node, pos: l.a })));
+    const at: CircuitAt = { chain: this.options.chain ?? { leaf: 'Delta', links: [], seed: this.options.seed ?? 7 }, level: line.level, node: line.node.up.map((l) => l.slot), a: line.a };
+    return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString(), at };
   }
 
   private depokedBorders: Borders | null = null;
@@ -785,6 +909,7 @@ export class MetaEngine {
       for (const l of this.locals.values()) if (Math.abs(l.L - L) > 1 && (!far || Math.abs(l.L - L) > Math.abs(far.L - L))) far = l;
       if (!far) return;
       this.locals.delete(far.mesh.key);
+      for (const k of [...this.variants.keys()]) if (k.startsWith(`${far.mesh.key}|`)) this.variants.delete(k);
       total -= far.mesh.index.length / 6;
     }
   }
@@ -1050,6 +1175,7 @@ export class MetaEngine {
     this.cam = zoomAnchored(this.tiling, this.cam, L);
     this.tiling.keep(Math.max(0, L - 2), L + 2);
     for (const k of [...this.placed.keys()]) if (k < L - 1 || k > L + 1) this.placed.delete(k);
+    for (const k of [...this.meshKeys.keys()]) if (k < L - 1 || k > L + 1) this.meshKeys.delete(k);
   }
 
   /** Anchor on another point of the screen without moving the view. False if that point is out of reach. */
@@ -1075,6 +1201,7 @@ export class MetaEngine {
     const L = Math.floor(this.cam.level);
     this.tiling.keep(Math.max(0, L - 2), L + 2);
     this.placed.clear();
+    this.meshKeys.clear();
   }
 
   /** The anchor at the camera's level and the levels either side, where they are drawn and in reach. */

@@ -60,6 +60,7 @@ export default defineConfig({
         meta: resolve(__dirname, 'meta.html'),
         climb: resolve(__dirname, 'climb.html'),
         depoke: resolve(__dirname, 'depoke.html'),
+        circuit: resolve(__dirname, 'circuit.html'),
         repeating: resolve(__dirname, 'repeating.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),

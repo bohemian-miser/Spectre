@@ -52,6 +52,10 @@ export interface MetaCanvasProps {
   readonly line?: ChainLine | null;
   /** Draw each supertile from the stable metatiles, with the pokes taken out (`depoked.ts`). */
   readonly depoke?: boolean;
+  /** Plain zoom: the wheel scales the picture and the level is held (`ZoomToggles`). */
+  readonly plain?: boolean;
+  /** Lines as straight segments (`ZoomToggles`). */
+  readonly straight?: boolean;
   readonly follow: boolean;
   readonly onFollow: (on: boolean) => void;
   readonly viewRef?: MutableRefObject<MetaView | null>;
@@ -64,7 +68,7 @@ export interface MetaCanvasProps {
 
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
-export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
+export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -133,6 +137,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
     if (shown.current.tiling !== tiling) {
       // the mode first, so that a Depoked view never builds the full metatiles for its first picture
       view.setDepoke(depoke);
+      view.setStraight(straight);
       view.setCombination([...rule].map(Number), combo, place, line);
       shown.current = { tiling, line: lineKey };
     } else if (shown.current.line !== lineKey) {
@@ -143,6 +148,8 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
   useEffect(() => { own.current?.setDepoke(depoke); }, [depoke]);
+  useEffect(() => { own.current?.setPlain(plain); }, [plain]);
+  useEffect(() => { own.current?.setStraight(straight); }, [straight]);
 
   return (
     <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo} data-depoke={depoke ? 'yes' : 'no'}>
@@ -161,5 +168,21 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
         {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
       </div>
     </div>
+  );
+}
+
+/** Simplify or Plain zoom, Curved or Straight lines: for the page's controls, with `MetaCanvas`'s `plain` and `straight`. */
+export function ZoomToggles({ plain, straight, onPlain, onStraight }: { plain: boolean; straight: boolean; onPlain: (on: boolean) => void; onStraight: (on: boolean) => void }): JSX.Element {
+  return (
+    <>
+      <span className="mx-pair" role="group" aria-label="Zoom">
+        <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => onPlain(false)}>Simplify</button>
+        <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => onPlain(true)}>Plain zoom</button>
+      </span>
+      <span className="mx-pair" role="group" aria-label="Lines">
+        <button type="button" data-testid="mx-lines-curved" aria-pressed={!straight} onClick={() => onStraight(false)}>Curved</button>
+        <button type="button" data-testid="mx-lines-straight" aria-pressed={straight} onClick={() => onStraight(true)}>Straight</button>
+      </span>
+    </>
   );
 }
