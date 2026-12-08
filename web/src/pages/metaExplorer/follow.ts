@@ -245,6 +245,8 @@ export class Trail {
   /** Start, head and tail at other levels than their own, by level: carried up with `up` and down with `down`. */
   private readonly moved = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
   private readonly covers = new Map<string, readonly Cover[]>();
+  /** By supertile (level, key): whether any of its lines can be on the trail (`mayHold`). */
+  private readonly holds = new Map<string, boolean>();
   /** By turn (level, supertile, index): the point it goes up to (`turnUp`). */
   private readonly ups = new Map<string, Pos | null>();
 
@@ -307,6 +309,7 @@ export class Trail {
     this[which] = pos;
     this.moved[which].clear();
     this.covers.clear();
+    this.holds.clear();
   }
 
   /** Keep the record at `level` if the strand has lines there: true if it does. */
@@ -339,6 +342,7 @@ export class Trail {
       this.file(e, i);
     });
     this.covers.clear();
+    this.holds.clear();
   }
 
   /** The head has moved at `level`: note the highest level, from there to the record's, at which it is off the start's line. */
@@ -535,15 +539,45 @@ export class Trail {
    * coordinate, when that point is.
    */
   private turnCover(level: number, parent: Node, index: number): { tau: number }[] {
-    const key = `${level}:${nodeKey(parent)}|${index}`;
-    let at = this.ups.get(key);
-    if (at === undefined) this.ups.set(key, (at = this.src.turnUp?.(level, parent, index) ?? null));
+    const at = this.upOf(level, parent, index);
     if (!at) return [];
     const out: { tau: number }[] = [];
     for (const c of this.cover(level + 1, at.node, at.a)) {
       const u = c.a === at.a ? at.u : 1 - at.u;
       if (u < c.u0 - TOUCH || u > c.u1 + TOUCH) continue;
       out.push({ tau: c.u1 > c.u0 ? c.tau0 + ((u - c.u0) / (c.u1 - c.u0)) * (c.tau1 - c.tau0) : c.tau0 });
+    }
+    return out;
+  }
+
+  private upOf(level: number, parent: Node, index: number): Pos | null {
+    const key = `${level}:${nodeKey(parent)}|${index}`;
+    let at = this.ups.get(key);
+    if (at === undefined) this.ups.set(key, (at = this.src.turnUp?.(level, parent, index) ?? null));
+    return at;
+  }
+
+  /**
+   * Whether a level-`level` supertile can have a line on the trail: one of
+   * the record's lines is in it, at the record's level; below, its parent
+   * can have one, or the supertile across a turn of its parent can.
+   */
+  private mayHold(level: number, node: Node): boolean {
+    if (level > this.top + 1) return false;
+    if (level === this.top + 1) return this.inParent.has(nodeKey(node));
+    const key = `${level}:${nodeKey(node)}`;
+    let out = this.holds.get(key);
+    if (out === undefined) {
+      const parent = parentOf(this.src.chain, level, node);
+      out = this.mayHold(level + 1, parent);
+      if (!out && this.src.turnUp) {
+        const loops = this.src.lines(level, parent.type).loops;
+        for (let index = 0; index < loops.length && !out; index++) {
+          const at = this.upOf(level, parent, index);
+          if (at && this.mayHold(level + 1, at.node)) out = true;
+        }
+      }
+      this.holds.set(key, out);
     }
     return out;
   }
@@ -643,17 +677,13 @@ export class Trail {
       return out;
     }
     // turns given up go up into the supertile across: lit where the line they join is
-    if (this.src.turnUp) {
-      lines.loops.forEach((loop, index) => {
-        const f1 = loop.from.length / 2 - 1;
-        for (const c of this.turnCover(level, parent, index)) out.push({ loop: true, index, f0: 0, f1, tau0: c.tau, tau1: c.tau });
-      });
-    } else {
-      // none of the record's lines is inside the supertile's ancestor at the record's level: nothing below is lit
-      let above = parent;
-      for (let l = level + 1; l <= this.top; l++) above = parentOf(this.src.chain, l, above);
-      if (!this.inParent.has(nodeKey(above))) return out;
-    }
+    lines.loops.forEach((loop, index) => {
+      const at = this.upOf(level, parent, index);
+      if (!at || !this.mayHold(level + 1, at.node)) return;
+      const f1 = loop.from.length / 2 - 1;
+      for (const c of this.turnCover(level, parent, index)) out.push({ loop: true, index, f0: 0, f1, tau0: c.tau, tau1: c.tau });
+    });
+    if (!this.mayHold(level + 1, parent)) return out;
     lines.strands.forEach((strand, index) => {
       const along = strand.along!;
       for (const c of this.cover(level + 1, parent, strand.ends!.p)) {
