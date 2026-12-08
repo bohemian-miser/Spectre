@@ -16,8 +16,7 @@
  * Both are needed per instance; the mesh is shared.
  */
 import type { HexType } from '../../../core';
-import type { Borders } from '../borders';
-import { buildCluster, type MorphCluster, type Samples } from '../cluster';
+import { buildCluster, type ClusterSource, type MorphCluster, type Samples, type Spacing } from '../cluster';
 import { IDENTITY, fx, fy, mod6, type Motion } from '../lattice';
 import type { Placed } from '../layout';
 import { handAt, type Sim } from '../shape';
@@ -54,9 +53,9 @@ export const xfY = (m: Xf, x: number, y: number): number => m.im * x + m.re * y 
 const UNIT_SIM: Sim = { re: 1, im: 0, cx: 0, cy: 0 };
 
 /** The morph of a level-(level + 1) supertile of this type from its level-`level` children, unplaced. */
-export function localCluster(borders: Borders, level: number, type: HexType, samples: Samples, straight = false): MorphCluster {
+export function localCluster(borders: ClusterSource, level: number, type: HexType, samples: Samples, straight = false, spacing?: (side: number) => Spacing): MorphCluster {
   return buildCluster(borders, {
     key: type, node: { type, up: [] }, type, level,
-    at: IDENTITY, hand: handAt(level + 1), cluster: IDENTITY, sim: UNIT_SIM, samples, straight,
+    at: IDENTITY, hand: handAt(level + 1), cluster: IDENTITY, sim: UNIT_SIM, samples, straight, spacing,
   });
 }

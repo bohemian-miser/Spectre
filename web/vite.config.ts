@@ -52,6 +52,7 @@ export default defineConfig({
         routing: resolve(__dirname, 'routing.html'),
         meta: resolve(__dirname, 'meta.html'),
         climb: resolve(__dirname, 'climb.html'),
+        depoke: resolve(__dirname, 'depoke.html'),
         repeating: resolve(__dirname, 'repeating.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),

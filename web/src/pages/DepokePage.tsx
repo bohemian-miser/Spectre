@@ -1,0 +1,444 @@
+/**
+ * Meta (depoke): the Meta Explorer with the pokes taken out. A poke is a
+ * strand that crosses a supertile's side and comes straight back: two
+ * crossings next to each other on a side, joined by a U-turn on the other
+ * side whatever lies across. Each step takes off every such pair and joins
+ * the two lines on this side (`depoke/depoke.ts`); steps repeat until none
+ * is left.
+ *
+ * The grid shows every type and level at the step picked, with the pairs
+ * the next step takes off marked; Next draws the step as a morph
+ * (`depoke/model.ts`). A cell opens larger with the cases across each pair.
+ * Below, the Meta Explorer's canvas draws the whole tiling raw or from the
+ * stable metatiles.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, normalizeMatchingVector, validEdgeSubsets, type HexType } from '../core';
+import { ComboBar } from '../components/controls/ComboBar';
+import { LevelGrid, type GridMarks, type GridTile } from '../components/hierarchy/LevelGrid';
+import { drawMetatile } from '../lib/hierarchy/metatileDrawing';
+import { TypeIcon } from './strongHarmonics/SupertilePicture';
+import type { DepokePair } from '../lib/hierarchy/depoke';
+import type { FromWorker, ToWorker } from './depoke/depoke.worker';
+import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, repeatsBack, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
+import type { Border } from './period/period';
+import { MetaCanvas } from './metaExplorer/MetaCanvas';
+import type { MetaView } from './metaExplorer/view/metaView';
+import '../styles/climb.css';
+import '../styles/depoke.css';
+
+interface Choice { readonly rule: string; readonly combo: string }
+const START: Choice = { rule: '258', combo: '001010110' };
+const LINE: Choice = { rule: '128', combo: '010100000' };
+const HEX = ['hex'] as const;
+const NINE = leafOrder('hex').length;
+const TAIL_FREE = new Set(validEdgeSubsets('hex').map((v) => v.edges.join('')));
+/** Levels worked out when a combination is picked; more on request. */
+const FIRST_LEVELS = 5;
+/** How long a step's morph takes, in milliseconds. */
+const MORPH_MS = 900;
+/** Outline colours for groups of metatiles that are the same. */
+const GROUP_COLOURS = ['#2f7d6d', '#c2571a', '#5b5bd6', '#b0307a', '#8a7400', '#1b78b8', '#7a4fb5', '#3d8a2a', '#b83a3a'];
+
+const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly number[] } => {
+  const subset = [...c.rule].map(Number);
+  return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
+};
+
+function readUrl(search: string): { choice: Choice; depoked: boolean } {
+  const q = new URLSearchParams(search);
+  const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
+  return { choice: /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START, depoked: q.get('view') !== 'raw' };
+}
+
+const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
+const num = (n: number): string => n.toLocaleString('en-US');
+
+/** A step being drawn: from state `step` to `step + 1`, played backwards for Undo. */
+interface Morph { readonly step: number; readonly back: boolean }
+
+/** Path data of a metatile's lines, split into those in `lit` and the rest. */
+function linePaths(t: GridTile, lit: ReadonlySet<number> | null): { rest: string; on: string } {
+  const d = drawMetatile(t.perEdge, t.lines, POINTS);
+  const rest: number[][] = [], on: number[][] = [];
+  for (let l = 0; l * 2 * POINTS < d.paths.length; l++) (lit?.has(l) ? on : rest).push(d.paths.slice(l * 2 * POINTS, (l + 1) * 2 * POINTS));
+  return { rest: pathOf(rest), on: pathOf(on) };
+}
+
+const HEXAGON = [0, 1, 2, 3, 4, 5].map((j) => `${Math.cos((j * Math.PI) / 3).toFixed(4)},${(-Math.sin((j * Math.PI) / 3)).toFixed(4)}`).join(' ');
+
+/** One metatile drawn large: its lines, those in `lit` lit, and `children` over them. */
+function TileSvg({ tile, lit, children, className, label, onClick }: { tile: GridTile; lit?: ReadonlySet<number> | null; children?: ReactNode; className?: string; label: string; onClick?: (x: number, y: number) => void }): JSX.Element {
+  const paths = useMemo(() => linePaths(tile, lit ?? null), [tile, lit]);
+  const thin = tile.lines.length / 4 > 40;
+  return (
+    <svg className={`dp-svg${className ? ` ${className}` : ''}`} viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={label}
+      onClick={onClick ? (e) => { const b = e.currentTarget.getBoundingClientRect(); onClick(((e.clientX - b.left) / b.width - 0.5) * 2.24, -((e.clientY - b.top) / b.height - 0.5) * 2.24); } : undefined}>
+      <polygon points={HEXAGON} className="lg-hex" />
+      <path d={paths.rest} className={`lg-line${thin ? ' is-thin' : ''}${paths.on ? ' is-dim' : ''}`} />
+      {paths.on ? <path d={paths.on} className="lg-line is-on" /> : null}
+      {children}
+    </svg>
+  );
+}
+
+/** Marks on the two crossings of each pair about to be taken off; the pair picked larger. */
+function PairMarks({ state, pairs, picked }: { state: Border; pairs: readonly DepokePair[]; picked?: number }): JSX.Element {
+  const o = offsetsOf(state.perEdge);
+  return (
+    <g className={`dp-pairs${pairs.length > 24 ? ' is-many' : ''}`}>
+      {pairs.map((r, k) => {
+        const a = crossingPoint(state, o[r.edge] + r.i), b = crossingPoint(state, o[r.edge] + r.i + 1);
+        const big = k === picked;
+        return <path key={k} className={`dp-pair${big ? ' is-picked' : ''}`} d={`M${a[0].toFixed(3)} ${(-a[1]).toFixed(3)}L${b[0].toFixed(3)} ${(-b[1]).toFixed(3)}`} />;
+      })}
+    </g>
+  );
+}
+
+/** A step's morph at time s, over a hexagon whose own lines are left out. */
+function MorphPaths({ tw, s }: { tw: Tween; s: number }): JSX.Element {
+  const p = tweenPaths(tw, s);
+  const thin = tw.from.length > 40;
+  return (
+    <g data-testid="dp-morph">
+      <path d={p.rest} className={`lg-line${thin ? ' is-thin' : ''}`} />
+      <path d={p.moved} className="lg-line is-on" />
+    </g>
+  );
+}
+
+export default function DepokePage(): JSX.Element {
+  const first = useMemo(() => readUrl(window.location.search), []);
+  const [choice, setChoice] = useState<Choice>(first.choice);
+  const [picker, setPicker] = useState(() => pickerOf(first.choice));
+  const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
+  const [runs, setRuns] = useState<ReadonlyMap<number, LevelRun>>(new Map());
+  const [built, setBuilt] = useState(FIRST_LEVELS);
+  const [iter, setIter] = useState(0);
+  const [morph, setMorph] = useState<Morph | null>(null);
+  const [now, setNow] = useState(0);
+  const [size, setSize] = useState(110);
+  const [focus, setFocus] = useState<{ type: HexType; level: number } | null>(null);
+  const [pairIndex, setPairIndex] = useState(0);
+  const [depoked, setDepoked] = useState(first.depoked);
+  const [follow, setFollow] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+  const viewRef = useRef<MetaView | null>(null);
+  const comboRef = useRef(choice);
+  comboRef.current = choice;
+  const send = (m: ToWorker): void => workerRef.current?.postMessage(m);
+
+  useEffect(() => {
+    const w = new Worker(new URL('./depoke/depoke.worker.ts', import.meta.url), { type: 'module' });
+    workerRef.current = w;
+    w.onmessage = (e: MessageEvent<FromWorker>) => {
+      const m = e.data;
+      if (m.type === 'run') {
+        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo) setRuns((prev) => new Map(prev).set(m.level, m.run));
+      } else setError(m.message);
+    };
+    return () => { w.terminate(); workerRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    setRuns(new Map()); setIter(0); setMorph(null); setBuilt(FIRST_LEVELS); setError(null); setFocus(null);
+    send({ type: 'combo', rule: choice.rule, combo: choice.combo });
+    send({ type: 'build', upTo: FIRST_LEVELS });
+  }, [choice]);
+  useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
+
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    q.set('rule', choice.rule); q.set('combo', choice.combo);
+    if (depoked) q.delete('view'); else q.set('view', 'raw');
+    window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
+  }, [choice, depoked]);
+
+  // the morph's clock, from its first frame: drawing the new step can hold up the first frame for a while
+  useEffect(() => {
+    if (!morph) return;
+    let frame = 0, start = -1;
+    const tick = (t: number): void => {
+      if (start < 0) start = t;
+      if (t - start >= MORPH_MS) { setMorph(null); return; }
+      setNow(t - start);
+      frame = requestAnimationFrame(tick);
+    };
+    setNow(0);
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [morph]);
+  const phase = morph ? Math.min(1, now / MORPH_MS) : 0;
+  const s = morph ? (morph.back ? 1 - phase : phase) : 0;
+
+  const levels = useMemo(() => [...runs.keys()].sort((a, b) => a - b), [runs]);
+  /** Steps to stable: the most any level takes. */
+  const steps = useMemo(() => Math.max(0, ...[...runs.values()].map(stepCount)), [runs]);
+  const allBuilt = levels.length > 0 && levels[levels.length - 1] >= built;
+
+  const next = (): void => { if (iter < steps) { setMorph({ step: iter, back: false }); setIter(iter + 1); } };
+  const undo = (): void => { if (iter > 0) { setMorph({ step: iter - 1, back: true }); setIter(iter - 1); } };
+  const toStable = (): void => { setMorph(null); setIter(steps); };
+  const reset = (): void => { setMorph(null); setIter(0); };
+
+  // the metatiles at the step shown, by level
+  const columns = useMemo(() => {
+    const out = new Map<number, Record<HexType, GridTile>>();
+    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(stateAt(r, iter, T))])) as unknown as Record<HexType, GridTile>);
+    return out;
+  }, [runs, iter]);
+  const groups = useMemo(() => {
+    const first = sameGroups(columns);
+    const colour = new Map<string, string>();
+    for (const g of new Set(first.values())) colour.set(g, GROUP_COLOURS[colour.size % GROUP_COLOURS.length]);
+    return { first, colour };
+  }, [columns]);
+
+  /** The step drawn in a cell: the morph's, while it runs and the cell's level takes that step. */
+  const morphing = (level: number): number | null => (morph && runs.has(level) && stepCount(runs.get(level)!) > morph.step ? morph.step : null);
+  const tweens = useRef(new Map<string, Tween>());
+  useEffect(() => { tweens.current.clear(); }, [runs]);
+  const tweenAt = (T: HexType, level: number, step: number): Tween | null => {
+    const r = runs.get(level);
+    if (!r) return null;
+    if (pairsAt(r, step, T).length === 0) return null;
+    const key = `${T}|${level}|${step}`;
+    let tw = tweens.current.get(key);
+    if (!tw) tweens.current.set(key, (tw = tween(stateAt(r, step, T), r.steps[T][step])));
+    return tw;
+  };
+
+  const tileAt = useCallback((T: string, l: number): GridTile | undefined => {
+    const r = runs.get(l);
+    if (!r) return undefined;
+    const step = morphing(l);
+    if (step !== null && pairsAt(r, step, T as HexType).length > 0) return { perEdge: [0, 0, 0, 0, 0, 0], lines: [] };
+    return columns.get(l)?.[T as HexType];
+  }, [runs, columns, morph]);
+
+  const litCache = useRef(new Map<string, Set<number>>());
+  useEffect(() => { litCache.current.clear(); }, [runs]);
+  const marksAt = useCallback((T: string, l: number): GridMarks | undefined => {
+    const r = runs.get(l);
+    if (!r) return undefined;
+    const key = `${T}|${l}`;
+    const firstKey = groups.first.get(key);
+    const ring = firstKey ? groups.colour.get(firstKey) : undefined;
+    const caption = firstKey && firstKey !== key ? `same as ${firstKey.split('|')[0] === T ? '' : `${firstKey.split('|')[0]} `}${levelName(Number(firstKey.split('|')[1]))}` : undefined;
+    if (morph) return { ring, caption };
+    const pairs = pairsAt(r, iter, T as HexType);
+    if (pairs.length === 0) return { ring, caption };
+    const ck = `${key}|${iter}`;
+    let lit = litCache.current.get(ck);
+    if (!lit) litCache.current.set(ck, (lit = linesThrough(stateAt(r, iter, T as HexType), pairs)));
+    return { lit, ring, caption };
+  }, [runs, iter, morph, groups]);
+
+  const overlay = (T: string, l: number): ReactNode => {
+    const r = runs.get(l);
+    if (!r) return null;
+    const step = morphing(l);
+    if (step !== null) { const tw = tweenAt(T as HexType, l, step); return tw ? <MorphPaths tw={tw} s={s} /> : null; }
+    const pairs = pairsAt(r, iter, T as HexType);
+    return pairs.length ? <PairMarks state={stateAt(r, iter, T as HexType)} pairs={pairs} /> : null;
+  };
+
+  const head = (l: number): JSX.Element => {
+    const r = runs.get(l)!;
+    const c = crossingsAt(r, iter);
+    const pairs = HEX_TYPES.reduce((n, T) => n + pairsAt(r, iter, T).length, 0);
+    return (
+      <span data-testid="dp-head" data-level={l} data-crossings={c} data-pairs={pairs}>
+        <b>{levelName(l)}</b>
+        <small>{num(c)} crossings</small>
+        <small>{iter >= stepCount(r) ? 'stable' : `${num(pairs)} ${pairs === 1 ? 'pair' : 'pairs'} next`}</small>
+      </span>
+    );
+  };
+
+  // stats per level
+  const stable = useMemo(() => {
+    const out = new Map<number, Record<HexType, GridTile>>();
+    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(stateAt(r, stepCount(r), T))])) as unknown as Record<HexType, GridTile>);
+    return out;
+  }, [runs]);
+  const raw = useMemo(() => {
+    const out = new Map<number, Record<HexType, GridTile>>();
+    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(r.raw[T])])) as unknown as Record<HexType, GridTile>);
+    return out;
+  }, [runs]);
+  const repeats = useMemo(() => ({ raw1: repeatsBack(raw, 1), raw2: repeatsBack(raw, 2), st1: repeatsBack(stable, 1), st2: repeatsBack(stable, 2) }), [raw, stable]);
+  const yes = (v: boolean | undefined): string => (v === undefined ? '' : v ? 'yes' : 'no');
+
+  // the cell opened large
+  const focusRun = focus ? runs.get(focus.level) ?? null : null;
+  const focusRemoved = focus && focusRun ? pairsAt(focusRun, iter, focus.type) : [];
+  const focusState = focus && focusRun ? stateAt(focusRun, iter, focus.type) : null;
+  const pick = Math.min(pairIndex, Math.max(0, focusRemoved.length - 1));
+  const pair = focusRemoved[pick] ?? null;
+  useEffect(() => { setPairIndex(0); }, [focus?.type, focus?.level, iter]);
+  const focusStep = focus ? morphing(focus.level) : null;
+  const focusTween = focus && focusStep !== null ? tweenAt(focus.type, focus.level, focusStep) : null;
+  const pickPair = (x: number, y: number): void => {
+    if (!focusState || focusRemoved.length === 0) return;
+    const st = focusState, o = offsetsOf(st.perEdge);
+    let best = -1, bestD = 0.08;
+    focusRemoved.forEach((r, k) => {
+      const a = crossingPoint(st, o[r.edge] + r.i), b = crossingPoint(st, o[r.edge] + r.i + 1);
+      const d = Math.hypot(x - (a[0] + b[0]) / 2, y - (a[1] + b[1]) / 2);
+      if (d < bestD) { bestD = d; best = k; }
+    });
+    if (best >= 0) setPairIndex(best);
+  };
+
+  const pickedRule = picker.subset.join('');
+  const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
+  const drawable = picker.subset.length > 0 && TAIL_FREE.has(pickedRule) && pickedCombo !== null;
+  const stableNow = iter >= steps;
+
+  return (
+    <div className="cl-page dp-page">
+      <div className="cl-top">
+        <h1>Meta (depoke)</h1>
+        <span className="cl-now" data-testid="dp-now">{choice.rule} · {choice.combo}</span>
+        <button type="button" data-testid="dp-preset-start" aria-pressed={choice.rule === START.rule && choice.combo === START.combo} onClick={() => show(START)}>{START.rule} · {START.combo}</button>
+        <button type="button" data-testid="dp-preset-line" aria-pressed={choice.rule === LINE.rule && choice.combo === LINE.combo} onClick={() => show(LINE)}>Infinite line: {LINE.rule} · {LINE.combo}</button>
+        {drawable ? null : <span className="cl-note is-warn" data-testid="dp-undrawn">{picker.subset.length > 0 && !TAIL_FREE.has(pickedRule) ? 'This rule leaves loose ends; the page stays on the last combination.' : 'Some tile has no pairing yet; the page stays on the last combination.'}</span>}
+      </div>
+      <div className="cl-combo">
+        <ComboBar
+          family="hex"
+          subset={picker.subset}
+          matching={picker.matching}
+          families={HEX}
+          nonCrossingOnly
+          tilesInRow
+          onChange={(nextPick) => {
+            const matching = normalizeMatchingVector('hex', nextPick.subset, nextPick.matching);
+            setPicker({ subset: nextPick.subset, matching });
+            const rule = nextPick.subset.join(''), combo = matchingIndicesToCombo('hex', nextPick.subset, matching);
+            if (nextPick.subset.length > 0 && TAIL_FREE.has(rule) && combo !== null) setChoice({ rule, combo });
+          }}
+        />
+      </div>
+
+      <div className="cl-controls dp-stepper" data-testid="dp-stepper">
+        <button type="button" data-testid="dp-reset" disabled={iter === 0} onClick={reset}>Reset</button>
+        <button type="button" data-testid="dp-undo" disabled={iter === 0} onClick={undo}>Undo</button>
+        <button type="button" data-testid="dp-next" disabled={iter >= steps} onClick={next}>Next</button>
+        <button type="button" data-testid="dp-stable" disabled={iter >= steps} onClick={toStable}>Run to stable</button>
+        <span className="cl-note" data-testid="dp-iter" data-iter={iter} data-steps={steps} data-stable={stableNow && allBuilt ? 'yes' : 'no'}>
+          iteration {iter} of {steps}{stableNow && allBuilt ? ' (stable)' : ''}
+        </span>
+        <label className="cl-check">
+          Size
+          <input type="range" data-testid="dp-size" min={60} max={400} step={10} value={size} onChange={(e) => setSize(Number(e.target.value))} />
+        </label>
+        {!allBuilt ? <span className="cl-note" data-testid="dp-building">Working out level {(levels[levels.length - 1] ?? -1) + 1}…</span> : null}
+        {error ? <span className="cl-note is-warn" data-testid="dp-error">{error}</span> : null}
+      </div>
+
+      <LevelGrid
+        testid="dp-grid"
+        types={HEX_TYPES}
+        levels={levels}
+        tile={tileAt}
+        marks={marksAt}
+        head={head}
+        rowLabel={(T) => <><TypeIcon type={T as HexType} size={16} />{T}</>}
+        size={size}
+        overlay={overlay}
+        onCell={(T, l) => setFocus({ type: T as HexType, level: l })}
+        after={<button type="button" className="cl-more" data-testid="dp-more" disabled={!allBuilt} title={`Work out level ${built + 1}`} onClick={() => setBuilt((b) => b + 1)}>+ {levelName(built + 1)}</button>}
+      />
+
+      {focus && focusRun && focusState ? (
+        <section className="dp-focus" data-testid="dp-focus" data-type={focus.type} data-level={focus.level}>
+          <div className="dp-focus__head">
+            <b><TypeIcon type={focus.type} size={16} /> {focus.type} {levelName(focus.level)}, iteration {Math.min(iter, stepCount(focusRun))}</b>
+            <span className="cl-note" data-testid="dp-focus-count">{num(drawnOf(focusState).lows.length)} lines</span>
+            <button type="button" className="dp-close" data-testid="dp-focus-close" onClick={() => setFocus(null)}>Close</button>
+          </div>
+          <div className="dp-focus__body">
+            <div className="dp-big">
+              {focusTween ? (
+                <TileSvg tile={{ perEdge: [0, 0, 0, 0, 0, 0], lines: [] }} label={`${focus.type} ${levelName(focus.level)}, a step`}><MorphPaths tw={focusTween} s={s} /></TileSvg>
+              ) : (
+                <TileSvg tile={drawnOf(focusState)} lit={focusRemoved.length ? linesThrough(focusState, focusRemoved) : null} label={`${focus.type} ${levelName(focus.level)}`} onClick={pickPair}>
+                  <PairMarks state={focusState} pairs={focusRemoved} picked={pick} />
+                </TileSvg>
+              )}
+            </div>
+            <div className="dp-cases" data-testid="dp-cases">
+              {pair ? (
+                <>
+                  <div className="cl-pathpick">
+                    <button type="button" data-testid="dp-pair-prev" disabled={pick === 0} onClick={() => setPairIndex(pick - 1)}>◀</button>
+                    <span data-testid="dp-pair" data-index={pick} data-of={focusRemoved.length}>pair {pick + 1} of {num(focusRemoved.length)}: side {pair.edge}, crossings {pair.i} and {pair.i + 1}</span>
+                    <button type="button" data-testid="dp-pair-next" disabled={pick + 1 >= focusRemoved.length} onClick={() => setPairIndex(pick + 1)}>▶</button>
+                  </div>
+                  <p className="dp-cases__lead" data-testid="dp-pair-kind" data-kind={pair.kind}>
+                    {pair.kind === 'turn' ? `${focus.type} turns back here: the line comes off, and across it the two lines join.` : `${focus.type}'s two lines join: every metatile that can lie across side ${pair.edge} turns back there.`}
+                  </p>
+                  <div className="dp-cases__list">
+                    {pair.cases.map((c) => {
+                      const st = stateAt(focusRun, iter, c.type), o = offsetsOf(st.perEdge), p = o[c.edge] + c.i;
+                      const lit = linesThrough(st, [{ edge: c.edge, i: c.i, kind: c.turn ? 'turn' : 'join', lines: [Math.min(p, st.mate[p]), Math.min(p + 1, st.mate[p + 1])], cases: [] }]);
+                      return (
+                        <figure key={`${c.type}.${c.edge}`} className="dp-case" data-testid="dp-case" data-type={c.type} data-side={c.edge} data-turn={c.turn ? 'yes' : 'no'}>
+                          <TileSvg tile={drawnOf(st)} lit={lit} label={`${c.type}, side ${c.edge}`}>
+                            <PairMarks state={st} pairs={[{ edge: c.edge, i: c.i, kind: 'join', lines: [0, 0], cases: [] }]} />
+                          </TileSvg>
+                          <figcaption><TypeIcon type={c.type} size={12} /> {c.type}, side {c.edge}{c.turn ? ', turns' : ''}</figcaption>
+                        </figure>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : <p className="cl-note" data-testid="dp-no-pairs">No pair comes off this metatile in the next step.</p>}
+            </div>
+          </div>
+        </section>
+      ) : null}
+
+      <section className="dp-stats-sec">
+        <h2>By level</h2>
+        <div className="dp-stats-scroll">
+          <table className="dp-stats" data-testid="dp-stats">
+            <thead>
+              <tr><th rowSpan={2}>Level</th><th colSpan={3}>Crossings</th><th rowSpan={2}>Steps to stable</th><th colSpan={2}>Raw metatiles repeat</th><th colSpan={2}>Stable metatiles repeat</th></tr>
+              <tr><th>raw</th><th>now</th><th>stable</th><th>n−1</th><th>n−2</th><th>n−1</th><th>n−2</th></tr>
+            </thead>
+            <tbody>
+              {levels.map((l) => {
+                const r = runs.get(l)!, n = stepCount(r);
+                const a = crossingsAt(r, 0), b = crossingsAt(r, iter), c = crossingsAt(r, n);
+                return (
+                  <tr key={l} data-testid="dp-stat" data-level={l} data-raw={a} data-now={b} data-stable={c} data-steps={n}>
+                    <td>{levelName(l)}</td><td>{num(a)}</td><td>{num(b)}</td><td>{num(c)}</td><td>{n}</td>
+                    <td>{yes(repeats.raw1.get(l))}</td><td>{yes(repeats.raw2.get(l))}</td><td data-testid="dp-repeat1">{yes(repeats.st1.get(l))}</td><td data-testid="dp-repeat2">{yes(repeats.st2.get(l))}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <p className="dp-caveat" data-testid="dp-caveat">Pokes across a corner are never taken off. A depoked line can run on past its own supertile, by up to as many supertiles as there were steps.</p>
+      </section>
+
+      <section className="dp-board" data-testid="dp-board">
+        <div className="cl-controls">
+          <h2>Whole tiling</h2>
+          <span className="cl-pair" role="group" aria-label="Metatiles">
+            <button type="button" data-testid="dp-view-raw" aria-pressed={!depoked} onClick={() => setDepoked(false)}>Raw</button>
+            <button type="button" data-testid="dp-view-depoked" aria-pressed={depoked} onClick={() => setDepoked(true)}>Depoked</button>
+          </span>
+          <button type="button" data-testid="dp-board-reset" onClick={() => viewRef.current?.reset()}>Reset view</button>
+        </div>
+        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} className="dp-meta" />
+      </section>
+    </div>
+  );
+}

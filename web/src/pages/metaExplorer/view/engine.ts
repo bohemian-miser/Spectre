@@ -38,6 +38,8 @@ import { strandId, type StrandId } from '../strandId';
 import { MetaTiling, metatile } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
+import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
+import { Depoked } from '../depoked';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName } from './circuitName';
 import { frameOffset } from './track';
@@ -108,6 +110,12 @@ export interface PackedMesh {
   readonly loopCount: number;
   /** Per segment: which child line of its strand or circuit it is on (0 for edges). Not sent to the GPU. */
   readonly piece: Uint32Array;
+  /**
+   * Drawn from the stable metatiles (`packDepoked`): per segment, where a
+   * tap starts a trail, as 1 for a circuit or 0, the strand or circuit, and
+   * the points of its raw line at the segment's two ends. Not sent to the GPU.
+   */
+  readonly picks?: Float32Array;
   readonly buildMs: number;
 }
 
@@ -164,6 +172,8 @@ export interface EngineOptions {
   readonly samples?: number;
   /** Lines as straight segments. */
   readonly straight?: boolean;
+  /** Draw each supertile from the stable metatiles (`depoked.ts`) instead of the raw ones. */
+  readonly depoke?: boolean;
   /** Segments kept in the mesh cache; left out, `CACHE_SEGMENTS`. */
   readonly cacheSegments?: number;
   /** The chain the tiling is built out from; left out, a seeded chain from a Delta tile (`seed`, or 7). */
@@ -213,6 +223,53 @@ export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh 
   const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
   const strands = range(() => c.strands.forEach((l, j) => lineSegs(l, j)));
   return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: c.strands.length, loopCount: c.loops.length, piece, buildMs };
+}
+
+/**
+ * Segments of a cluster drawn from the stable metatiles: its edges as
+ * `packMesh` has them, and the lines of `depokeCluster`. A line's colour is
+ * that of the raw line it names, so the colours are those of `raw`, the raw
+ * cluster's; its
+ * piece number is its own place in the list, one per stable child line.
+ */
+export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, raw: Pick<MorphCluster, 'strands' | 'loops'>, buildMs = 0): PackedMesh {
+  let segs = c.inner.length / 2;
+  for (const s of c.sides) segs += s.length - 1;
+  for (const l of [...d.strands, ...d.loops]) segs += l.from.length / 2 - 1;
+  const verts = new Float32Array(segs * 4 * VERTEX_FLOATS);
+  const index = new Uint32Array(segs * 6);
+  const piece = new Uint32Array(segs);
+  const picks = new Float32Array(segs * 4);
+  let n = 0;
+  const seg = (f: ArrayLike<number>, t: ArrayLike<number>, a: number, b: number, line: number): void => {
+    for (let k = 0; k < 4; k++) {
+      const o = (n * 4 + k) * VERTEX_FLOATS;
+      verts[o] = f[2 * a]; verts[o + 1] = f[2 * a + 1];
+      verts[o + 2] = f[2 * b]; verts[o + 3] = f[2 * b + 1];
+      verts[o + 4] = t[2 * a]; verts[o + 5] = t[2 * a + 1];
+      verts[o + 6] = t[2 * b]; verts[o + 7] = t[2 * b + 1];
+      verts[o + 8] = k >> 1; verts[o + 9] = k & 1 ? 1 : -1;
+      verts[o + 10] = line;
+    }
+    const v = n * 4;
+    index.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], n * 6);
+    n++;
+  };
+  let ordinal = 0;
+  const lines = (list: readonly DepokedLine[]): void => list.forEach((l) => {
+    const m = l.from.length / 2 - 1, span = l.pick.f1 - l.pick.f0;
+    for (let k = 0; k + 1 < l.starts.length; k++, ordinal++) for (let i = l.starts[k]; i < l.starts[k + 1]; i++) {
+      picks.set([l.pick.loop ? 1 : 0, l.pick.index, l.pick.f0 + (span * i) / m, l.pick.f0 + (span * (i + 1)) / m], 4 * n);
+      piece[n] = ordinal;
+      seg(l.from, l.to, i, i + 1, l.colour);
+    }
+  });
+  const range = (fill: () => void): Range => { const start = n; fill(); return { start, count: n - start }; };
+  const inner = range(() => { for (let i = 0; i < c.inner.length; i += 2) seg(c.from, c.to, c.inner[i], c.inner[i + 1], -1); });
+  const loops = range(() => lines(d.loops));
+  const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
+  const strands = range(() => lines(d.strands));
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: raw.strands.length, loopCount: raw.loops.length, piece, picks, buildMs };
 }
 
 /** A colour for a closed circuit: the same for every line of it, different for most others. */
@@ -292,6 +349,8 @@ export class MetaEngine {
   private turns = new Map<number, number>();
   private samples: Samples;
   private straight: boolean;
+  private depoke: boolean;
+  private depoked: Depoked | null = null;
   private drawnFor: number;
 
   constructor(readonly options: EngineOptions) {
@@ -300,6 +359,7 @@ export class MetaEngine {
     this.borders = new Borders(options.rule, options.combo);
     this.drawnFor = options.unit;
     this.straight = options.straight ?? false;
+    this.depoke = options.depoke ?? false;
     this.samples = options.samples ?? (this.straight ? 1 : lineSamples(options.unit));
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.cam = this.home();
@@ -440,6 +500,15 @@ export class MetaEngine {
     return true;
   }
 
+  /** Drawn from the stable metatiles, or the raw ones. True if the meshes have to be built again. */
+  setDepoke(on: boolean): boolean {
+    if (on === this.depoke) return false;
+    this.depoke = on;
+    this.locals.clear();
+    this.cacheChanged = true;
+    return true;
+  }
+
   setSize(unit: number): boolean {
     const size = curveUnit(this.options.unit, unit);
     if (size === this.drawnFor) return false;
@@ -474,7 +543,13 @@ export class MetaEngine {
     if (!l) {
       const started = performance.now();
       const c = localCluster(this.borders, L, type, this.samples, this.straight);
-      const mesh = packMesh(key, c, 0);
+      let mesh: PackedMesh;
+      if (this.depoke) {
+        const d = (this.depoked ??= new Depoked(this.options.rule, this.options.combo));
+        const dc = localCluster(d.source(L), L, type, this.samples, this.straight, d.spacing(L, type));
+        const raw = { lines: c, at: (t: HexType) => d.rawAt(L, t), mate: (t: HexType) => this.borders.state(L)[t].mate };
+        mesh = packDepoked(key, dc, depokeCluster(dc, d.above(L, type), raw, this.straight), c);
+      } else mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
       const lines: number[] = [];
       for (const st of c.strands) {

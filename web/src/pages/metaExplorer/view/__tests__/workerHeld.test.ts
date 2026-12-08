@@ -65,7 +65,7 @@ describe('the worker and the page agree on what the page holds', () => {
       }
       expect(page.idle, `view ${seq} answered`).toBe(seq);
     };
-    const view = (seq: number, level: number): ToWorker => ({ type: 'view', seq, level, offset: { x: 0, y: 0 }, width: 900, height: 700, unit: 150, plain: false, straight: false });
+    const view = (seq: number, level: number): ToWorker => ({ type: 'view', seq, level, offset: { x: 0, y: 0 }, width: 900, height: 700, unit: 150, plain: false, straight: false, depoke: false });
 
     send({ type: 'init', rule: [1, 2, 8], combo: '010100000', unit: 150 } as never as ToWorker);
     page.moveTo(3.6);

@@ -92,6 +92,30 @@ export function inGap(from: Fine, to: Fine, g: number, q: number, r: number, n: 
   out[at + 1] = fy(A) + (fy(B) - fy(A)) * u;
 }
 
+/**
+ * A point `num`/`den` of the way along the edge from `from` to `to`, for
+ * crossings and corners not spread evenly (`Spacing` of `cluster.ts`).
+ * Worked from the lower end in `cmpFine` order, as `crossingOn` is: the
+ * hexagon across numbers the edge the other way, `den − num`, and gets the
+ * same floats.
+ */
+export function shareOn(from: Fine, to: Fine, num: number, den: number, out: Float64Array | number[], at: number): void {
+  let A = from, B = to, k = num;
+  if (cmpFine(A, B) > 0) { A = to; B = from; k = den - num; }
+  const u = k / den;
+  out[at] = fx(A) + (fx(B) - fx(A)) * u;
+  out[at + 1] = fy(A) + (fy(B) - fy(A)) * u;
+}
+
+/** The q-th of r points spread evenly between `lo`/`den` and `hi`/`den` of the way along the edge; the same ordering rule. */
+export function betweenOn(from: Fine, to: Fine, lo: number, hi: number, q: number, r: number, den: number, out: Float64Array | number[], at: number): void {
+  let A = from, B = to, a = lo, b = hi, qq = q;
+  if (cmpFine(A, B) > 0) { A = to; B = from; a = den - hi; b = den - lo; qq = r - 1 - q; }
+  const u = (a + ((qq + 1) / (r + 1)) * (b - a)) / den;
+  out[at] = fx(A) + (fx(B) - fx(A)) * u;
+  out[at + 1] = fy(A) + (fy(B) - fy(A)) * u;
+}
+
 /** The centre of the hexagon a point lies in. */
 export function cellOf(x: number, y: number): Fine {
   const b0 = y / SQRT3_2, a0 = x - b0 / 2;

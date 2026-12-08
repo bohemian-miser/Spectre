@@ -1,0 +1,28 @@
+/* Meta (depoke) (pages/DepokePage.tsx); the grid is levelGrid.css, the controls climb.css */
+.dp-page h2 { margin: 0; font-size: 1rem; }
+.dp-pair { fill: none; stroke: var(--warn); stroke-width: 4px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.dp-pairs.is-many .dp-pair { stroke-width: 1.5px; }
+.dp-pair.is-picked, .dp-pairs.is-many .dp-pair.is-picked { stroke-width: 8px; }
+.dp-focus { display: grid; gap: 8px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; }
+.dp-focus__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dp-focus__head b { display: inline-flex; align-items: center; gap: 6px; }
+.dp-close { margin-left: auto; padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 12px/1.5 var(--mono); cursor: pointer; }
+.dp-focus__body { display: grid; grid-template-columns: minmax(0, min(520px, 100%)) minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (max-width: 760px) { .dp-focus__body { grid-template-columns: minmax(0, 1fr); } }
+.dp-big { min-width: 0; }
+.dp-svg { display: block; width: 100%; height: auto; aspect-ratio: 1; color: var(--text); }
+.dp-big .dp-svg { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
+.dp-cases { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.dp-cases__lead { margin: 0; font-size: 0.88rem; }
+.dp-cases__list { display: flex; flex-wrap: wrap; gap: 8px; }
+.dp-case { margin: 0; width: 130px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.dp-case figcaption { display: flex; align-items: center; justify-content: center; gap: 4px; font: 11px/1.6 var(--mono); }
+.dp-stats-sec { display: grid; gap: 6px; min-width: 0; }
+.dp-stats-scroll { overflow-x: auto; min-width: 0; }
+.dp-stats { border-collapse: collapse; font: 12px/1.5 var(--mono); }
+.dp-stats th, .dp-stats td { padding: 2px 10px; border: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.dp-stats th { font-weight: 600; text-align: center; }
+.dp-stats td:first-child { text-align: left; }
+.dp-board { display: grid; gap: 8px; min-width: 0; }
+.mx-host.dp-meta:not(:fullscreen) { height: min(75vh, 680px); min-height: 320px; }
+.dp-caveat { margin: 0; font-size: 0.85rem; color: var(--muted); max-width: 70ch; }

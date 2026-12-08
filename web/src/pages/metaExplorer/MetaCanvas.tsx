@@ -2,7 +2,9 @@
  * The Meta Explorer's canvas as a component: the view (`view/metaView.ts`)
  * and what lies on it, the zoom buttons, the level, Follow and full screen.
  * The Meta Explorer page shows it on its own tiling; the Climb page on the
- * chain of a path (`place`), with the path's line lit (`line`).
+ * chain of a path (`place`), with the path's line lit (`line`); the
+ * Meta (depoke) page with each supertile drawn from the stable metatiles
+ * (`depoke`).
  *
  * The page reaches the view through `viewRef` for everything else (Reset,
  * Clear, pace and the drawing options); those calls go after this
@@ -48,6 +50,8 @@ export interface MetaCanvasProps {
   readonly place?: TilingPlace | null;
   /** A line of the chain to light, with its lines below. */
   readonly line?: ChainLine | null;
+  /** Draw each supertile from the stable metatiles, with the pokes taken out (`depoked.ts`). */
+  readonly depoke?: boolean;
   readonly follow: boolean;
   readonly onFollow: (on: boolean) => void;
   readonly viewRef?: MutableRefObject<MetaView | null>;
@@ -60,7 +64,7 @@ export interface MetaCanvasProps {
 
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
-export function MetaCanvas({ rule, combo, place = null, line = null, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
+export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -136,9 +140,10 @@ export function MetaCanvas({ rule, combo, place = null, line = null, follow, onF
   }, [rule, combo, placeKey, lineKey]);
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
+  useEffect(() => { own.current?.setDepoke(depoke); }, [depoke]);
 
   return (
-    <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo}>
+    <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo} data-depoke={depoke ? 'yes' : 'no'}>
       <canvas ref={canvasRef} className="mx-canvas" data-testid="mx-canvas" aria-label="The tiling: drag to pan, wheel or pinch to zoom" />
       {/* on the canvas: the zoom buttons, the level, and following a line */}
       <div className="mx-tools" data-testid="mx-tools">
