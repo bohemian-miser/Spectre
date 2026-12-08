@@ -48,7 +48,7 @@
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { baseState, compose, step, type State } from '../../pages/period/period';
-import { depokedBuild, depokedState, reduceAll, type ReduceOptions, type WholeStep } from './depoke';
+import { depokeAll, depokedBuild, depokedState, reduceAll, type ReduceOptions, type WholeStep } from './depoke';
 import type { VertexConfig } from './corners';
 
 /** By type, by border position: the tile count of the line through it (both ends carry it). */
