@@ -42,7 +42,7 @@ const spots = (page: Page): Promise<{ x: number; y: number }[]> => page.evaluate
 
 /**
  * On Meta (depoke) zoomed out to `LEVEL`, tap lines near the middle until one
- * is on a circuit closing at L4 or above, with room for three expansions and
+ * is on a circuit closing at L5 or above, with room for three expansions and
  * Auto; its View circuit link. (Depoked, 258 · 001010110 closes only
  * 3-tile circuits, at every level.)
  */
@@ -64,7 +64,7 @@ async function tapLarge(page: Page): Promise<string> {
       await expect(stat).toBeVisible({ timeout: 20_000 });
       await expect(stat).not.toHaveAttribute('data-kind', 'climbing', { timeout: LONG });
     } catch { continue; }
-    if ((await stat.getAttribute('data-kind')) !== 'closed' || Number(await stat.getAttribute('data-closes')) < 4) continue;
+    if ((await stat.getAttribute('data-kind')) !== 'closed' || Number(await stat.getAttribute('data-closes')) < 5) continue;
     return (await page.getByTestId('dp-view-circuit').getAttribute('href'))!;
   }
   throw new Error('no large closed circuit near the middle');
@@ -111,7 +111,8 @@ test('a tapped circuit opens in the viewer; Expand, Auto, Cancel and Undo match 
   await page.getByTestId('cv-auto').click();
   await expect(page.getByTestId('cv-auto')).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(async () => (await counters(page)).depths, { timeout: LONG }).toBeGreaterThan(before.depths);
-  await page.getByTestId('cv-cancel').click();
+  // a small circuit can reach the tiles first, which ends Auto and leaves nothing to cancel
+  if (await page.getByTestId('cv-cancel').isEnabled()) await page.getByTestId('cv-cancel').click();
   await expect(page.getByTestId('cv-auto')).toHaveAttribute('aria-pressed', 'false');
   await expect(page.getByTestId('cv-expand')).toBeEnabled({ timeout: LONG });
   const stopped = await counters(page);
