@@ -24,7 +24,9 @@ import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
 import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
 import type { Border, State } from './period/period';
 import { MetaCanvas } from './metaExplorer/MetaCanvas';
-import type { MetaView } from './metaExplorer/view/metaView';
+import type { MetaView, Place, ViewState } from './metaExplorer/view/metaView';
+import type { CircuitStat } from './metaExplorer/view/engine';
+import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import '../styles/climb.css';
 import '../styles/depoke.css';
 
@@ -132,6 +134,26 @@ function MorphPaths({ tw, s }: { tw: Tween; s: number }): JSX.Element {
   );
 }
 
+/** The Explorer, on a tile of the strand tapped, tracing it from there; null until the worker has said where that is. */
+function explorerHref(choice: Choice, place: Place | null): string | null {
+  if (!place?.trace) return null;
+  const level = explorerZoomLevel(place.level, place.width, place.height, place.unit);
+  return metaExplorerHref(import.meta.env.BASE_URL, { rule: [...choice.rule].map(Number), combo: choice.combo, chain: place.trace.chain, level, trace: place.trace.seed });
+}
+
+/** The circuit tapped on the board: its tiles fully expanded and the level it closes at. */
+function CircuitLine({ stat, href }: { stat: CircuitStat; href: string | null }): JSX.Element {
+  const text = stat.kind === 'open' ? 'Tapped line: open, no total.'
+    : stat.kind === 'neighbour' ? `Tapped circuit: closes at ${levelName(stat.closesAt)}; tiles: depends on neighbour.`
+      : `Tapped circuit: ${BigInt(stat.tiles).toLocaleString('en-US')} tiles fully expanded; closes at ${levelName(stat.closesAt)}.`;
+  return (
+    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'open' ? '' : stat.closesAt}>
+      <span data-testid="dp-circuit-text">{text}</span>
+      {href ? <a className="mx-open" data-testid="dp-open-explorer" href={href} title="Opens on a tile of this strand and traces it from there.">Open in Explorer</a> : null}
+    </p>
+  );
+}
+
 export default function DepokePage(): JSX.Element {
   const first = useMemo(() => readUrl(window.location.search), []);
   const [choice, setChoice] = useState<Choice>(first.choice);
@@ -147,6 +169,9 @@ export default function DepokePage(): JSX.Element {
   const [pairIndex, setPairIndex] = useState(0);
   const [depoked, setDepoked] = useState(first.depoked);
   const [follow, setFollow] = useState(false);
+  /** The board's trail, for the circuit tapped, and where the view is, for the Explorer link. */
+  const [boardTrail, setBoardTrail] = useState<ViewState['trail']>(null);
+  const [place, setPlace] = useState<Place | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mismatch, setMismatch] = useState<Mismatch | null>(null);
   const [copied, setCopied] = useState(false);
@@ -477,8 +502,9 @@ export default function DepokePage(): JSX.Element {
           ) : null}
           {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
-        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} className="dp-meta" />
+        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
       </section>
+      {depoked && boardTrail?.circuit ? <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} /> : null}
     </div>
   );
 }

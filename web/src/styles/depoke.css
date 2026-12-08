@@ -24,3 +24,4 @@
 .dp-progress button { padding: 0 7px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); cursor: pointer; }
 .dp-mismatch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--warn); border-radius: var(--radius); color: var(--warn); font-size: 0.88rem; }
 .dp-mismatch button { padding: 3px 9px; border: 1px solid var(--warn); border-radius: var(--radius); background: var(--panel); color: var(--warn); font: 12px/1.5 var(--mono); cursor: pointer; }
+.dp-circuit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font: 12px/1.6 var(--mono); }
