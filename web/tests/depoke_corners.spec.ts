@@ -2,7 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { HEX_TYPES } from '../src/core';
 import { depokeSteps, depokedState } from '../src/lib/hierarchy/depoke';
 import { depokedCircuits } from '../src/lib/hierarchy/tileCount';
-import { LONG, settled } from './thresholdCheck';
+import { sameBorder } from '../src/pages/period/period';
+import { looseEnds } from './looseEnds';
+import { LONG, WHEEL, settled } from './thresholdCheck';
 
 /**
  * Meta (depoke), Corner circles removed: the stepper's steps, the focus
@@ -277,6 +279,61 @@ for (const width of WIDTHS) {
       await settled(page);
       await expect(page.getByTestId('dp-corners')).toHaveAttribute('aria-pressed', 'true');
       await noSideways(page, width);
+      expect(errors).toEqual([]);
+    });
+
+    test('the grid marks the cells that repeat an earlier level, from the combined states', async ({ page }) => {
+      test.setTimeout(LONG * 4);
+      const errors = watchErrors(page);
+      for (const [rule, combo] of [['023468', '110000001'], ['01234568', '400420040']] as const) {
+        const digits = [...rule].map(Number);
+        await page.goto(`depoke.html?rule=${rule}&combo=${combo}&corners=1`);
+        await expect(head(page, 5)).toHaveCount(1, { timeout: LONG });
+        for (const l of [6, 7]) {
+          await page.getByTestId('dp-more').click();
+          await expect(head(page, l)).toHaveCount(1, { timeout: LONG });
+        }
+        await page.getByTestId('dp-stable').click();
+        await expect(page.getByTestId('dp-iter')).toHaveAttribute('data-stable', 'yes', { timeout: LONG });
+        const marked: string[] = [];
+        for (let l = 2; l <= 7; l++) for (const T of HEX_TYPES) {
+          const cell = page.locator(`[data-testid="lg-cell"][data-type="${T}"][data-level="${l}"]`);
+          const shows = (await cell.locator('.lg-caption').count()) > 0;
+          const same = [1, 2].some((back) => l - back >= 0 && sameBorder(depokedState(digits, combo, l, C)[T], depokedState(digits, combo, l - back, C)[T]));
+          // a cell that equals the level one or two down is marked; the grid also marks cells that equal an earlier level or another type
+          if (same) expect(shows, `${rule} ${T} level ${l} repeats an earlier level`).toBe(true);
+          if (shows) marked.push(`${T}${l}`);
+        }
+        console.log(`${rule} · ${combo}: marked ${marked.join(' ')}`);
+        const levelsMarked = (l: number) => HEX_TYPES.some((T) => [1, 2].some((back) => sameBorder(depokedState(digits, combo, l, C)[T], depokedState(digits, combo, l - back, C)[T])));
+        console.log(`${rule}: levels repeating one or two down: ${[2, 3, 4, 5, 6, 7].filter(levelsMarked).join(' ')}`);
+      }
+      expect(errors).toEqual([]);
+    });
+
+    test('the board between levels 1 and 8 has no loose line end, with the toggle on', async ({ page }) => {
+      test.setTimeout(LONG * 10);
+      const errors = watchErrors(page);
+      for (const query of [QUERY, 'rule=01234568&combo=400420040']) {
+        await page.goto(`depoke.html?${query}&corners=1`);
+        await page.addStyleTag({ content: '[data-testid=mx-host]:not(:fullscreen) { height: 520px !important; min-height: 0 !important; }' });
+        await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        await settled(page);
+        const box = (await page.getByTestId('mx-canvas').boundingBox())!;
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        let level = 0;
+        const found: string[] = [];
+        for (let L = 1; L <= 7; L++) for (const t of [0.25, 0.75]) {
+          await page.mouse.wheel(0, (L + t - level) / WHEEL);
+          level = L + t;
+          await settled(page);
+          const r = await looseEnds(page, 'lines');
+          console.log(`${query} level ${r.level.toFixed(3)}: ${r.ends} segment ends, ${r.loose.length} loose`);
+          expect(Math.abs(r.level - (L + t))).toBeLessThan(1e-3);
+          if (r.loose.length > 0) found.push(`${L} + ${t}: ${r.loose.length}`);
+        }
+        expect(found, `loose line ends between levels, ${query}`).toEqual([]);
+      }
       expect(errors).toEqual([]);
     });
   });
