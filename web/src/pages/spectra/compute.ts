@@ -126,7 +126,7 @@ export function circuitScattering(rule: readonly number[], combo: string, level:
   const profile = radialProfile(pts, 0.1 / gyration, 3, 60, 96);
   const kLo = 1 / gyration, kHi = 0.1;
   const fit = profile.filter((p) => p.k >= kLo && p.k <= kHi);
-  return { level, points: path.points.length, profile, slope: kHi >= 10 * kLo && fit.length > 2 ? logSlope(fit.map((p) => p.k), fit.map((p) => p.intensity)) : NaN, kLo, kHi };
+  return { level, points: path.points.length, profile, slope: kHi >= 3 * kLo && fit.length > 2 ? logSlope(fit.map((p) => p.k), fit.map((p) => p.intensity)) : NaN, kLo, kHi };
 }
 
 export { measure, type Measured };

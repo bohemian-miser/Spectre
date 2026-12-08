@@ -325,7 +325,7 @@ function ComboSection(props: { rule: string; combo: string; spectrum: ComboSpect
       </p>
       {scattering === undefined && <p className="bu-muted">Waiting for the largest circuit…</p>}
       {scattering === null && <p className="bu-muted">No circuit closes in the levels drawn.</p>}
-      {scattering && !Number.isFinite(scattering.slope) && <p className="bu-muted">The largest circuit, {scattering.points} crossings at level {scattering.level}, is smaller than ten units across: there is no range of scales to fit.</p>}
+      {scattering && !Number.isFinite(scattering.slope) && <p className="bu-muted">The largest circuit, {scattering.points} crossings at level {scattering.level}, has a radius of gyration under 30, so 1/R to 1/10 is less than a factor of 3: too short a range to fit.</p>}
       {scattering && Number.isFinite(scattering.slope) && <LogPlot data={scattering} predicted={s?.dimension ?? 0} />}
     </section>
   );
