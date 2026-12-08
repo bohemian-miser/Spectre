@@ -98,12 +98,14 @@ export function linear(n: number): Arith<readonly bigint[]> {
 /**
  * Carry tile counts through depoking steps from `state` with counts
  * `tiles`: the counts after the last step, and the circuits the steps close.
+ * `each`, if given, hears the counts before each step.
  */
-export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, steps: readonly WholeStep[], ar: Arith<C> = TILES as unknown as Arith<C>): { tiles: LineTiles<C>; circuits: Circuit<C>[] } {
+export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, steps: readonly WholeStep[], ar: Arith<C> = TILES as unknown as Arith<C>, each?: (tiles: LineTiles<C>) => void): { tiles: LineTiles<C>; circuits: Circuit<C>[] } {
   const circuits: Circuit<C>[] = [];
   let cur: Record<HexType, readonly C[]> = { ...tiles } as Record<HexType, readonly C[]>;
   let st = state;
   for (const s of steps) {
+    each?.(cur);
     const offs = Object.fromEntries(HEX_TYPES.map((T) => [T, offsetsOf(st[T].perEdge)])) as Record<HexType, number[]>;
     const turnTiles = (U: HexType, edge: number, i: number): C | null => {
       const p = offs[U][edge] + i;
@@ -234,4 +236,131 @@ export function depokedTiles(rule: readonly number[], combo: string, level: numb
 /** The circuits closing at a level of the depoked build, with their tile counts. */
 export function depokedCircuits(rule: readonly number[], combo: string, level: number): readonly Circuit[] {
   return levelOf(rule, combo, level).circuits;
+}
+
+/**
+ * Counts where they do not depend on what lies across: `null` for a line
+ * that takes in, somewhere below, a turn whose count differs between the
+ * neighbours that can hold it, and for every line made with one.
+ */
+const PARTIAL: Arith<bigint | null> = {
+  zero: 0n,
+  add: (a, b) => (a === null || b === null ? null : a + b),
+  same: (_, xs) => (xs.some((x) => x === null || x !== xs[0]) ? null : xs[0]),
+};
+
+/** One level of the depoked build: the state before each step (the last is the depoked metatiles), its counts where they do not depend on neighbours, and the steps. */
+interface PartialLevel {
+  readonly states: readonly State[];
+  readonly tiles: readonly LineTiles<bigint | null>[];
+  readonly steps: readonly WholeStep[];
+}
+const partials = new Map<string, PartialLevel[]>();
+
+function partialLevel(rule: readonly number[], combo: string, level: number): PartialLevel {
+  const key = `${rule.join('')}|${combo}`;
+  let f = partials.get(key);
+  if (!f) partials.set(key, (f = []));
+  while (f.length <= level) {
+    const n = f.length;
+    let start: State, tiles: LineTiles<bigint | null>, steps: readonly WholeStep[];
+    if (n === 0) {
+      start = baseState([...rule], [...combo].map(Number));
+      tiles = chordTiles(start);
+      steps = depokeAll(start).steps;
+    } else {
+      const c = tilesComposed(depokedState(rule, combo, n - 1), f[n - 1].tiles[f[n - 1].tiles.length - 1], PARTIAL);
+      start = c.state;
+      tiles = c.tiles;
+      steps = depokedBuild(rule, combo, n);
+    }
+    const all: LineTiles<bigint | null>[] = [];
+    const end = tilesThrough(start, tiles, steps, PARTIAL, (t) => all.push(t));
+    all.push(end.tiles);
+    f.push({ states: [start, ...steps.map((s) => s.state)], tiles: all, steps });
+  }
+  return f[level];
+}
+
+/**
+ * A tiling to count in: its supertiles, by level, as the caller names them.
+ * `across` is the level-`level` supertile across edge j of `n` and its edge
+ * there; `child` the level-(level − 1) supertile in a slot of `n`.
+ */
+export interface Tiling<N> {
+  key(n: N): string;
+  type(n: N): HexType;
+  across(level: number, n: N, j: number): { readonly node: N; readonly edge: number } | null;
+  child(level: number, n: N, slot: number): N;
+}
+
+/**
+ * The tiles of a closed circuit in an actual tiling: the sum of its depoked
+ * lines at one level, once round, each line through a border position of
+ * a level-`level` supertile. A line's count is the library's where it does
+ * not depend on neighbours; where it does, the line is taken apart, down
+ * the build, and each turn it takes in is counted in the supertile that
+ * actually lies across. So the count is exact whatever `depokedTiles`
+ * would throw.
+ */
+export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, t: Tiling<N>, lines: readonly { readonly level: number; readonly node: N; readonly pos: number }[]): bigint {
+  const memo = new Map<string, bigint>();
+  const comps = new Map<string, Map<number, { slot: number; pos: number }[]>>();
+  const routeOf = (L: number, T: HexType, low: number): { slot: number; pos: number }[] => {
+    const key = `${L}|${T}`;
+    let m = comps.get(key);
+    if (!m) {
+      const c = compose(depokedState(rule, combo, L - 1), T);
+      m = new Map();
+      for (const r of c.routes) { m.set(r.from, r.enters); m.set(r.to, r.enters); }
+      comps.set(key, m);
+    }
+    return m.get(low)!;
+  };
+  /** The count of the line through `pos` of n's metatile at level L after k steps of that level's build. */
+  const count = (L: number, n: N, k: number, pos: number): bigint => {
+    const lv = partialLevel(rule, combo, L), T = t.type(n), st = lv.states[k][T];
+    const low = Math.min(pos, st.mate[pos]);
+    const known = lv.tiles[k][T][low];
+    if (known !== null) return known;
+    const key = `${L}|${k}|${t.key(n)}|${low}`;
+    const hit = memo.get(key);
+    if (hit !== undefined) return hit;
+    let sum = 0n;
+    if (k === 0) {
+      // a composed line: its children's depoked lines
+      const below = partialLevel(rule, combo, L - 1);
+      for (const e of routeOf(L, T, low)) sum += count(L - 1, t.child(L, n, e.slot), below.states.length - 1, e.pos);
+    } else {
+      const s = lv.steps[k - 1], it = s.types[T], before = lv.states[k - 1], b = before[T], o = offsetsOf(b.perEdge);
+      // own lines that become part of it, each from its lower end
+      for (let p = 0; p < b.mate.length; p++) if (b.mate[p] > p && it.into[p] === low) sum += count(L, n, k - 1, p);
+      // turns taken in from the supertiles that actually lie across
+      const gone = new Set(it.removed.flatMap((r) => [o[r.edge] + r.i, o[r.edge] + r.i + 1]));
+      for (let j = 0; j < 6; j++) {
+        const m = b.perEdge[j];
+        if (m < 2) continue;
+        const nb = t.across(L, n, j);
+        if (!nb) throw new Error(`level ${L}: no supertile across edge ${j} of ${t.key(n)}`);
+        const U = t.type(nb.node), bu = before[U], ou = offsetsOf(bu.perEdge);
+        for (const r of s.types[U].removed) {
+          if (r.edge !== nb.edge || r.kind !== 'turn') continue;
+          const i = m - 2 - r.i;
+          const mine = it.removed.find((x) => x.edge === j && x.i === i);
+          // a turn against its own turn closes a circuit, counted in neither line
+          if (mine && mine.kind === 'turn') continue;
+          const q = o[j] + i, at = mine ? q : gone.has(q) ? q + 1 : q;
+          if (it.into[at] === low) sum += count(L, nb.node, k - 1, ou[r.edge] + r.i);
+        }
+      }
+    }
+    memo.set(key, sum);
+    return sum;
+  };
+  let total = 0n;
+  for (const l of lines) {
+    const lv = partialLevel(rule, combo, l.level);
+    total += count(l.level, l.node, lv.states.length - 1, l.pos);
+  }
+  return total;
 }

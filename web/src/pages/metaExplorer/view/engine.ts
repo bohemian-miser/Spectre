@@ -44,7 +44,7 @@ import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName, cycleFrom } from './circuitName';
 import { depokedLines } from '../../../lib/hierarchy/depoke';
-import { NeighbourDependent, depokedTiles } from '../../../lib/hierarchy/tileCount';
+import { circuitTilesInTiling, type Tiling } from '../../../lib/hierarchy/tileCount';
 import { frameOffset } from './track';
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
@@ -59,12 +59,10 @@ export const VERTEX_FLOATS = 11;
 /**
  * The circuit a depoked line is on, as `MetaEngine.climbCircuit` finds it:
  * closed at a level with its tiles fully expanded (a decimal string, as
- * the count is a BigInt), closed with a count that depends on neighbours,
- * open (it closes on no chain), or still being climbed.
+ * the count is a BigInt), open (it closes on no chain), or still being climbed.
  */
 export type CircuitStat =
   | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string; readonly at: CircuitAt }
-  | { readonly kind: 'neighbour'; readonly closesAt: number }
   | { readonly kind: 'open' }
   /** Still being climbed: not closed below level `above`. */
   | { readonly kind: 'climbing'; readonly above: number };
@@ -833,9 +831,8 @@ export class MetaEngine {
    * closes on no chain. Until then `stat` is null and `at` is where it has
    * got to.
    *
-   * A closed circuit's tiles fully expanded are the exact counts of its
-   * lines one level below (`depokedTiles`), once round; a level whose counts
-   * depend on what lies across a pair (`NeighbourDependent`) gives none.
+   * A closed circuit's tiles fully expanded are counted in this tiling
+   * (`closedCircuit`).
    */
   climbCircuit(from: Pos, links: number): { at: Pos; stat: CircuitStat | null } {
     const src = this.followSource();
@@ -853,18 +850,25 @@ export class MetaEngine {
     return { at, stat: null };
   }
 
+  /**
+   * A closed circuit's tiles: its depoked lines one level below where it
+   * closes, once round, counted in this tiling (`circuitTilesInTiling`):
+   * every turn a line takes in is counted in the supertile that lies across
+   * here, so the count is exact even where the neighbours that could lie
+   * across hold turns of different counts.
+   */
   private closedCircuit(src: StrandSource, line: Line): CircuitStat {
     const cycle = cycleFrom(src, line, Infinity)!;
-    try {
-      const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
-      let tiles = 0n;
-      for (const l of cycle) tiles += counts[l.node.type][l.a];
-      const at: CircuitAt = { chain: this.options.chain ?? { leaf: 'Delta', links: [], seed: this.options.seed ?? 7 }, level: line.level, node: line.node.up.map((l) => l.slot), a: line.a };
-      return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString(), at };
-    } catch (e) {
-      if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
-      throw e;
-    }
+    const chain = this.firstChain;
+    const tiling: Tiling<Node> = {
+      key: nodeKey,
+      type: (n) => n.type,
+      across: (level, n, j) => across(chain, level, n, j),
+      child: (level, n, slot) => childOf(chain, level, n, slot)!,
+    };
+    const tiles = circuitTilesInTiling(this.options.rule, this.options.combo, tiling, cycle.map((l) => ({ level: l.level, node: l.node, pos: l.a })));
+    const at: CircuitAt = { chain: this.options.chain ?? { leaf: 'Delta', links: [], seed: this.options.seed ?? 7 }, level: line.level, node: line.node.up.map((l) => l.slot), a: line.a };
+    return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString(), at };
   }
 
   private depokedBorders: Borders | null = null;

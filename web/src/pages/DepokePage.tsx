@@ -153,10 +153,9 @@ function explorerHref(choice: Choice, place: Place | null): string | null {
 function CircuitLine({ stat, href, rule, combo }: { stat: CircuitStat; href: string | null; rule: readonly number[]; combo: string }): JSX.Element {
   const text = stat.kind === 'climbing' ? `Tapped line: not closed below ${levelName(stat.above)} yet, climbing.`
     : stat.kind === 'open' ? 'Tapped line: open, no total.'
-    : stat.kind === 'neighbour' ? `Tapped circuit: closes at ${levelName(stat.closesAt)}; tiles: depends on neighbour.`
       : `Tapped circuit: ${BigInt(stat.tiles).toLocaleString('en-US')} tiles fully expanded; closes at ${levelName(stat.closesAt)}.`;
   return (
-    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'closed' || stat.kind === 'neighbour' ? stat.closesAt : ''}>
+    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'closed' ? stat.closesAt : ''}>
       <span data-testid="dp-circuit-text">{text}</span>
       {stat.kind === 'closed' ? <a className="mx-open" data-testid="dp-view-circuit" href={circuitHref(import.meta.env.BASE_URL, { rule, combo, ...stat.at })} title="Draws the circuit at the level below the one it closes at and takes it apart one level at a time.">View circuit</a> : null}
       {href ? <a className="mx-open" data-testid="dp-open-explorer" href={href} title="Opens on a tile of this strand and traces it from there.">Open in Explorer</a> : null}
