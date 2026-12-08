@@ -1,0 +1,78 @@
+# Frames and a GIF of depoke.html's Depoked mode zooming out level by level, on demand.
+name: Depoke zoom shots
+
+on:
+  workflow_dispatch:
+    inputs:
+      levels:
+        description: Levels to zoom out through
+        default: '12'
+      query:
+        description: depoke.html query
+        default: 'rule=258&combo=001010110'
+
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: sudo apt-get install -y ffmpeg
+      - run: npm run build
+      - name: Zoom out and keep frames
+        env:
+          LEVELS: ${{ inputs.levels }}
+          QUERY: ${{ inputs.query }}
+        run: |
+          npm run preview &
+          for i in $(seq 1 60); do curl -sf http://localhost:8081/Spectre/ >/dev/null 2>&1 && break; sleep 1; done
+          mkdir -p shots/frames
+          cat > shots/zoom.mjs <<'JS'
+          import { chromium } from '@playwright/test';
+          const levels = Number(process.env.LEVELS || 12);
+          const b = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+          const p = await b.newPage({ viewport: { width: 900, height: 700 } });
+          p.setDefaultTimeout(300000);
+          await p.goto(`http://localhost:8081/Spectre/depoke.html?${process.env.QUERY}`);
+          await p.waitForFunction(() => document.querySelector('[data-testid=dp-head][data-level="5"]') && !document.querySelector('[data-testid=dp-building]'));
+          await p.addStyleTag({ content: '[data-testid=mx-host]:not(:fullscreen) { height: 600px !important; }' });
+          await p.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          const level = () => p.evaluate(() => window.__metaExplorer.level + window.__metaExplorer.t);
+          const settled = () => p.waitForFunction(() => { const h = window.__metaExplorer; return h && h.camera && h.vertexCount > 0 && !h.busy; });
+          await settled();
+          let n = 0;
+          const shot = async () => p.getByTestId('mx-canvas').screenshot({ path: `shots/frames/${String(n++).padStart(4, '0')}.png` });
+          await shot();
+          const log = [];
+          for (let half = 1; half <= 2 * levels; half++) {
+            const t0 = Date.now();
+            await p.getByTestId('mx-out').click();
+            for (let k = 0; k < 4; k++) { await p.waitForTimeout(150); await shot(); }
+            await p.waitForFunction((w) => window.__metaExplorer.level + window.__metaExplorer.t >= w - 1e-6, half / 2);
+            await settled();
+            await shot();
+            const held = await p.evaluate(() => window.__metaExplorer.held());
+            log.push(`level ${(half / 2).toFixed(1)}: ${Date.now() - t0} ms, full borders held ${held.raw} levels (${held.rawCrossings} crossings), depoked ${held.depoked}`);
+            console.log(log[log.length - 1]);
+          }
+          await import('node:fs').then((fs) => fs.writeFileSync('shots/levels.txt', log.join('\n') + '\n'));
+          await b.close();
+          JS
+          node shots/zoom.mjs
+          ffmpeg -y -loglevel error -framerate 8 -i shots/frames/%04d.png -vf "scale=640:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" shots/depoke-zoom.gif
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: depoke-zoom-shots
+          path: web/shots/
+          retention-days: 14
