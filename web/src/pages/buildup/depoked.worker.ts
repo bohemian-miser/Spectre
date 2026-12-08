@@ -21,14 +21,14 @@ export interface DepokedLevelMsg {
 }
 
 export type ToDepoked =
-  | { readonly type: 'combo'; readonly rule: readonly number[]; readonly combo: string }
+  | { readonly type: 'combo'; readonly rule: readonly number[]; readonly combo: string; readonly corners: boolean }
   | { readonly type: 'build'; readonly upTo: number };
 
 export type FromDepoked =
-  | { readonly type: 'level'; readonly combo: string; readonly level: DepokedLevelMsg }
-  | { readonly type: 'catalogue'; readonly combo: string; readonly catalogue: Omit<Catalogue, 'classes' | 'below'>; readonly below: readonly (SizeGroup & { readonly level: number })[]; readonly groups: ReturnType<typeof groupClasses>; readonly checked: number; readonly failed: number | null }
-  | { readonly type: 'idle'; readonly combo: string; readonly built: number }
-  | { readonly type: 'error'; readonly combo: string; readonly level: number; readonly message: string };
+  | { readonly type: 'level'; readonly combo: string; readonly corners: boolean; readonly level: DepokedLevelMsg }
+  | { readonly type: 'catalogue'; readonly combo: string; readonly corners: boolean; readonly catalogue: Omit<Catalogue, 'classes' | 'below'>; readonly below: readonly (SizeGroup & { readonly level: number })[]; readonly groups: ReturnType<typeof groupClasses>; readonly checked: number; readonly failed: number | null }
+  | { readonly type: 'idle'; readonly combo: string; readonly corners: boolean; readonly built: number }
+  | { readonly type: 'error'; readonly combo: string; readonly corners: boolean; readonly level: number; readonly message: string };
 
 type Scope = { onmessage: ((e: MessageEvent<ToDepoked>) => void) | null; postMessage(m: FromDepoked): void };
 const scope = globalThis as unknown as Scope;
@@ -37,6 +37,7 @@ const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 
 let borders: Borders | null = null;
 let combo = '';
+let corners = false;
 let sent = -1;
 let want = -1;
 let running = false;
@@ -73,7 +74,7 @@ function postCatalogue(b: Borders): void {
   const { classes: _c, below, ...rest } = cat;
   const byLevel = new Map<number, Circuit[]>();
   for (const x of below) (byLevel.get(x.level) ?? byLevel.set(x.level, []).get(x.level)!).push(x.circuit);
-  post({ type: 'catalogue', combo, catalogue: rest, below: [...byLevel].flatMap(([level, cs]) => sizes(cs).map((g) => ({ ...g, level }))), groups: groupClasses(cat), checked: sent, failed });
+  post({ type: 'catalogue', combo, corners, catalogue: rest, below: [...byLevel].flatMap(([level, cs]) => sizes(cs).map((g) => ({ ...g, level }))), groups: groupClasses(cat), checked: sent, failed });
 }
 
 async function run(): Promise<void> {
@@ -84,28 +85,28 @@ async function run(): Promise<void> {
       const b = borders, level = sent + 1;
       let msg: DepokedLevelMsg;
       try { msg = levelMsg(b, level); } catch (e) {
-        post({ type: 'error', combo, level, message: e instanceof Error ? e.message : String(e) });
+        post({ type: 'error', combo, corners, level, message: e instanceof Error ? e.message : String(e) });
         want = sent;
         break;
       }
       if (b !== borders) continue;
-      post({ type: 'level', combo, level: msg });
+      post({ type: 'level', combo, corners, level: msg });
       sent = level;
       if (!cat && b.repeat()) cat = catalogue(b);
       postCatalogue(b);
       await pause();
     }
-    if (borders) post({ type: 'idle', combo, built: sent });
+    if (borders) post({ type: 'idle', combo, corners, built: sent });
   } finally { running = false; }
 }
 
 scope.onmessage = (event) => {
   const m = event.data;
   if (m.type === 'combo') {
-    borders = new Borders(m.rule, m.combo, { depoked: true });
-    combo = m.combo; sent = -1; want = -1; cat = null;
+    borders = new Borders(m.rule, m.combo, { depoked: true, corners: m.corners ? 'circles' : undefined });
+    combo = m.combo; corners = m.corners; sent = -1; want = -1; cat = null;
   } else {
     want = Math.max(want, m.upTo);
-    run().catch((e) => post({ type: 'error', combo, level: sent + 1, message: e instanceof Error ? e.message : String(e) }));
+    run().catch((e) => post({ type: 'error', combo, corners, level: sent + 1, message: e instanceof Error ? e.message : String(e) }));
   }
 };

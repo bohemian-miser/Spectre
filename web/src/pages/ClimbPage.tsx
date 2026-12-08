@@ -36,13 +36,13 @@ const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly nu
   return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
 };
 
-function readUrl(search: string): { choice: Choice; pick: Pick; depoked: boolean } {
+function readUrl(search: string): { choice: Choice; pick: Pick; depoked: boolean; corners: boolean } {
   const q = new URLSearchParams(search);
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
   const choice = /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START;
   const seed = Number(q.get('seed'));
   const pick: Pick = q.get('mode') === 'seed' ? { kind: 'seed', seed: Number.isInteger(seed) ? seed : 1 } : { kind: 'all' };
-  return { choice, pick, depoked: q.get('depoke') === '1' };
+  return { choice, pick, depoked: q.get('depoke') === '1', corners: q.get('depoke') === '1' && q.get('corners') === '1' };
 }
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
@@ -85,6 +85,7 @@ export default function ClimbPage(): JSX.Element {
   const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [pick, setPick] = useState<Pick>(first.pick);
   const [depoked, setDepoked] = useState(first.depoked);
+  const [corners, setCorners] = useState(first.corners);
   /** How many full lines the depoked line picked is made of, by `level|type|low`. */
   const [full, setFull] = useState<{ key: string; lines: number } | null>(null);
   const [built, setBuilt] = useState(FIRST_LEVELS);
@@ -109,8 +110,8 @@ export default function ClimbPage(): JSX.Element {
   const climbId = useRef(0);
   /** The line whose pieces are wanted, as `level|type|low`. */
   const piecesFor = useRef('');
-  const comboRef = useRef({ combo: choice.combo, depoked });
-  comboRef.current = { combo: choice.combo, depoked };
+  const comboRef = useRef({ combo: choice.combo, depoked, corners });
+  comboRef.current = { combo: choice.combo, depoked, corners };
 
   const send = (m: ToWorker): void => workerRef.current?.postMessage(m);
 
@@ -120,7 +121,7 @@ export default function ClimbPage(): JSX.Element {
     w.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.type === 'tiles') {
-        if (m.combo === comboRef.current.combo && m.depoked === comboRef.current.depoked) setTiles((prev) => new Map(prev).set(m.level, m.tiles));
+        if (m.combo === comboRef.current.combo && m.depoked === comboRef.current.depoked && m.corners === comboRef.current.corners) setTiles((prev) => new Map(prev).set(m.level, m.tiles));
       } else if (m.type === 'column') {
         if (m.id === climbId.current) setColumns((prev) => new Map(prev).set(m.column.level, m.column));
       } else if (m.type === 'climbed') {
@@ -150,9 +151,9 @@ export default function ClimbPage(): JSX.Element {
   // a new combination, or full or depoked metatiles: everything starts again
   useEffect(() => {
     setTiles(new Map()); setStart(null); setBuilt(FIRST_LEVELS); setError(null);
-    send({ type: 'combo', rule: [...choice.rule].map(Number), combo: choice.combo, depoked });
+    send({ type: 'combo', rule: [...choice.rule].map(Number), combo: choice.combo, depoked, corners });
     send({ type: 'build', upTo: FIRST_LEVELS });
-  }, [choice, depoked]);
+  }, [choice, depoked, corners]);
   useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
 
   useEffect(() => {
@@ -160,8 +161,9 @@ export default function ClimbPage(): JSX.Element {
     q.set('rule', choice.rule); q.set('combo', choice.combo);
     if (pick.kind === 'seed') { q.set('mode', 'seed'); q.set('seed', String(pick.seed)); } else { q.delete('mode'); q.delete('seed'); }
     if (depoked) q.set('depoke', '1'); else q.delete('depoke');
+    if (depoked && corners) q.set('corners', '1'); else q.delete('corners');
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
-  }, [choice, pick, depoked]);
+  }, [choice, pick, depoked, corners]);
 
   // a new start or way of picking parents: a new climb
   useEffect(() => {
@@ -344,8 +346,9 @@ export default function ClimbPage(): JSX.Element {
           ))}
         </span>
         <span className="cl-pair" role="group" aria-label="Metatiles">
-          <button type="button" data-testid="cl-raw" aria-pressed={!depoked} title="The full metatiles" onClick={() => setDepoked(false)}>Raw</button>
+          <button type="button" data-testid="cl-raw" aria-pressed={!depoked} title="The full metatiles" onClick={() => { setDepoked(false); setCorners(false); }}>Raw</button>
           <button type="button" data-testid="cl-depoked" aria-pressed={depoked} title="The metatiles with every poke moved across its edge (depoke)" onClick={() => setDepoked(true)}>Depoked</button>
+          <button type="button" data-testid="cl-corners" aria-pressed={depoked && corners} disabled={!depoked} title="Also take off the circles of three arcs round a corner" onClick={() => setCorners(!corners)}>Corner circles removed</button>
         </span>
         <button type="button" data-testid="cl-clear" disabled={!start} onClick={() => setStart(null)}>Clear</button>
       </div>

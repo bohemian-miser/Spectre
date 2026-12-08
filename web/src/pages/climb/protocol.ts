@@ -8,8 +8,8 @@ import type { Column, PathStep, Pick, Tile } from './model';
 export interface End { readonly level: number; readonly type: HexType; readonly closes: boolean; readonly index: number }
 
 export type ToWorker =
-  /** The combination, on its full metatiles or its depoked ones. */
-  | { readonly type: 'combo'; readonly rule: readonly number[]; readonly combo: string; readonly depoked: boolean }
+  /** The combination, on its full metatiles or its depoked ones, with the circles round corners taken off if `corners`. */
+  | { readonly type: 'combo'; readonly rule: readonly number[]; readonly combo: string; readonly depoked: boolean; readonly corners: boolean }
   /** Send the metatiles of every level up to `upTo`. */
   | { readonly type: 'build'; readonly upTo: number }
   /** Climb from `start` to level `top`; a newer climb replaces it. */
@@ -25,7 +25,7 @@ export type ToWorker =
 export type OnwardText = readonly (readonly [number, readonly (readonly [string, string])[]])[];
 
 export type FromWorker =
-  | { readonly type: 'tiles'; readonly combo: string; readonly depoked: boolean; readonly level: number; readonly tiles: readonly Tile[] }
+  | { readonly type: 'tiles'; readonly combo: string; readonly depoked: boolean; readonly corners: boolean; readonly level: number; readonly tiles: readonly Tile[] }
   | { readonly type: 'column'; readonly id: number; readonly column: Column }
   /** The climb has reached `top`, or every path has closed (`done`). */
   | { readonly type: 'climbed'; readonly id: number; readonly top: number; readonly done: boolean; readonly fate: Fate | null }

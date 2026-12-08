@@ -79,7 +79,7 @@ const grow = (b: Box, f: number): Box => {
 };
 
 /** The combination, level and circuit asked for in the address, and the level whose routes of that circuit are kept. */
-function fromAddress(): { choice: ComboChoice; level: number | null; circuit: number | null; keep: number | null; follow: number | null; depoked: boolean } {
+function fromAddress(): { choice: ComboChoice; level: number | null; circuit: number | null; keep: number | null; follow: number | null; depoked: boolean; corners: boolean } {
   const q = new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
   const rule = q.get('rule'), combo = q.get('combo');
   const level = Number(q.get('level')) || null, circuit = Number(q.get('circuit')) || null;
@@ -89,7 +89,7 @@ function fromAddress(): { choice: ComboChoice; level: number | null; circuit: nu
   const choice = rule && combo && /^\d+$/.test(rule) && /^[0-9a-z]{9}$/.test(combo)
     ? { subset: [...rule].map(Number), combo, level: Math.max(level ?? 0, DEFAULT.level) }
     : { ...DEFAULT, level: Math.max(level ?? 0, DEFAULT.level) };
-  return { choice, level, circuit, keep, follow, depoked: q.get('depoke') === '1' };
+  return { choice, level, circuit, keep, follow, depoked: q.get('depoke') === '1', corners: q.get('depoke') === '1' && q.get('corners') === '1' };
 }
 
 /** A circuit whose routes at one level are kept, the levels above built from them alone. */
@@ -122,6 +122,7 @@ export default function BuildUpPage(): JSX.Element {
   const [hoverR, setHoverR] = useState<number | null>(null);
   const [deepOpen, setDeepOpen] = useState(false);
   const [depoked, setDepoked] = useState(asked.current.depoked);
+  const [corners, setCorners] = useState(asked.current.corners);
   const viewer = useRef<ViewerApi | null>(null);
   const leftApi = useRef<ViewerApi | null>(null);
   const rightApi = useRef<ViewerApi | null>(null);
@@ -238,8 +239,9 @@ export default function BuildUpPage(): JSX.Element {
       if (circ && circ.key !== kept.circuit.key) q.set('follow', String(circ.length));
     } else if (circ) q.set('circuit', String(circ.length));
     if (depoked) q.set('depoke', '1');
+    if (depoked && corners) q.set('corners', '1');
     history.replaceState(null, '', `${location.pathname}?${q}`);
-  }, [now, choice, level, circ, kept, depoked]);
+  }, [now, choice, level, circ, kept, depoked, corners]);
 
 
   const shownType: HexType = type;
@@ -587,13 +589,14 @@ export default function BuildUpPage(): JSX.Element {
         {crumbs.length === 0 && !depoked && <span className="bu-muted bu-path-hint">Pick a circuit on the left to follow it.</span>}
         <span className="bu-path-level" data-testid="bu-level">{level === 0 ? 'Tiles' : `Level ${level}`}</span>
         <span className="bu-toggle bu-depoke" role="group" aria-label="Metatiles">
-          <button type="button" aria-pressed={!depoked} className={depoked ? '' : 'is-active'} onClick={() => setDepoked(false)} data-testid="bu-raw" title="Build the full supertiles">Raw</button>
+          <button type="button" aria-pressed={!depoked} className={depoked ? '' : 'is-active'} onClick={() => { setDepoked(false); setCorners(false); }} data-testid="bu-raw" title="Build the full supertiles">Raw</button>
           <button type="button" aria-pressed={depoked} className={depoked ? 'is-active' : ''} onClick={() => setDepoked(true)} data-testid="bu-depoked" title="Build the depoked metatiles, with the pokes moved across their edges">Depoked</button>
+          <button type="button" aria-pressed={depoked && corners} className={depoked && corners ? 'is-active' : ''} disabled={!depoked} onClick={() => setCorners(!corners)} data-testid="bu-corners" title="Also take off the circles of three arcs round a corner">Corner circles removed</button>
         </span>
       </nav>
       {error && <p className="bu-error">{error}</p>}
 
-      {depoked ? <DepokedWork rule={choice.subset} combo={choice.combo} level={level} onLevel={setLevel} upTo={Math.max(choice.level, level)} /> : <div className="bu-work">
+      {depoked ? <DepokedWork rule={choice.subset} combo={choice.combo} corners={corners} level={level} onLevel={setLevel} upTo={Math.max(choice.level, level)} /> : <div className="bu-work">
         <Ladder rungs={rungs} level={level} onLevel={goLevel} onCircuit={pickCircuit} hint={hint}
           build={{ label: busy ? `Building level ${built + 1}…` : `Build level ${built + 1}`, disabled: busy, onClick: () => buildTo(built + 1, undefined, built + 1) }} />
 
