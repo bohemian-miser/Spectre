@@ -71,6 +71,7 @@ export interface CircuitClass {
   readonly kind: Circuit['kind'];
   readonly type: HexType;
   readonly across?: Circuit['across'];
+  readonly round?: Circuit['round'];
   readonly counts: readonly bigint[];
 }
 
@@ -90,7 +91,7 @@ export interface Catalogue {
 /** The circuits closing at a level, built level by level from the tile counts. */
 export function circuitsAt(borders: Borders, level: number): readonly Circuit[] {
   // level 0: the tiles, depoked from the full metatiles
-  if (level === 0) return depokedCircuits(borders.rule, borders.combo, 0);
+  if (level === 0) return depokedCircuits(borders.rule, borders.combo, 0, borders.reduce);
   const below = borders.state(level - 1);
   const c = tilesComposed(below, tilesAt(borders, level - 1));
   return [...c.circuits, ...tilesThrough(c.state, c.tiles, borders.build(level)).circuits];
@@ -101,7 +102,7 @@ const tileCache = new WeakMap<Borders, LineTiles[]>();
 /** Line counts of a level of depoked borders, built from below. */
 export function tilesAt(borders: Borders, level: number): LineTiles {
   let t = tileCache.get(borders);
-  if (!t) tileCache.set(borders, (t = [depokedTiles(borders.rule, borders.combo, 0)]));
+  if (!t) tileCache.set(borders, (t = [depokedTiles(borders.rule, borders.combo, 0, borders.reduce)]));
   while (t.length <= level) {
     const n = t.length;
     const c = tilesComposed(borders.state(n - 1), t[n - 1]);
@@ -136,7 +137,7 @@ export function catalogue(borders: Borders): Catalogue | null {
     let at = powers.map((x) => x);
     for (let i = 0; i < r0; i++) at = at.map((x) => apply(maps[i].lines, x));
     for (const c of maps[r0].circuits) {
-      classes.push({ first: start + r0 + 1, kind: c.kind, type: c.type, across: c.across, counts: at.map((x) => c.tiles.reduce((a, w, i) => a + w * x[i], 0n)) });
+      classes.push({ first: start + r0 + 1, kind: c.kind, type: c.type, across: c.across, round: c.round, counts: at.map((x) => c.tiles.reduce((a, w, i) => a + w * x[i], 0n)) });
     }
   }
   return { start, period, below, classes, recurrence, lines: v.length };

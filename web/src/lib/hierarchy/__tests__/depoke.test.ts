@@ -2,38 +2,19 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
-import { HEX_TYPES, childType, comboDigitsFromIndex, comboOptionCounts, edgeClass, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
+import { HEX_TYPES, comboDigitsFromIndex, comboOptionCounts, edgeClass, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
 import { adjacencies } from '../../../pages/harmonicProof/adjacency';
-import { baseState, expand, sameState, step, type State } from '../../../pages/period/period';
+import { baseState, sameState, step, type State } from '../../../pages/period/period';
 import { bundles, certainPokes, depokeAll, depokeStep, depokedLines, depokedState, depokeSteps, edgeClasses, removableOrbits } from '../depoke';
 import { crossings, depokeRow, type DepokeRow } from '../depokeReport';
+import { digits, fullStates, patch, tilesOf } from './patches';
 
 vi.setConfig({ testTimeout: 600000 });
 
-const digits = (s: string): number[] => [...s].map(Number);
-const fullStates = (rule: string, combo: string, top: number): State[] => {
-  const out = [baseState(digits(rule), digits(combo))];
-  while (out.length <= top) out.push(step(out[out.length - 1]).state);
-  return out;
-};
 const combosOf = (rule: string): string[] => {
   const counts = comboOptionCounts('hex', digits(rule));
   return Array.from({ length: counts.reduce((a, b) => a * b, 1) }, (_, i) => comboDigitsFromIndex(counts, i).join(''));
 };
-
-/** Every tile of a level-`depth` supertile of type `root`, as an address. */
-function tilesOf(root: HexType, depth: number): Address[] {
-  let at: Address[] = [{ leaf: root, path: [] }];
-  for (let d = 0; d < depth; d++) {
-    const next: Address[] = [];
-    for (const a of at) for (let s = 0; s < 8; s++) {
-      const t = childType(a.leaf, s);
-      if (t) next.push({ leaf: t, path: [{ slot: s, parent: a.leaf }, ...a.path] });
-    }
-    at = next;
-  }
-  return at;
-}
 
 /** The edge of a tile's level-k ancestor that the tile's edge lies on, for k = 0 up to `below` − 1. */
 function edgesUp(a: Address, edge: number, below: number): number[] {
@@ -101,35 +82,6 @@ describe('which metatiles can lie across an edge', () => {
 });
 
 const split = (k: string): [HexType, number] => [k.split('.')[0] as HexType, Number(k.split('.')[1])];
-
-/**
- * A level-(level + depth) supertile cut into its level-`level` pieces: the
- * full lines on one strand of the patch share a number in `strand`, strands
- * that reach the outside of the patch are in `open`, and `deep[k]` says
- * piece k is at least `far` pieces away from any piece on the outside.
- */
-function patch(states: readonly State[], level: number, root: HexType, depth: number, far: number) {
-  const x = expand(states, level + depth, root, depth);
-  const base: number[] = [];
-  let n = 0;
-  for (const p of x.pieces) { base.push(n); n += states[level][p.type].mate.length; }
-  const up = Int32Array.from({ length: n }, (_, i) => i);
-  const find = (i: number): number => { while (up[i] !== i) { up[i] = up[up[i]]; i = up[i]; } return i; };
-  const join = (i: number, j: number): void => { up[find(i)] = find(j); };
-  x.pieces.forEach((p, k) => states[level][p.type].mate.forEach((q, i) => join(base[k] + i, base[k] + q)));
-  const next: number[][] = x.pieces.map(() => []);
-  for (const [a, b] of x.welds) { join(base[a.piece] + a.pos, base[b.piece] + b.pos); next[a.piece].push(b.piece); next[b.piece].push(a.piece); }
-  const open = new Set(x.border.map((c) => find(base[c.piece] + c.pos)));
-  const dist = new Int32Array(x.pieces.length).fill(-1);
-  let ring = [...new Set(x.border.map((c) => c.piece))];
-  for (const k of ring) dist[k] = 0;
-  for (let d = 1; ring.length; d++) {
-    const out: number[] = [];
-    for (const k of ring) for (const m of next[k]) if (dist[m] < 0) { dist[m] = d; out.push(m); }
-    ring = out;
-  }
-  return { pieces: x.pieces, strand: (k: number, pos: number): number => find(base[k] + pos), open, deep: Array.from(dist, (d) => d < 0 || d >= far) };
-}
 
 describe('a depoke step', () => {
   const cases: [string, string, number][] = [['258', '001010110', 4], ['258', '011110100', 4], ['023468', '110000001', 4], ['01234568', '400420040', 3], ['128', '010100000', 4], ['15', '000000000', 3]];
