@@ -139,6 +139,10 @@ for (const width of WIDTHS) {
     await expect(page.getByTestId('cl-more')).toBeEnabled({ timeout: LONG });
     await still();
 
+    await page.getByTestId('cl-clear').click();
+    await expect(page.getByTestId('cl-start')).toHaveCount(0);
+    await still();
+
     // another combination, and back
     await page.getByTestId('cl-preset-line').click();
     await expect(page.getByTestId('cl-now')).toContainText('128');
@@ -146,7 +150,6 @@ for (const width of WIDTHS) {
     await still();
     await page.getByTestId('cl-preset-start').click();
     await expect.poll(() => cellLines(page, 4), { timeout: LONG }).toEqual(linesAt(A.rule, A.combo, 4, true));
-    await page.getByTestId('cl-clear').click();
     await still();
     expect(errors).toEqual([]);
   });
@@ -196,7 +199,7 @@ async function buildupShows(page: Page, b: Borders, level: number): Promise<void
 }
 
 /** The ladder scrolls sideways on a phone, so the rung is clicked in the page, not at a point on the screen. */
-const pickRung = (page: Page, level: number): Promise<void> => page.locator(`[data-testid="bu-rung"][data-level="${level}"]`).evaluate((el) => (el as HTMLElement).click());
+const pickRung = (page: Page, level: number): Promise<void> => page.locator(`[data-testid="bu-rung"][data-level="${level}"] .bu-rung-head`).evaluate((el) => (el as HTMLElement).click());
 
 async function buildTo(page: Page): Promise<void> {
   await page.getByTestId('bu-dp-target').fill(String(TOP));
