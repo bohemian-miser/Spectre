@@ -9,7 +9,8 @@
  * form, already placed, drawn last through the same shader: its third meta
  * float is the trail coordinate, coloured by the Explorer's rainbow
  * (`core/colors.ts`, `rainbow`) from the tail to the head, or in one colour
- * once the circuit has closed.
+ * once the circuit has closed. The part between the trail coordinates of
+ * `mark` is drawn twice as wide.
  */
 import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range, type Recoloured } from './engine';
 
@@ -35,6 +36,7 @@ uniform vec3 uUnknown;
 uniform highp sampler2D uColours;
 uniform vec2 uTau;
 uniform vec4 uSolid;
+uniform vec2 uMark;
 out vec2 vAt;
 out float vLen;
 out float vHalf;
@@ -61,6 +63,7 @@ void main() {
   } else if (uLines == 2) {
     float deg = clamp((aMeta.z - uTau.x) / max(uTau.y - uTau.x, 1e-6), 0.0, 1.0) * 300.0;
     colour = mix(hsl(deg / 360.0, 1.0, 0.5 + 0.15 * cos(radians(deg - 240.0))), uSolid.rgb, uSolid.a);
+    if (uMark.y > uMark.x && aMeta.z >= uMark.x - 1e-4 && aMeta.z <= uMark.y + 1e-4) w *= 2.0;
   }
   vec2 d = b - a;
   float len = length(d);
@@ -132,7 +135,7 @@ export interface DrawArgs {
   readonly edges: boolean;
   readonly look: Look;
   /** The trail coordinate at the tail and the head, and whether the trail is a closed circuit; null draws no trail. */
-  readonly trail?: { readonly tau: readonly [number, number]; readonly closed: boolean } | null;
+  readonly trail?: { readonly tau: readonly [number, number]; readonly closed: boolean; readonly mark?: readonly [number, number] | null } | null;
 }
 
 interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number }
@@ -193,7 +196,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   const u = {
     t: U('uT'), cam: U('uCam'), turn: U('uTurn'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
     lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), unknown: U('uUnknown'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
-    tau: U('uTau'), solid: U('uSolid'),
+    tau: U('uTau'), solid: U('uSolid'), mark: U('uMark'),
   };
   /** One instance that leaves the trail's points where they are. */
   const still = gl.createBuffer()!;
@@ -366,6 +369,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
       gl.uniform1f(u.width, k.trailWidth * a.dpr);
       gl.uniform1f(u.opacity, 1);
       gl.uniform2f(u.tau, a.trail.tau[0], a.trail.tau[1]);
+      gl.uniform2f(u.mark, a.trail.mark?.[0] ?? 0, a.trail.mark?.[1] ?? 0);
       gl.uniform4f(u.solid, k.trail[0], k.trail[1], k.trail[2], a.trail.closed ? 1 : 0);
       gl.bindVertexArray(s.trail.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, s.trail.segments * 6, gl.UNSIGNED_INT, 0, 1);

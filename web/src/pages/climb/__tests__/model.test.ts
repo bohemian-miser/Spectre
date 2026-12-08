@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { HEX_TYPES } from '../../../core';
-import { down, linesOf, parentsOf } from '../../../lib/hierarchy/climb';
-import { VERTEX_FLOATS } from '../../metaExplorer/view/engine';
-import { ClimbModel, chainLinks, columnOf } from '../model';
+import { linesOf, parentsOf } from '../../../lib/hierarchy/climb';
+import { chainOf } from '../../metaExplorer/address';
+import { MetaEngine } from '../../metaExplorer/view/engine';
+import { Follower } from '../../metaExplorer/view/followEngine';
+import { ClimbModel, chainLinks, columnOf, pathPlace } from '../model';
 
 describe('Climb page model', () => {
   const model = new ClimbModel([0, 2, 3, 4, 6, 8], '110000001');
@@ -41,27 +43,33 @@ describe('Climb page model', () => {
     for (const x of col.lines) expect(BigInt(x.paths)).toBe(climb.paths(2, `${x.type}|${x.low}`));
   });
 
-  it('the supertile drawn lights the strand of the line and the child line the path comes up through', () => {
-    for (const P of ['Gamma', 'Psi'] as const) {
-      const level = 1;
-      for (const low of linesOf(model.borders, level + 1, P).slice(0, 6)) {
-        const pieces = down(model.borders, level, P, low);
-        const k = pieces.length - 1;
-        const s = model.supertile(level, P, { closes: false, index: low }, { slot: pieces[k].slot, low: Math.min(pieces[k].p, pieces[k].q) }, 200);
-        expect(model.borders.composition(level, P).routes[s.strand].from).toBe(low);
-        expect(s.piece).toBe(k);
-        // the strand's two ends at t = 0 and at t = 1 (mapped into the children's frame) are less than two child sides apart
-        const [re, im, tx, ty] = s.to;
-        const range = s.mesh.strands;
-        const segs: number[] = [];
-        for (let n = range.start; n < range.start + range.count; n++) if (s.mesh.verts[n * 4 * VERTEX_FLOATS + 10] === s.strand) segs.push(n);
-        for (const [n, end] of [[segs[0], 0], [segs[segs.length - 1], 2]] as const) {
-          const o = n * 4 * VERTEX_FLOATS;
-          const fx = s.mesh.verts[o + end], fy = s.mesh.verts[o + end + 1];
-          const x = s.mesh.verts[o + 4 + end], y = s.mesh.verts[o + 5 + end];
-          expect(Math.hypot(re * x - im * y + tx - fx, im * x + re * y + ty - fy)).toBeLessThan(2);
-        }
-      }
+  it('a path\'s place: the chain runs through the path\'s links, and the lit line is the end\'s, with the start marked', () => {
+    for (const pick of [{ kind: 'all' }, { kind: 'seed', seed: 3 }] as const) {
+      const start = { level: 1, type: 'Psi' as const, low: linesOf(model.borders, 1, 'Psi')[0] };
+      const climb = model.climb(start, pick).climbTo(4);
+      const [key, reached] = [...climb.levels.find((l) => l.level === 3)!.lines.entries()][0];
+      const p = climb.path(3, key, 0n);
+      const steps = p.lines.map((line, i) => ({ line, link: p.links[i] }));
+      const { place, line } = pathPlace(start, steps, { level: 3, closes: false, index: reached.low }, pick, 1);
+      const chain = chainOf(place.chain);
+      expect(chain.typeAt(1)).toBe('Psi');
+      steps.forEach((s, i) => expect(chain.linkAt(1 + i)).toEqual(s.link));
+      expect(chain.typeAt(3)).toBe(reached.type);
+      expect(place.focus).toEqual({ level: 1, low: start.low, open: 1 });
+      const engine = new MetaEngine({ rule: model.rule, combo: model.combo, unit: 100, chain: place.chain, focus: place.focus });
+      const f = new Follower(engine);
+      f.light(line);
+      const s = f.state();
+      expect(s.status).toBe('end');
+      expect(s.mark).not.toBeNull();
+      // the start line is one of the end line's lines at the start's level
+      expect(s.lines).toBeGreaterThan(1);
+      // counted along the end line: the whole of it, and the start line a part of it
+      expect(s.tau[0]).toBeCloseTo(0, 6);
+      expect(s.tau[1]).toBeCloseTo(1, 6);
+      expect(s.mark![0]).toBeGreaterThanOrEqual(s.tau[0] - 1e-9);
+      expect(s.mark![1]).toBeLessThanOrEqual(s.tau[1] + 1e-9);
+      expect(s.mark![1]).toBeGreaterThan(s.mark![0]);
     }
   });
 });

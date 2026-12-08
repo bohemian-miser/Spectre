@@ -1,18 +1,17 @@
 /**
  * What the Climb page shows, worked out from the hierarchy library
  * (`lib/hierarchy/`): each level's metatiles, a line's climb through the
- * levels above it, one path of that climb, and the supertile a path step is
- * in, as a mesh for the Meta Explorer's renderer. Runs in the page's worker.
+ * levels above it, and one path of that climb. The worker runs all but
+ * `pathPlace`, which gives the Meta Explorer's view a path to show.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
-import { circuitPieces, down, type Link } from '../../lib/hierarchy/climb';
+import { slotsOf, type Link } from '../../lib/hierarchy/climb';
 import { Fates, type Fate } from '../../lib/hierarchy/fates';
-import { Climb, type ClimbLevel, type LineAt, type Mode } from '../../lib/hierarchy/graph';
+import { Climb, type ClimbLevel, type EndKind, type LineAt, type Mode, type Onward } from '../../lib/hierarchy/graph';
 import { seededChain } from '../metaExplorer/address';
-import { packMesh, lineSamples, type PackedMesh } from '../metaExplorer/view/engine';
-import { localCluster } from '../metaExplorer/view/local';
-import { INFLATION, clusterShape, handAt } from '../metaExplorer/shape';
+import type { TilingPlace } from '../metaExplorer/view/metaView';
+import type { ChainLine } from '../metaExplorer/view/protocol';
 
 /** One metatile: crossings per side, and per line its two ends as side and crossing (j, i, j, i), lines in order of `lows`. */
 export interface Tile { readonly type: HexType; readonly perEdge: readonly number[]; readonly lines: readonly number[]; readonly lows: readonly number[] }
@@ -35,21 +34,6 @@ export const columnOf = (l: ClimbLevel): Column => ({
 
 /** A step of a path: the line at a level and the link out of it to the next level. */
 export interface PathStep { readonly line: LineAt; readonly link: Link }
-
-/** The supertile of one step drawn by the Meta Explorer's renderer, and what to light in it. */
-export interface Supertile {
-  /** The level of the children; the supertile is one level up. */
-  readonly level: number;
-  readonly type: HexType;
-  readonly mesh: PackedMesh;
-  /** The map from the hexagon's frame to the children's frame (re, im, tx, ty). */
-  readonly to: readonly [number, number, number, number];
-  /** The strand lit (index among the mesh's strands), or the circuit (index among its circuits); −1 for none. */
-  readonly strand: number;
-  readonly loop: number;
-  /** Which child line of that strand or circuit the path comes up through; −1 for none. */
-  readonly piece: number;
-}
 
 export class ClimbModel {
   readonly borders: Borders;
@@ -76,31 +60,25 @@ export class ClimbModel {
     return new Climb(this.borders, start, mode);
   }
 
+  /**
+   * Ways on from each line of a climb to an end of each kind; where the
+   * borders have repeated, the top lines are split into those that close on
+   * no chain above and those open so far.
+   */
+  onward(c: Climb): Partial<Record<EndKind, Onward>> {
+    const out: Partial<Record<EndKind, Onward>> = { all: c.onward('all'), closes: c.onward('closes'), open: c.onward('open') };
+    const fates = Fates.of(this.borders);
+    if (fates) {
+      const never = (type: HexType, low: number): boolean => fates.fate(c.top, type, low).kind === 'never';
+      out.never = c.onward('never', never);
+      out.sofar = c.onward('sofar', never);
+    }
+    return out;
+  }
+
   /** The line's fate over every chain, once the levels built show the borders repeating; null before. */
   fate(start: LineAt): Fate | null {
     return Fates.of(this.borders)?.fate(start.level, start.type, start.low) ?? null;
-  }
-
-  /**
-   * The supertile at `level` + 1 of a path, drawn from its level-`level`
-   * children: the parent's line or circuit `end` lit, and the child line the
-   * path comes up through.
-   */
-  supertile(level: number, type: HexType, end: { readonly closes: boolean; readonly index: number }, from: { readonly slot: number; readonly low: number } | null, unit: number): Supertile {
-    const cluster = localCluster(this.borders, level, type, lineSamples(unit));
-    const mesh = packMesh(`${level}.${type}`, cluster);
-    const comp = this.borders.composition(level, type);
-    let strand = -1, loop = -1, piece = -1;
-    const pieces = end.closes ? circuitPieces(this.borders, level, type, end.index) : down(this.borders, level, type, end.index);
-    if (end.closes) loop = end.index;
-    else strand = comp.routes.findIndex((r) => r.from === end.index);
-    if (from) piece = pieces.findIndex((x) => x.slot === from.slot && Math.min(x.p, x.q) === from.low);
-    // the mesh's pieces run in the order of the composition's crossings entered, from the route's lower end
-    const h = -handAt(level + 1);
-    const shape = clusterShape(type, h);
-    const a = h > 0 ? INFLATION : { re: INFLATION.re, im: -INFLATION.im };
-    const c = Math.cos((shape.turn * Math.PI) / 3), s = Math.sin((shape.turn * Math.PI) / 3);
-    return { level, type, mesh, to: [a.re * c - a.im * s, a.re * s + a.im * c, shape.mx, shape.my], strand, loop, piece };
   }
 }
 
@@ -108,4 +86,28 @@ export class ClimbModel {
 export function chainLinks(type: HexType, seed: number): (i: number) => Link {
   const chain = seededChain(type, seed);
   return (i) => chain.linkAt(i);
+}
+
+/**
+ * A path as the Meta Explorer's view shows it: a chain whose supertiles
+ * from the start's level up to the end's are the path's (below the start,
+ * each supertile's first child; above the end, the climb's seeded chain or,
+ * climbing over every parent, seeded chain `seed`), opened at the start
+ * line; and the end's line or circuit lit down to the start's level, the
+ * start line marked.
+ */
+export function pathPlace(start: LineAt, steps: readonly PathStep[], end: { readonly level: number; readonly closes: boolean; readonly index: number }, pick: Pick, seed: number): { place: TilingPlace; line: ChainLine } {
+  const below: Link[] = [];
+  let type = start.type;
+  for (let l = start.level; l > 0; l--) {
+    const child = slotsOf(type)[0];
+    below.unshift({ slot: child.slot, parent: type });
+    type = child.type;
+  }
+  // with a fixed seed the path's links are the seeded chain's, and the chain goes on as it
+  const links = pick.kind === 'seed' ? below : [...below, ...steps.map((s) => s.link)];
+  return {
+    place: { chain: { leaf: type, links, seed: pick.kind === 'seed' ? pick.seed : seed }, focus: { level: start.level, low: start.low, open: start.level } },
+    line: { top: end.level, closes: end.closes, index: end.index, from: start.level, mark: start.low },
+  };
 }

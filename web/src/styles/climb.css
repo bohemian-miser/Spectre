@@ -1,4 +1,7 @@
 /* Climb (pages/ClimbPage.tsx) and the level grid (components/hierarchy/LevelGrid.tsx) */
+/* the second colour: pieces of the line picked, at the levels below it */
+:root { --cl-below: #6b4fc8; }
+@media (prefers-color-scheme: dark) { :root { --cl-below: #b9a2ff; } }
 .cl-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px 12px 24px; align-content: start; }
 .cl-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .cl-top h1 { margin: 0; font-size: 1.25rem; }
@@ -7,8 +10,8 @@
 .cl-top button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
 .cl-combo { min-width: 0; max-width: 100%; }
 .cl-controls, .cl-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.cl-controls button, .cl-check, .cl-note, .cl-pathpick button, .cl-view__tools button { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 12px/1.5 var(--mono); }
-.cl-controls button, .cl-pathpick button, .cl-view__tools button { cursor: pointer; min-width: 30px; }
+.cl-controls button, .cl-check, .cl-note, .cl-pathpick button { padding: 3px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 12px/1.5 var(--mono); }
+.cl-controls button, .cl-pathpick button { cursor: pointer; min-width: 30px; }
 .cl-controls button:disabled, .cl-pathpick button:disabled { opacity: 0.5; cursor: default; }
 .cl-check { display: inline-flex; align-items: center; gap: 5px; }
 .cl-check input[type='number'] { width: 8ch; font: inherit; }
@@ -38,6 +41,10 @@
 .lg-line.is-thin { stroke-width: 0.7px; }
 .lg-line.is-dim { opacity: 0.25; }
 .lg-line.is-on { stroke: var(--accent); stroke-width: 2px; opacity: 1; }
+.lg-line.is-below { stroke: var(--cl-below); stroke-width: 2px; opacity: 1; }
+.lg-cell.is-below { box-shadow: 0 0 0 2px var(--cl-below); }
+.lg-cell.is-below.is-closes { box-shadow: 0 0 0 2px var(--warn), 0 0 0 4px var(--cl-below); }
+.lg-pieces { position: absolute; right: 2px; top: 2px; padding: 0 5px; border-radius: 99px; background: var(--panel); color: var(--cl-below); font: 10px/1.5 var(--mono); pointer-events: none; }
 .lg-line.is-picked { stroke: var(--warn); stroke-width: 3.5px; opacity: 1; }
 .lg-closes { position: absolute; left: 2px; bottom: 2px; padding: 0 5px; border: 1px solid var(--warn); border-radius: 99px; background: var(--panel); color: var(--warn); font: 10px/1.5 var(--mono); cursor: pointer; }
 .lg-closes[aria-pressed='true'] { background: var(--warn); color: var(--panel); }
@@ -48,7 +55,7 @@
 .cl-steps { margin: 0; padding-left: 2.2em; display: grid; gap: 3px; font: 12px var(--mono); }
 .cl-steps button { font: inherit; text-align: left; padding: 2px 6px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); cursor: pointer; }
 .cl-steps button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); }
-.cl-morph { width: max-content; }
-.cl-view { position: relative; height: min(70vh, 640px); min-height: 300px; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--canvas-bg, var(--bg)); touch-action: none; user-select: none; }
-.cl-canvas { display: block; width: 100%; height: 100%; cursor: grab; }
-.cl-view__tools { position: absolute; top: 8px; left: 8px; display: flex; gap: 6px; }
+.lg-after { align-self: start; }
+.cl-more { padding: 3px 10px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--panel); color: var(--accent); font: 12px/1.5 var(--mono); cursor: pointer; white-space: nowrap; }
+.cl-more:disabled { opacity: 0.5; cursor: default; }
+.mx-host.cl-meta:not(:fullscreen) { height: min(75vh, 680px); min-height: 320px; }

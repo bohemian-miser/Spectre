@@ -8,11 +8,13 @@
  * placed in the level's frame. The third meta float is the trail coordinate
  * of that end instead of a line index; the page colours by it.
  */
+import { circuitPieces, down } from '../../../lib/hierarchy/climb';
+import { chainNode, childOf, nodeKey, type Node } from '../address';
 import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, type TrailStatus } from '../follow';
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
 import { VERTEX_FLOATS, type MetaEngine } from './engine';
-import type { CacheLit } from './protocol';
+import type { CacheLit, ChainLine } from './protocol';
 import { fromXf, toXf, xfX, xfY, type Xf } from './local';
 
 export interface TrailLevel {
@@ -31,6 +33,8 @@ export interface TrailState {
   readonly lines: number;
   /** The trail coordinate at the tail and at the head. */
   readonly tau: readonly [number, number];
+  /** The part drawn wider, as trail coordinates; null for none. */
+  readonly mark: readonly [number, number] | null;
 }
 
 /** One segment of `TrailLevel.verts`: both ends at t = 0 and at t = 1 (ax, ay, bx, by) and the trail coordinate at each end. */
@@ -50,6 +54,8 @@ const lerp = (xy: Float64Array, f: number, k: number): number => {
 
 export class Follower {
   private trail: Trail | null = null;
+  /** The line drawn wider. */
+  private mark: Line | null = null;
   private id = 0;
   private readonly src: StrandSource;
 
@@ -74,11 +80,33 @@ export class Follower {
     if (!(loop ? lines.loops : lines.strands)[index]) return false;
     const at = posAt(this.src, level, this.engine.toFirst(level + 1, placed.node), loop, index, f);
     this.trail = new Trail(this.src, at.u >= 0.5 ? at : { ...reversed(at), u: 1 - at.u });
+    this.mark = null;
     this.id++;
     return true;
   }
 
-  clear(): void { this.trail = null; }
+  /** Light a line of the first chain as a trail that is not walked (`ChainLine`); null clears the trail. */
+  light(c: ChainLine | null): void {
+    if (!c) { this.clear(); return; }
+    const { chain, borders } = this.src;
+    const out: Line[] = [];
+    // a line of a level-`level` node walked from border position a, as its level-`from` lines in order
+    const lines = (level: number, node: Node, a: number): void => {
+      if (level === c.from) { out.push({ level, node, a, b: borders.state(level)[node.type].mate[a] }); return; }
+      for (const p of down(borders, level - 1, node.type, a)) lines(level - 1, childOf(chain, level, node, p.slot)!, p.p);
+    };
+    const top = chainNode(chain, c.top);
+    if (c.closes) for (const p of circuitPieces(borders, c.top - 1, top.type, c.index)) lines(c.top - 1, childOf(chain, c.top, top, p.slot)!, p.p);
+    else lines(c.top, top, c.index);
+    const at = out.findIndex((l) => nodeKey(l.node) === '' && Math.min(l.a, l.b) === c.mark);
+    this.trail = Trail.over(this.src, out, Math.max(0, at), c.closes);
+    // counted in the lines of the top level, so that zooming up to it does not renumber the trail
+    this.trail.keepAt(c.closes ? c.top - 1 : c.top);
+    this.mark = at >= 0 ? out[at] : null;
+    this.id++;
+  }
+
+  clear(): void { this.trail = null; this.mark = null; }
 
   /** The line of a tile the trail starts on, walked the way the trail goes; null with no trail. */
   startLine(): Line | null {
@@ -95,7 +123,7 @@ export class Follower {
 
   state(): TrailState {
     const t = this.trail;
-    return t ? { id: this.id, status: t.status, lines: t.lines, tau: t.tauRange() } : { id: this.id, status: 'walking', lines: 0, tau: [0, 0] };
+    return t ? { id: this.id, status: t.status, lines: t.lines, tau: t.tauRange(), mark: this.mark ? t.tauOf(this.mark) : null } : { id: this.id, status: 'walking', lines: 0, tau: [0, 0], mark: null };
   }
 
   has(): boolean { return this.trail !== null; }

@@ -20,6 +20,9 @@ export interface GridTile {
 export interface GridMarks {
   /** Lines lit, by index. */
   readonly lit?: ReadonlySet<number>;
+  /** Lines lit in the second colour (pieces of a line above), by index, and a count shown on the cell. */
+  readonly below?: ReadonlySet<number>;
+  readonly pieces?: string;
   /** The line picked, by index. */
   readonly picked?: number | null;
   /** Circuits closing in this cell; 0 or left out for none. */
@@ -40,6 +43,8 @@ export interface LevelGridProps {
   readonly size: number;
   readonly onLine?: (type: string, level: number, line: number) => void;
   readonly onCloses?: (type: string, level: number) => void;
+  /** Put after the last column heading, in a column of its own. */
+  readonly after?: ReactNode;
   readonly testid?: string;
 }
 
@@ -78,8 +83,11 @@ function Cell({ type, level, tile, marks, size, onLine, onCloses }: { type: stri
   const drawn = useMemo(() => draw(tile), [tile]);
   const count = drawn.paths.length;
   const lit = marks?.lit;
-  const rest = useMemo(() => drawn.paths.filter((_, i) => !lit?.has(i) && i !== marks?.picked).join(''), [drawn, lit, marks?.picked]);
+  const below = marks?.below;
+  const rest = useMemo(() => drawn.paths.filter((_, i) => !lit?.has(i) && !below?.has(i) && i !== marks?.picked).join(''), [drawn, lit, below, marks?.picked]);
   const on = useMemo(() => (lit ? drawn.paths.filter((_, i) => lit.has(i) && i !== marks?.picked).join('') : ''), [drawn, lit, marks?.picked]);
+  const under = useMemo(() => (below ? drawn.paths.filter((_, i) => below.has(i) && !lit?.has(i) && i !== marks?.picked).join('') : ''), [drawn, below, lit, marks?.picked]);
+  const dim = (lit && lit.size > 0) || (below && below.size > 0);
   const picked = marks?.picked != null && marks.picked >= 0 ? drawn.paths[marks.picked] : null;
   const closes = marks?.closes ?? 0;
   const click = (e: React.MouseEvent<SVGSVGElement>): void => {
@@ -92,13 +100,15 @@ function Cell({ type, level, tile, marks, size, onLine, onCloses }: { type: stri
     if (i >= 0) onLine(type, level, i);
   };
   return (
-    <figure className={`lg-cell${lit && lit.size > 0 ? ' is-lit' : ''}${closes > 0 ? ' is-closes' : ''}${marks?.closePicked ? ' is-close-picked' : ''}`} style={{ width: size }} data-testid="lg-cell" data-type={type} data-level={level} data-lines={count} data-lit={lit?.size ?? 0} data-closes={closes} data-picked={marks?.picked ?? ''}>
+    <figure className={`lg-cell${lit && lit.size > 0 ? ' is-lit' : ''}${below && below.size > 0 ? ' is-below' : ''}${closes > 0 ? ' is-closes' : ''}${marks?.closePicked ? ' is-close-picked' : ''}`} style={{ width: size }} data-testid="lg-cell" data-type={type} data-level={level} data-lines={count} data-lit={lit?.size ?? 0} data-below={below?.size ?? 0} data-pieces={marks?.pieces ?? ''} data-closes={closes} data-picked={marks?.picked ?? ''}>
       <svg className="lg-svg" viewBox="-1.12 -1.12 2.24 2.24" role="img" aria-label={`${type}, ${level === 0 ? 'the tile' : `level ${level}`}: ${count} lines`} onClick={click}>
         <polygon points={drawn.hex} className="lg-hex" />
-        <path d={rest} className={`lg-line${count > 40 ? ' is-thin' : ''}${lit && lit.size > 0 ? ' is-dim' : ''}`} />
+        <path d={rest} className={`lg-line${count > 40 ? ' is-thin' : ''}${dim ? ' is-dim' : ''}`} />
         {on ? <path d={on} className="lg-line is-on" /> : null}
+        {under ? <path d={under} className="lg-line is-below" /> : null}
         {picked ? <path d={picked} className="lg-line is-picked" /> : null}
       </svg>
+      {marks?.pieces ? <span className="lg-pieces" data-testid="lg-pieces" title={`${marks.pieces} pieces of the line picked`}>×{marks.pieces.length > 9 ? `${marks.pieces.slice(0, 2)}e${marks.pieces.length - 1}` : marks.pieces}</span> : null}
       {closes > 0 ? (
         <button type="button" className="lg-closes" data-testid="lg-closes" aria-pressed={!!marks?.closePicked} onClick={() => onCloses?.(type, level)}>
           closes{closes > 1 ? ` ×${closes}` : ''}
@@ -108,12 +118,13 @@ function Cell({ type, level, tile, marks, size, onLine, onCloses }: { type: stri
   );
 }
 
-export function LevelGrid({ types, levels, tile, marks, head, rowLabel, size, onLine, onCloses, testid = 'level-grid' }: LevelGridProps): JSX.Element {
+export function LevelGrid({ types, levels, tile, marks, head, rowLabel, size, onLine, onCloses, after, testid = 'level-grid' }: LevelGridProps): JSX.Element {
   return (
     <div className="lg-scroll" data-testid={testid}>
-      <div className="lg-grid" style={{ gridTemplateColumns: `max-content repeat(${levels.length}, ${size}px)` }}>
+      <div className="lg-grid" style={{ gridTemplateColumns: `max-content repeat(${levels.length}, ${size}px)${after ? ' max-content' : ''}` }}>
         <span />
         {levels.map((l) => <div key={l} className="lg-head" data-testid="lg-head" data-level={l}>{head(l)}</div>)}
+        {after ? <div className="lg-head lg-after">{after}</div> : null}
         {types.map((T) => (
           <div key={T} className="lg-row">
             <span className="lg-type">{rowLabel(T)}</span>
@@ -121,6 +132,7 @@ export function LevelGrid({ types, levels, tile, marks, head, rowLabel, size, on
               const t = tile(T, l);
               return t ? <Cell key={l} type={T} level={l} tile={t} marks={marks?.(T, l)} size={size} onLine={onLine} onCloses={onCloses} /> : <span key={l} />;
             })}
+            {after ? <span /> : null}
           </div>
         ))}
       </div>

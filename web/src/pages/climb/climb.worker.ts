@@ -3,7 +3,8 @@
  * page's thread only draws. Levels go out one at a time, with a pause
  * between, so that a newer request is not kept waiting.
  */
-import { lineKey, type Climb } from '../../lib/hierarchy/graph';
+import { piecesBelow } from '../../lib/hierarchy/climb';
+import { lineKey, type Climb, type EndKind, type Onward } from '../../lib/hierarchy/graph';
 import { ClimbModel, columnOf } from './model';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -16,7 +17,8 @@ let model: ClimbModel | null = null;
 let sent = -1;
 let want = -1;
 let building = false;
-let climb: { id: number; climb: Climb } | null = null;
+/** The climb, and its ways on per kind of end as last counted (at its top then). */
+let climb: { id: number; climb: Climb; onward: Partial<Record<EndKind, Onward>> } | null = null;
 let climbWant: Extract<ToWorker, { type: 'climb' }> | null = null;
 let climbing = false;
 
@@ -43,12 +45,16 @@ async function climbOn(): Promise<void> {
     while (model && climbWant) {
       const req = climbWant;
       if (!climb || climb.id !== req.id) {
-        climb = { id: req.id, climb: model.climb(req.start, req.pick) };
+        climb = { id: req.id, climb: model.climb(req.start, req.pick), onward: {} };
         post({ type: 'column', id: req.id, column: columnOf(climb.climb.levels[0]) });
       }
       const c = climb.climb;
       if (c.top >= req.top || c.done) {
         post({ type: 'climbed', id: req.id, top: c.top, done: c.done, fate: model.fate(c.start) });
+        climb.onward = model.onward(c);
+        const kinds: Partial<Record<EndKind, [number, [string, string][]][]>> = {};
+        for (const [k, on] of Object.entries(climb.onward) as [EndKind, Onward][]) kinds[k] = [...on].map(([l, m]) => [l, [...m].map(([key, n]) => [key, n.toString()])]);
+        post({ type: 'onward', id: req.id, top: c.top, kinds });
         if (climbWant === req) climbWant = null;
         continue;
       }
@@ -77,11 +83,13 @@ scope.onmessage = (event) => {
     } else if (m.type === 'path') {
       if (!climb || climb.id !== m.id) return;
       const key = lineKey({ type: m.end.type, low: m.end.index });
-      const p = climb.climb.path(m.end.level, key, BigInt(m.index), m.end.closes);
-      post({ type: 'path', id: m.id, end: m.end, index: m.index, steps: p.lines.map((line, i) => ({ line, link: p.links[i] })) });
-    } else if (m.type === 'supertile' && model) {
-      const s = model.supertile(m.level, m.parent, m.end, m.from, m.unit);
-      post({ type: 'supertile', id: m.id, supertile: s }, [s.mesh.verts.buffer, s.mesh.index.buffer, s.mesh.piece.buffer]);
+      const on = climb.onward[m.kind];
+      if (!on) return;
+      const p = climb.climb.wholePath(m.end.level, key, BigInt(m.index), m.end.closes, m.kind, on);
+      post({ type: 'path', id: m.id, end: m.end, index: m.index, kind: m.kind, steps: p.lines.map((line, i) => ({ line, link: p.links[i] })), last: p.end });
+    } else if (m.type === 'pieces' && model) {
+      const below = piecesBelow(model.borders, m.line.level, m.line.type, m.line.low);
+      post({ type: 'pieces', id: m.id, line: m.line, levels: [...below].map(([level, lines]) => ({ level, lines: [...lines.values()].map((x) => ({ type: x.type, low: x.low, count: x.count.toString() })) })) });
     }
   } catch (err) { fail(err); }
 };

@@ -1,14 +1,17 @@
 /** Messages between the page and `meta.worker.ts`. */
 import type { Pt } from '../scene';
 import type { HexType, WorldChain } from '../../../core';
+import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
-import type { CachedMetatile, Instance, PackedMesh, Recoloured, Tracks } from './engine';
+import type { CachedMetatile, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
   /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
   | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
-  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number }
+  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus }
+  /** Light a line of the chain and the lines it is made of (`ChainLine`), as the trail; null clears it. Answered with `trail`. */
+  | { readonly type: 'light'; readonly line: ChainLine | null }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
   | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean }
   /** Anchor the camera on another point of the screen. */
@@ -24,11 +27,19 @@ export type ToWorker =
   /** The lines of the cached metatiles the trail passes through. Answered with `lit`. */
   | { readonly type: 'lit'; readonly id: number };
 
+/**
+ * A line of the chain's level-`top` supertile (its lower border position
+ * `index`), or circuit `index` of those closing inside it (`closes`), lit
+ * down to its level-`from` lines; the chain's level-`from` line `mark` (by
+ * its lower border position) is drawn wider.
+ */
+export interface ChainLine { readonly top: number; readonly closes: boolean; readonly index: number; readonly from: number; readonly mark: number }
+
 /** The lines of the level-`level` metatile of a type that the trail passes through, each by its lower border position. */
 export interface CacheLit { readonly level: number; readonly type: HexType; readonly lows: readonly number[] }
 
 /** The trail as far as it has been walked, over the levels the page holds, in those levels' frames. */
-export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly levels: readonly TrailLevel[] };
+export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly mark: readonly [number, number] | null; readonly levels: readonly TrailLevel[] };
 
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
