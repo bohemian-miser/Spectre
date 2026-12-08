@@ -21,7 +21,7 @@ const levelName = (l: number): string => (l === 0 ? 'Tiles' : `Level ${l}`);
 
 type CatalogueMsg = Extract<FromDepoked, { type: 'catalogue' }>;
 
-export function DepokedWork({ rule, combo, level, onLevel, upTo }: { rule: readonly number[]; combo: string; level: number; onLevel: (l: number) => void; upTo: number }): JSX.Element {
+export function DepokedWork({ rule, combo, corners, level, onLevel, upTo }: { rule: readonly number[]; combo: string; corners: boolean; level: number; onLevel: (l: number) => void; upTo: number }): JSX.Element {
   const [levels, setLevels] = useState<ReadonlyMap<number, DepokedLevelMsg>>(new Map());
   const [cat, setCat] = useState<CatalogueMsg | null>(null);
   /** The level asked for; `n` counts requests, so asking again for the same level after Cancel builds again. */
@@ -31,20 +31,20 @@ export function DepokedWork({ rule, combo, level, onLevel, upTo }: { rule: reado
   const [building, setBuilding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const worker = useRef<Worker | null>(null);
-  const key = `${rule.join('')}|${combo}`;
+  const key = `${rule.join('')}|${combo}|${corners ? 'c' : ''}`;
 
   // a worker per combination; Cancel ends it, and the next build starts another, which builds the levels again
   const start = (): Worker => {
     const w = new Worker(new URL('./depoked.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromDepoked>) => {
       const m = e.data;
-      if (m.combo !== combo) return;
+      if (m.combo !== combo || m.corners !== corners) return;
       if (m.type === 'level') setLevels((prev) => new Map(prev).set(m.level.level, m.level));
       else if (m.type === 'catalogue') setCat(m);
       else if (m.type === 'idle') setBuilding(false);
       else if (m.type === 'error') { setError(`Level ${m.level}: ${m.message}`); setBuilding(false); }
     };
-    w.postMessage({ type: 'combo', rule, combo } satisfies ToDepoked);
+    w.postMessage({ type: 'combo', rule, combo, corners } satisfies ToDepoked);
     worker.current = w;
     return w;
   };

@@ -40,13 +40,13 @@ export interface PathStep extends Step { readonly line: LineAt }
 export class ClimbModel {
   readonly borders: Borders;
 
-  constructor(readonly rule: readonly number[], readonly combo: string, readonly depoked = false) {
-    this.borders = new Borders(rule, combo, { depoked });
+  constructor(readonly rule: readonly number[], readonly combo: string, readonly depoked = false, readonly corners = false) {
+    this.borders = new Borders(rule, combo, { depoked, corners: depoked && corners ? 'circles' : undefined });
   }
 
   /** How many lines of the full metatile a depoked line is made of. */
   fullLines(line: LineAt): number {
-    const { into } = depokedLines(this.rule, this.combo, line.level, line.type);
+    const { into } = depokedLines(this.rule, this.combo, line.level, line.type, { corners: this.corners && this.depoked ? 'circles' : undefined });
     let n = 0;
     for (let p = 0; p < into.length; p++) if (into[p] === line.low) n++;
     // both ends of each full line are counted
