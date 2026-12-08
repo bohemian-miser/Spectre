@@ -14,7 +14,7 @@
 import type { HexType } from '../../core';
 import { compose, type Border, type Composition, type State } from '../../pages/period/period';
 import type { ClusterSource, Spacing } from '../../pages/metaExplorer/cluster';
-import { depokedLevels, type DepokedLevels } from './depoke';
+import { depokedLevels, type DepokedLevels, type ReduceOptions } from './depoke';
 
 /** How a type's composed level-(L + 1) metatile becomes its depoked one. */
 export interface Above {
@@ -31,6 +31,8 @@ export interface Above {
   /** By composed border position taken off: the other crossing of its pair, and the step that took it off; −1 for one left. */
   readonly partner: Int32Array;
   readonly when: Int32Array;
+  /** By composed border position: 1 for a crossing a corner step took off (its pair is either side of a corner). */
+  readonly corner: Uint8Array;
 }
 
 const offsetsOf = (b: Border): number[] => {
@@ -45,7 +47,7 @@ export class Depoked {
   /** The combination's one stack of depoked levels (`depoke.ts`). */
   readonly stack: DepokedLevels;
 
-  constructor(rule: readonly number[], readonly combo: string) { this.stack = depokedLevels(rule, combo); }
+  constructor(rule: readonly number[], readonly combo: string, opts: ReduceOptions = {}) { this.stack = depokedLevels(rule, combo, opts); }
 
   private top = -1;
 
@@ -81,7 +83,7 @@ export class Depoked {
     const steps = this.stack.build(L + 1);
     const n = composed.mate.length;
     const into = Int32Array.from({ length: n }, (_, p) => p);
-    const partner = new Int32Array(n).fill(-1), when = new Int32Array(n).fill(-1);
+    const partner = new Int32Array(n).fill(-1), when = new Int32Array(n).fill(-1), corner = new Uint8Array(n);
     /** By position of the state before the step: the composed position. */
     let toComposed = Int32Array.from({ length: n }, (_, p) => p);
     let before = composed;
@@ -91,13 +93,18 @@ export class Depoked {
         const x = toComposed[o[r.edge] + r.i], y = toComposed[o[r.edge] + r.i + 1];
         partner[x] = y; partner[y] = x; when[x] = when[y] = k;
       }
+      for (const r of it.corners ?? []) {
+        const x = toComposed[r.at[0]], y = toComposed[r.at[1]];
+        partner[x] = y; partner[y] = x; when[x] = when[y] = k;
+        corner[x] = corner[y] = 1;
+      }
       for (let p = 0; p < n; p++) if (into[p] >= 0) into[p] = it.into[into[p]];
       toComposed = it.from.map((q) => toComposed[q]);
       before = it.state;
     });
     const depoked = this.state(L + 1)[type];
     for (let p = 0; p < n; p++) if (into[p] >= 0) into[p] = Math.min(into[p], depoked.mate[into[p]]);
-    a = { composed, depoked, into, at: toComposed, partner, when };
+    a = { composed, depoked, into, at: toComposed, partner, when, corner };
     this.aboves.set(key, a);
     return a;
   }

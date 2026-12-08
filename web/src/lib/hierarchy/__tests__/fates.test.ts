@@ -98,6 +98,20 @@ describe('depoked 258 · 001010110', () => {
   });
 });
 
+describe.each([
+  { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' },
+  { rule: [0, 1, 2, 3, 4, 5, 6, 8], combo: '400420040' },
+  { rule: [2, 5, 8], combo: '001010110' },
+])('$rule · $combo with corner circles removed', ({ rule, combo }) => {
+  const borders = new Borders(rule, combo, { depoked: true, corners: 'circles' });
+  for (let l = 1; !borders.repeat(); l++) borders.state(l);
+
+  it('repeats, so every line has a fate, and each line\'s fate agrees with climbing every chain', () => {
+    const kinds = crossCheck(borders);
+    expect(kinds.always + kinds.never + kinds.depends).toBeGreaterThan(0);
+  });
+});
+
 describe('the combinations above between them show every fate', () => {
   it('always, never and depends each occur', () => {
     const seen = new Set<string>();
