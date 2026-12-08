@@ -245,6 +245,8 @@ export class Trail {
   /** Start, head and tail at other levels than their own, by level: carried up with `up` and down with `down`. */
   private readonly moved = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
   private readonly covers = new Map<string, readonly Cover[]>();
+  /** By turn (level, supertile, index): the point it goes up to (`turnUp`). */
+  private readonly ups = new Map<string, Pos | null>();
 
   /**
    * A trail over whole lines of one level, in order along the strand, that
@@ -498,7 +500,10 @@ export class Trail {
 
   private coverBelow(level: number, node: Node, pos: number, mate: number): Cover[] {
     const s = seat(this.src, { level, node, a: pos, b: mate, u: 0 });
-    if (s.loop) return [];
+    if (s.loop) {
+      const piece = this.src.lines(level, s.parent.type).loops[s.index].pieces[s.k];
+      return this.turnCover(level, s.parent, s.index).map((c) => ({ a: piece.p, b: piece.q, u0: 0, u1: 1, tau0: c.tau, tau1: c.tau }));
+    }
     const strand = this.src.lines(level, s.parent.type).strands[s.index];
     const piece = strand.pieces[s.k];
     const along = strand.along!;
@@ -518,6 +523,27 @@ export class Trail {
       out.push(fwd
         ? { a: piece.p, b: piece.q, u0: v0, u1: v1, tau0: tauAt(g0), tau1: tauAt(g1) }
         : { a: piece.q, b: piece.p, u0: 1 - v1, u1: 1 - v0, tau0: tauAt(g1), tau1: tauAt(g0) });
+    }
+    return out;
+  }
+
+  /**
+   * Whether a line closed inside a level-(level + 1) supertile is on the
+   * trail, and where. Only a turn given up there can be (`turnUp`): it has
+   * no length a level up, where it is the point at which the line across
+   * its side is joined, so it is on the trail whole, at that point's trail
+   * coordinate, when that point is.
+   */
+  private turnCover(level: number, parent: Node, index: number): { tau: number }[] {
+    const key = `${level}:${nodeKey(parent)}|${index}`;
+    let at = this.ups.get(key);
+    if (at === undefined) this.ups.set(key, (at = this.src.turnUp?.(level, parent, index) ?? null));
+    if (!at) return [];
+    const out: { tau: number }[] = [];
+    for (const c of this.cover(level + 1, at.node, at.a)) {
+      const u = c.a === at.a ? at.u : 1 - at.u;
+      if (u < c.u0 - TOUCH || u > c.u1 + TOUCH) continue;
+      out.push({ tau: c.u1 > c.u0 ? c.tau0 + ((u - c.u0) / (c.u1 - c.u0)) * (c.tau1 - c.tau0) : c.tau0 });
     }
     return out;
   }
@@ -616,10 +642,18 @@ export class Trail {
       }
       return out;
     }
-    // none of the record's lines is inside the supertile's ancestor at the record's level: nothing below is lit
-    let above = parent;
-    for (let l = level + 1; l <= this.top; l++) above = parentOf(this.src.chain, l, above);
-    if (!this.inParent.has(nodeKey(above))) return out;
+    // turns given up go up into the supertile across: lit where the line they join is
+    if (this.src.turnUp) {
+      lines.loops.forEach((loop, index) => {
+        const f1 = loop.from.length / 2 - 1;
+        for (const c of this.turnCover(level, parent, index)) out.push({ loop: true, index, f0: 0, f1, tau0: c.tau, tau1: c.tau });
+      });
+    } else {
+      // none of the record's lines is inside the supertile's ancestor at the record's level: nothing below is lit
+      let above = parent;
+      for (let l = level + 1; l <= this.top; l++) above = parentOf(this.src.chain, l, above);
+      if (!this.inParent.has(nodeKey(above))) return out;
+    }
     lines.strands.forEach((strand, index) => {
       const along = strand.along!;
       for (const c of this.cover(level + 1, parent, strand.ends!.p)) {
