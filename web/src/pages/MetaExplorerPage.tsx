@@ -9,10 +9,10 @@ import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, n
 import { ComboBar } from '../components/controls/ComboBar';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
-import type { Look, Rgb } from './metaExplorer/view/glRenderer';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { drawMetatile } from './metaExplorer/view/metaDraw';
-import { DEFAULT_PACE, MIN_PACE, MetaView, type Place, type ViewState } from './metaExplorer/view/metaView';
+import { DEFAULT_PACE, MIN_PACE, type MetaView, type Place, type ViewState } from './metaExplorer/view/metaView';
+import { MetaCanvas, readout } from './metaExplorer/MetaCanvas';
 import { firstRepeat, shownLevel } from './metaExplorer/view/repeats';
 import type { CacheLit } from './metaExplorer/view/protocol';
 import '../styles/meta.css';
@@ -38,32 +38,6 @@ function readChoice(search: string): Choice {
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
   return /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START;
 }
-
-/** A CSS colour of the page as 0 to 1 numbers. */
-function cssRgb(host: HTMLElement, value: string): Rgb {
-  const probe = document.createElement('span');
-  probe.style.color = value;
-  host.appendChild(probe);
-  const m = getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['0', '0', '0'];
-  probe.remove();
-  return [Number(m[0]) / 255, Number(m[1]) / 255, Number(m[2]) / 255];
-}
-
-const lookOf = (host: HTMLElement): Look => ({
-  back: cssRgb(host, 'var(--canvas-bg, var(--bg))'),
-  edge: cssRgb(host, 'var(--muted)'),
-  open: cssRgb(host, 'var(--text)'),
-  unknown: cssRgb(host, 'var(--muted)'),
-  edgeWidth: 0.6,
-  lineWidth: 1,
-  openWidth: 1.7,
-  edgeStrength: 0.6,
-  trailWidth: 2.6,
-  trail: cssRgb(host, 'var(--accent)'),
-});
-
-/** "level 3 → 4, 40%" */
-export const readout = (L: number, t: number): string => `level ${L} → ${L + 1}, ${Math.min(99, Math.floor(t * 100 + 1e-7))}%`;
 
 const MIN_DAMPING = 0.25, MAX_DAMPING = 30;
 
@@ -227,53 +201,9 @@ export default function MetaExplorerPage(): JSX.Element {
   const [hold, setHold] = useState(0);
   const [damping, setDamping] = useState(1);
   const [place, setPlace] = useState<Place | null>(null);
-  const followRef = useRef(follow);
-  followRef.current = follow;
-  const hostRef = useRef<HTMLDivElement>(null);
-  // full screen: the canvas and what lies on it
-  const [full, setFull] = useState(false);
-  const [fullFailed, setFullFailed] = useState(false);
-  useEffect(() => {
-    const changed = (): void => setFull(document.fullscreenElement === hostRef.current && hostRef.current !== null);
-    document.addEventListener('fullscreenchange', changed);
-    return () => document.removeEventListener('fullscreenchange', changed);
-  }, []);
-  const toggleFull = (): void => {
-    const host = hostRef.current;
-    if (!host) return;
-    setFullFailed(false);
-    try {
-      const done = document.fullscreenElement ? document.exitFullscreen() : host.requestFullscreen ? host.requestFullscreen() : Promise.reject(new Error('no full screen'));
-      done.catch(() => setFullFailed(true));
-    } catch { setFullFailed(true); }
-  };
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const readoutRef = useRef<HTMLSpanElement>(null);
   const viewRef = useRef<MetaView | null>(null);
 
   useEffect(() => {
-    const host = hostRef.current, canvas = canvasRef.current;
-    if (!host || !canvas) return;
-    let last: ViewState | null = null;
-    const view = new MetaView(host, canvas, lookOf(host), (s) => {
-      if (readoutRef.current) {
-        readoutRef.current.textContent = readout(s.L, s.t);
-        readoutRef.current.dataset.level = String(s.level);
-      }
-      // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) setState(s);
-      last = s;
-    }, setCached);
-    viewRef.current = view;
-    view.setPlaceListener(setPlace);
-    const scheme = window.matchMedia('(prefers-color-scheme: dark)');
-    const relook = (): void => view.setLook(lookOf(host));
-    scheme.addEventListener('change', relook);
-    return () => { scheme.removeEventListener('change', relook); view.dispose(); viewRef.current = null; };
-  }, []);
-
-  useEffect(() => {
-    viewRef.current?.setCombination([...choice.rule].map(Number), choice.combo);
     const q = new URLSearchParams(window.location.search);
     q.set('rule', choice.rule); q.set('combo', choice.combo);
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
@@ -284,7 +214,6 @@ export default function MetaExplorerPage(): JSX.Element {
     viewRef.current?.setLitListener(showCache ? setLit : null);
     if (!showCache) setLit(null);
   }, [showCache]);
-  useEffect(() => { viewRef.current?.setFollow(follow); }, [follow]);
   useEffect(() => { viewRef.current?.setPace(pace); }, [pace]);
   useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
   useEffect(() => { viewRef.current?.setDamping(damping); }, [damping]);
@@ -331,22 +260,7 @@ export default function MetaExplorerPage(): JSX.Element {
         />
       </div>
 
-      <div className="mx-host" ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={choice.rule} data-combo={choice.combo}>
-        <canvas ref={canvasRef} className="mx-canvas" data-testid="mx-canvas" aria-label="The tiling: drag to pan, wheel or pinch to zoom" />
-        {/* on the canvas: the zoom buttons, the level, and following a line */}
-        <div className="mx-tools" data-testid="mx-tools">
-          <button type="button" data-testid="mx-in" title="Zoom in" aria-label="Zoom in" onClick={() => viewRef.current?.zoomBy(-0.5)}>+</button>
-          <button type="button" data-testid="mx-out" title="Zoom out" aria-label="Zoom out" onClick={() => viewRef.current?.zoomBy(0.5)}>−</button>
-          <span className="mx-readout" data-testid="mx-readout" ref={readoutRef}>{readout(0, 0)}</span>
-          <label className="mx-check">
-            <input type="checkbox" data-testid="mx-follow" checked={follow} onChange={(e) => setFollow(e.target.checked)} />
-            Follow
-          </label>
-          <button type="button" className="mx-full" data-testid="mx-full" aria-pressed={full} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>{full ? '⤡' : '⤢'}</button>
-          {full ? <span className="mx-note" data-testid="mx-full-hint">Esc to leave</span> : null}
-          {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
-        </div>
-      </div>
+      <MetaCanvas rule={choice.rule} combo={choice.combo} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={setState} onCache={setCached} onPlace={setPlace} />
 
       {/* under the canvas: everything else */}
       <div className="mx-controls" data-testid="mx-controls">

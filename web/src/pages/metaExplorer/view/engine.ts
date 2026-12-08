@@ -25,17 +25,17 @@
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
-import { childOf, nodeKey, parentOf, seededChain, type Chain, type Node } from '../address';
+import { chainOf, childOf, nodeKey, parentOf, seededChain, type Chain, type ChainSpec, type Node } from '../address';
 import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
-import type { LineShape } from '../curves';
+import { linePoint, type LineShape } from '../curves';
 import type { Placed } from '../layout';
 import { fx, fy } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
 import { next as nextLine, lineKey, type Line, type StrandSource } from '../follow';
 import { strandId, type StrandId } from '../strandId';
-import { MetaTiling } from '../tiling';
+import { MetaTiling, metatile } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
@@ -166,8 +166,19 @@ export interface EngineOptions {
   readonly straight?: boolean;
   /** Segments kept in the mesh cache; left out, `CACHE_SEGMENTS`. */
   readonly cacheSegments?: number;
+  /** The chain the tiling is built out from; left out, a seeded chain from a Delta tile (`seed`, or 7). */
+  readonly chain?: ChainSpec;
   readonly seed?: number;
+  /** Where the view starts and where Reset goes back to; left out, the tile at the origin, at level 0. */
+  readonly focus?: Focus;
 }
+
+/**
+ * A place to open the view at: the middle of line `low` (by its lower
+ * border position) of the chain's level-`level` supertile, or that
+ * supertile's centre with `low` null; shown at level `open`.
+ */
+export interface Focus { readonly level: number; readonly low: number | null; readonly open: number }
 
 /** Segments of a cluster, packed for the vertex shader. */
 export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh {
@@ -284,15 +295,33 @@ export class MetaEngine {
   private drawnFor: number;
 
   constructor(readonly options: EngineOptions) {
-    this.chain = seededChain('Delta', options.seed ?? 7);
+    this.chain = options.chain ? chainOf(options.chain) : seededChain('Delta', options.seed ?? 7);
     this.firstChain = this.chain;
     this.borders = new Borders(options.rule, options.combo);
     this.drawnFor = options.unit;
     this.straight = options.straight ?? false;
     this.samples = options.samples ?? (this.straight ? 1 : lineSamples(options.unit));
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
-    this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, options.unit);
+    this.cam = this.home();
   }
+
+  /** The camera at the focus, on the first chain's frames. */
+  private home(): AnchoredCamera {
+    const f = this.options.focus;
+    if (!f) return anchored(this.tiling, { level: 0, x: 0, y: 0 }, this.options.unit);
+    let at: Pt = { x: 0, y: 0 };
+    if (f.low !== null) {
+      // the chain's own supertile is the one with no links of its own: key ''
+      const p = this.tiling.layout(f.level).byKey.get('');
+      const line = p ? metatile(this.borders, f.level, p.key, p.node.type, p.at).lines.find((l) => l.p === f.low) : undefined;
+      if (line) { const out = [0, 0]; linePoint(line.shape, 0.5, out, 0); at = { x: out[0], y: out[1] }; }
+    }
+    const cam = anchored(this.tiling, { level: f.level, x: at.x, y: at.y }, this.options.unit);
+    return f.open === f.level ? cam : zoomAnchored(this.tiling, cam, f.open);
+  }
+
+  /** The level the view starts at. */
+  get homeLevel(): number { return this.options.focus?.open ?? 0; }
 
   /** The angle the level-L frame is drawn at: each frame is turned against the one below by the angle of its `sim`. */
   turn(L: number): number {
@@ -757,8 +786,9 @@ export class MetaEngine {
     this.tiling = new MetaTiling(this.chain, this.borders, 1);
     this.turnFrom = { level: 0, angle: 0 };
     this.turns = new Map();
-    this.cam = anchored(this.tiling, { level: 0, x: 0, y: 0 }, this.options.unit);
-    this.tiling.keep(0, 2);
+    this.cam = this.home();
+    const L = Math.floor(this.cam.level);
+    this.tiling.keep(Math.max(0, L - 2), L + 2);
     this.placed.clear();
   }
 

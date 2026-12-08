@@ -239,6 +239,30 @@ export class Trail {
   private readonly moved = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
   private readonly covers = new Map<string, readonly Cover[]>();
 
+  /**
+   * A trail over whole lines of one level, in order along the strand, that
+   * is not walked: an open run ends there, a circuit's lines are once round
+   * (`closed`). `start` is the place of the line it is named from.
+   */
+  static over(src: StrandSource, lines: readonly Line[], start: number, closed: boolean): Trail {
+    const t = new Trail(src, { ...lines[start], u: 0 });
+    t.setRecord(lines.map((l) => t.entry(l)));
+    if (closed) {
+      t.status = 'closed';
+    } else {
+      t.status = 'end';
+      t.tail = { ...lines[0], u: 0 };
+      t.head = { ...lines[lines.length - 1], u: 1 };
+    }
+    t.lines = lines.length;
+    return t;
+  }
+
+  /** Keep the record at `level` from now on, if the strand has lines there; trail coordinates are counted in its lines. */
+  keepAt(level: number): void {
+    this.raise(level);
+  }
+
   /** A trail of no length at `pick`, to be walked from a toward b. */
   constructor(private readonly src: StrandSource, pick: Pos) {
     this.top = pick.level;
@@ -428,6 +452,15 @@ export class Trail {
     if (this.status === 'closed') return [0, this.record.length];
     const t = this.at('tail', this.top)!, h = this.at('head', this.top)!;
     return [this.dropped + t.u, this.dropped + this.record.length - 1 + h.u];
+  }
+
+  /** The trail coordinates a line of the trail runs between, as the record is kept now; null for a line not on it. */
+  tauOf(line: Line): [number, number] | null {
+    this.raise(line.level);
+    const c = this.cover(line.level, line.node, line.a);
+    if (c.length === 0) return null;
+    const ts = c.flatMap((x) => [x.tau0, x.tau1]);
+    return [Math.min(...ts), Math.max(...ts)];
   }
 
   /** What part of a line is on the trail. */

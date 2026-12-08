@@ -2,19 +2,22 @@
  * Climb: the metatiles of every type and level in a grid. Pick a line, and
  * every line it is part of in the levels above lights up, over every parent
  * a supertile can have or along one seeded chain of parents, until each
- * path closes. Pick a lit line or a closing to see one path to it, a
- * supertile at a time (`climb/model.ts`, `lib/hierarchy/`).
+ * path closes. Pick a lit line or a closing to see one path to it in the
+ * Meta Explorer's view, on a tiling whose supertiles are the path's: zoom
+ * out and each supertile morphs into the next (`climb/model.ts`,
+ * `lib/hierarchy/`, `metaExplorer/MetaCanvas.tsx`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, normalizeMatchingVector, validEdgeSubsets, type HexType } from '../core';
 import { ComboBar } from '../components/controls/ComboBar';
 import { LevelGrid, type GridMarks } from '../components/hierarchy/LevelGrid';
 import type { Fate } from '../lib/hierarchy/fates';
-import type { LineAt } from '../lib/hierarchy/graph';
+import type { EndKind, LineAt } from '../lib/hierarchy/graph';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
-import type { Column, PathStep, Pick, Supertile, Tile } from './climb/model';
+import { pathPlace, type Column, type PathStep, type Pick, type Tile } from './climb/model';
 import type { End, FromWorker, ToWorker } from './climb/protocol';
-import { PathView } from './climb/PathView';
+import { MetaCanvas } from './metaExplorer/MetaCanvas';
+import type { MetaView } from './metaExplorer/view/metaView';
 import '../styles/climb.css';
 
 interface Choice { readonly rule: string; readonly combo: string }
@@ -24,7 +27,9 @@ const HEX = ['hex'] as const;
 const NINE = leafOrder('hex').length;
 const TAIL_FREE = new Set(validEdgeSubsets('hex').map((v) => v.edges.join('')));
 /** Levels built when a combination is picked; more are built on request. */
-const FIRST_LEVELS = 4;
+const FIRST_LEVELS = 6;
+/** Climbing over every parent, the view's chain goes on above a path's end as this seeded chain. */
+const ABOVE_SEED = 1;
 
 const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly number[] } => {
   const subset = [...c.rule].map(Number);
@@ -41,6 +46,17 @@ function readUrl(search: string): { choice: Choice; pick: Pick } {
 }
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
+
+/** The kinds of end the paths can be filtered by: Stays open is split in two where the fates of the top lines are known. */
+const KINDS: readonly { readonly kind: EndKind; readonly label: string; readonly title: string }[] = [
+  { kind: 'all', label: 'All', title: 'Every path' },
+  { kind: 'closes', label: 'Closes', title: 'Paths that end in a circuit closing, up to the top level built' },
+  { kind: 'open', label: 'Stays open', title: 'Paths still open at the top level built' },
+  { kind: 'never', label: 'Never closes', title: 'Paths still open at the top level built whose line there closes on no chain of parents' },
+  { kind: 'sofar', label: 'Open so far', title: 'Paths still open at the top level built whose line there may yet close' },
+];
+const closesFor = (k: EndKind): boolean => k === 'all' || k === 'closes';
+type Ways = ReadonlyMap<number, ReadonlyMap<string, bigint>>;
 const fmt = (n: string): string => (n.length > 15 ? `${n.slice(0, 3)}e${n.length - 1}` : BigInt(n).toLocaleString('en-US'));
 
 function fateText(f: Fate): string {
@@ -69,15 +85,20 @@ export default function ClimbPage(): JSX.Element {
   const [climbed, setClimbed] = useState<{ top: number; done: boolean; fate: Fate | null } | null>(null);
   const [end, setEnd] = useState<End | null>(null);
   const [pathIndex, setPathIndex] = useState(0n);
-  const [path, setPath] = useState<readonly PathStep[] | null>(null);
-  /** The step of the path shown below: the level of the supertile drawn. */
-  const [step, setStep] = useState<number | null>(null);
-  const [supertile, setSupertile] = useState<Supertile | null>(null);
-  const [t, setT] = useState(0);
+  /** The whole path through `end` found last, the end picked and where the path ends: the view keeps showing it while the next one is found. */
+  const [path, setPath] = useState<{ steps: readonly PathStep[]; end: End; last: End } | null>(null);
+  const [filter, setFilter] = useState<EndKind>('all');
+  /** Ways on from each line to an end of each kind, once the climb has reached its top. */
+  const [onward, setOnward] = useState<{ top: number; kinds: ReadonlyMap<EndKind, Ways> } | null>(null);
+  /** What the selected line is made of below it: by `type|level`, the lines and how many pieces. */
+  const [pieces, setPieces] = useState<{ line: LineAt; at: ReadonlyMap<string, { lows: ReadonlySet<number>; count: bigint }> } | null>(null);
+  const [follow, setFollow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const viewRef = useRef<MetaView | null>(null);
   const climbId = useRef(0);
-  const tileId = useRef(0);
+  /** The line whose pieces are wanted, as `level|type|low`. */
+  const piecesFor = useRef('');
   const comboRef = useRef(choice.combo);
   comboRef.current = choice.combo;
 
@@ -95,9 +116,20 @@ export default function ClimbPage(): JSX.Element {
       } else if (m.type === 'climbed') {
         if (m.id === climbId.current) setClimbed({ top: m.top, done: m.done, fate: m.fate });
       } else if (m.type === 'path') {
-        if (m.id === climbId.current) setPath(m.steps);
-      } else if (m.type === 'supertile') {
-        if (m.id === tileId.current) setSupertile(m.supertile);
+        if (m.id === climbId.current) setPath({ steps: m.steps, end: m.end, last: m.last });
+      } else if (m.type === 'onward') {
+        if (m.id === climbId.current) setOnward({ top: m.top, kinds: new Map(Object.entries(m.kinds).map(([k, v]) => [k as EndKind, new Map(v!.map(([l, list]) => [l, new Map(list.map(([key, n]) => [key, BigInt(n)]))]))])) });
+      } else if (m.type === 'pieces') {
+        if (`${m.line.level}|${m.line.type}|${m.line.low}` !== piecesFor.current) return;
+        const at = new Map<string, { lows: Set<number>; count: bigint }>();
+        for (const { level, lines } of m.levels) for (const x of lines) {
+          const key = `${x.type}|${level}`;
+          const c = at.get(key) ?? { lows: new Set<number>(), count: 0n };
+          c.lows.add(x.low);
+          c.count += BigInt(x.count);
+          at.set(key, c);
+        }
+        setPieces({ line: m.line, at });
       } else if (m.type === 'error') setError(m.message);
     };
     return () => { w.terminate(); workerRef.current = null; };
@@ -121,29 +153,56 @@ export default function ClimbPage(): JSX.Element {
   // a new start or way of picking parents: a new climb
   useEffect(() => {
     climbId.current++;
-    setColumns(new Map()); setClimbed(null); setEnd(null); setPath(null); setStep(null); setSupertile(null);
+    setColumns(new Map()); setClimbed(null); setEnd(null); setPath(null); setOnward(null);
     if (start) send({ type: 'climb', id: climbId.current, start, pick, top: built });
   }, [start, pick]);
   // more levels built: the same climb goes on
   useEffect(() => { if (start) send({ type: 'climb', id: climbId.current, start, pick, top: built }); }, [built]);
 
-  useEffect(() => {
-    setPath(null); setStep(null); setSupertile(null);
-    if (end) send({ type: 'path', id: climbId.current, end, index: pathIndex.toString() });
-  }, [end, pathIndex]);
+  // Never closes and Open so far need the fates of the top lines; without them they are Stays open
+  const fates = !!onward?.kinds.has('never');
+  const kind: EndKind = (filter === 'never' || filter === 'sofar') && !fates ? 'open' : filter;
+  const ways: Ways | null = onward?.kinds.get(kind) ?? null;
+  /** Whether a line or closing is on a path of the kind shown; everything is while the climb is still going. */
+  const onPath = useCallback((level: number, key: string, closes: boolean): boolean => {
+    if (closes) return closesFor(kind);
+    const n = ways?.get(level)?.get(key);
+    return n === undefined || n > 0n;
+  }, [kind, ways]);
 
-  useEffect(() => { if (path && end) setStep(end.level); }, [path]);
+  /** Whole paths through the end picked that end in the kind shown: paths to it times ways on from it. */
+  const endPaths = useMemo(() => {
+    if (!end || !ways) return null;
+    const c = columns.get(end.level);
+    const x = end.closes ? c?.closes.find((y) => y.type === end.type && y.circuit === end.index) : c?.lines.find((y) => y.type === end.type && y.low === end.index);
+    if (!x) return null;
+    const on = end.closes ? (closesFor(kind) ? 1n : 0n) : ways.get(end.level)?.get(`${end.type}|${end.index}`) ?? 0n;
+    return BigInt(x.paths) * on;
+  }, [end, columns, ways, kind]);
 
-  // the supertile of the path at the step shown
+  // a filter the end picked is not on takes the end away; a filter or a new top starts the stepping again
   useEffect(() => {
-    if (!path || !end || step === null) return;
-    const i = step - 1 - path[0].line.level;
-    const below = path[i];
-    const at = step === end.level ? { closes: end.closes, index: end.index } : { closes: false, index: path[i + 1].line.low };
-    const parent = step === end.level ? end.type : path[i + 1].line.type;
-    tileId.current++;
-    send({ type: 'supertile', id: tileId.current, level: step - 1, parent, end: at, from: { slot: below.link.slot, low: below.line.low }, unit: 400 });
-  }, [path, step]);
+    if (end && endPaths === 0n) setEnd(null);
+    setPathIndex((i) => (endPaths !== null && i < endPaths ? i : 0n));
+  }, [endPaths]);
+  useEffect(() => { setPathIndex(0n); }, [kind]);
+
+  useEffect(() => {
+    if (!end) { setPath(null); return; }
+    if (endPaths !== null && endPaths > 0n && pathIndex < endPaths) send({ type: 'path', id: climbId.current, end, index: pathIndex.toString(), kind });
+  }, [end, pathIndex, kind, endPaths]);
+
+  // the line picked last, a lit line above or the start, and what it is made of below
+  const selected: LineAt | null = end && !end.closes ? { level: end.level, type: end.type, low: end.index } : start;
+  const selectedKey = selected ? `${selected.level}|${selected.type}|${selected.low}` : '';
+  useEffect(() => {
+    setPieces(null);
+    piecesFor.current = selectedKey;
+    if (selected) send({ type: 'pieces', id: climbId.current, line: selected });
+  }, [selectedKey]);
+
+  // the whole path in the Meta Explorer's view: its chain, and the line picked lit
+  const shown = useMemo(() => (path && start ? pathPlace(start, path.steps, path.end, pick, ABOVE_SEED) : null), [path]);
 
   const levels = useMemo(() => [...tiles.keys()].sort((a, b) => a - b), [tiles]);
   const tileAt = useCallback((T: string, l: number) => tiles.get(l)?.[HEX_TYPES.indexOf(T as HexType)], [tiles]);
@@ -152,6 +211,7 @@ export default function ClimbPage(): JSX.Element {
     const out = new Map<string, { lit: Set<number>; closes: number }>();
     for (const c of columns.values()) {
       for (const x of c.lines) {
+        if (!onPath(c.level, `${x.type}|${x.low}`, false)) continue;
         const tile = tiles.get(c.level)?.[HEX_TYPES.indexOf(x.type)];
         if (!tile) continue;
         const key = `${x.type}|${c.level}`;
@@ -160,6 +220,7 @@ export default function ClimbPage(): JSX.Element {
         out.set(key, m);
       }
       for (const x of c.closes) {
+        if (!onPath(c.level, '', true)) continue;
         const key = `${x.type}|${c.level}`;
         const m = out.get(key) ?? { lit: new Set<number>(), closes: 0 };
         m.closes++;
@@ -167,7 +228,7 @@ export default function ClimbPage(): JSX.Element {
       }
     }
     return out;
-  }, [columns, tiles]);
+  }, [columns, tiles, onPath]);
 
   const marksAt = useCallback((T: string, l: number): GridMarks | undefined => {
     const m = marks.get(`${T}|${l}`);
@@ -175,9 +236,11 @@ export default function ClimbPage(): JSX.Element {
     const isStart = start && start.type === T && start.level === l;
     const isEnd = end && !end.closes && end.type === T && end.level === l;
     const picked = isEnd && tile ? tile.lows.indexOf(end.index) : isStart && tile ? tile.lows.indexOf(start.low) : null;
-    if (!m && picked === null) return undefined;
-    return { lit: m?.lit, closes: m?.closes ?? 0, picked, closePicked: !!end?.closes && end.type === T && end.level === l };
-  }, [marks, tileAt, start, end]);
+    const p = pieces?.at.get(`${T}|${l}`);
+    const below = p && tile ? new Set([...p.lows].map((low) => tile.lows.indexOf(low))) : undefined;
+    if (!m && picked === null && !below) return undefined;
+    return { lit: m?.lit, below, pieces: p ? p.count.toString() : undefined, closes: m?.closes ?? 0, picked, closePicked: !!end?.closes && end.type === T && end.level === l };
+  }, [marks, tileAt, start, end, pieces]);
 
   const onLine = (T: string, l: number, i: number): void => {
     const tile = tileAt(T, l);
@@ -189,7 +252,7 @@ export default function ClimbPage(): JSX.Element {
     setStart({ level: l, type: T as HexType, low });
   };
 
-  const closesIn = (T: string, l: number): Column['closes'] => columns.get(l)?.closes.filter((x) => x.type === T) ?? [];
+  const closesIn = (T: string, l: number): Column['closes'] => (closesFor(kind) ? columns.get(l)?.closes.filter((x) => x.type === T) ?? [] : []);
   const onCloses = (T: string, l: number): void => {
     const list = closesIn(T, l);
     if (list.length === 0) return;
@@ -199,17 +262,12 @@ export default function ClimbPage(): JSX.Element {
     setEnd({ level: l, type: T as HexType, closes: true, index: list[(now + 1) % list.length].circuit });
   };
 
-  const endPaths = useMemo(() => {
-    if (!end) return null;
-    const c = columns.get(end.level);
-    const x = end.closes ? c?.closes.find((y) => y.type === end.type && y.circuit === end.index) : c?.lines.find((y) => y.type === end.type && y.low === end.index);
-    return x ? BigInt(x.paths) : null;
-  }, [end, columns]);
-
   const head = (l: number): JSX.Element => {
     const c = columns.get(l);
-    const lines = c?.lines.length ?? 0, closes = c?.closes.length ?? 0;
-    const paths = c ? c.lines.reduce((a, x) => a + BigInt(x.paths), 0n) : 0n;
+    const shownLines = c?.lines.filter((x) => onPath(l, `${x.type}|${x.low}`, false)) ?? [];
+    const lines = shownLines.length, closes = c && closesFor(kind) ? c.closes.length : 0;
+    // paths reaching this level that go on to an end of the kind shown
+    const paths = shownLines.reduce((a, x) => a + BigInt(x.paths), 0n);
     return (
       <span data-lines={lines} data-closes={closes} data-paths={paths.toString()}>
         <b>{levelName(l)}</b>
@@ -261,11 +319,15 @@ export default function ClimbPage(): JSX.Element {
             <input type="number" data-testid="cl-seed" value={pick.seed} step={1} onChange={(e) => { const v = Math.trunc(Number(e.target.value)); if (Number.isFinite(v)) setPick({ kind: 'seed', seed: v }); }} />
           </label>
         ) : null}
-        <button type="button" data-testid="cl-more" disabled={building} onClick={() => setBuilt((b) => b + 1)}>Build level {built + 1}</button>
         <label className="cl-check">
           Size
           <input type="range" data-testid="cl-size" min={60} max={400} step={10} value={size} onChange={(e) => setSize(Number(e.target.value))} />
         </label>
+        <span className="cl-pair" role="group" aria-label="Paths">
+          {KINDS.filter((k) => (fates ? k.kind !== 'open' : k.kind !== 'never' && k.kind !== 'sofar')).map((k) => (
+            <button key={k.kind} type="button" data-testid={`cl-filter-${k.kind}`} aria-pressed={kind === k.kind} title={k.title} onClick={() => setFilter(k.kind)}>{k.label}</button>
+          ))}
+        </span>
         <button type="button" data-testid="cl-clear" disabled={!start} onClick={() => setStart(null)}>Clear</button>
       </div>
       <div className="cl-status" data-testid="cl-status">
@@ -291,6 +353,7 @@ export default function ClimbPage(): JSX.Element {
         size={size}
         onLine={onLine}
         onCloses={onCloses}
+        after={<button type="button" className="cl-more" data-testid="cl-more" disabled={building} title={`Build level ${built + 1}`} onClick={() => setBuilt((b) => b + 1)}>+ {levelName(built + 1)}</button>}
       />
 
       {end ? (
@@ -307,29 +370,21 @@ export default function ClimbPage(): JSX.Element {
           </div>
           {path ? (
             <ol className="cl-steps" data-testid="cl-steps">
-              {path.map((s, i) => {
+              {path.steps.map((s, i) => {
                 const level = s.line.level + 1;
-                const parent = i + 1 < path.length ? path[i + 1].line : null;
+                const parent = i + 1 < path.steps.length ? path.steps[i + 1].line : null;
+                const last = path.last;
                 return (
                   <li key={i}>
-                    <button type="button" data-testid="cl-step" data-level={level} aria-pressed={step === level} onClick={() => setStep(level)}>
-                      {s.line.type} {levelName(s.line.level)} line {s.line.low} → slot {s.link.slot} of {s.link.parent} {levelName(level)}{parent ? `, line ${parent.low}` : end.closes ? `, circuit ${end.index}` : `, line ${end.index}`}
+                    <button type="button" data-testid="cl-step" data-level={level} title={`Zoom to level ${level}`} onClick={() => viewRef.current?.zoomTo(level)}>
+                      {s.line.type} {levelName(s.line.level)} line {s.line.low} → slot {s.link.slot} of {s.link.parent} {levelName(level)}{parent ? `, line ${parent.low}` : last.closes ? `, circuit ${last.index}` : `, line ${last.index}`}
                     </button>
                   </li>
                 );
               })}
             </ol>
           ) : <p className="cl-note">Finding the path…</p>}
-          {supertile ? (
-            <>
-              <label className="cl-check cl-morph">
-                Children
-                <input type="range" data-testid="cl-t" min={0} max={1} step={0.01} value={t} onChange={(e) => setT(Number(e.target.value))} />
-                Supertile
-              </label>
-              <PathView supertile={supertile} t={t} />
-            </>
-          ) : null}
+          {shown ? <MetaCanvas rule={choice.rule} combo={choice.combo} place={shown.place} line={shown.line} follow={follow} onFollow={setFollow} viewRef={viewRef} className="cl-meta" /> : null}
         </section>
       ) : null}
     </div>

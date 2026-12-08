@@ -163,3 +163,49 @@ describe('every parent: the graph against every chain of links, one by one', () 
     expect(() => climb.path(1, lineKey({ type: T, low: -1 }), 0n)).toThrow();
   });
 });
+
+describe('whole paths by what they end in', () => {
+  const borders = new Borders([0, 2, 3, 4, 6, 8], '110000001');
+  const start = { level: 0, type: 'Delta' as HexType, low: linesOf(borders, 0, 'Delta')[0] };
+  const climb = new Climb(borders, start, { kind: 'all' }).climbTo(3);
+  const key0 = lineKey(start);
+
+  it('every way on from the start ends in a closing or a top line, and wholePath walks each once', () => {
+    const all = climb.onward('all'), closes = climb.onward('closes'), open = climb.onward('open');
+    const n = all.get(0)!.get(key0)!;
+    expect(closes.get(0)!.get(key0)! + open.get(0)!.get(key0)!).toBe(n);
+    // the ends counted directly: each closing's paths, and each top line's
+    let closings = 0n;
+    for (const l of climb.levels) for (const r of l.closes.values()) closings += r.paths;
+    let tops = 0n;
+    for (const r of climb.levels[climb.levels.length - 1].lines.values()) tops += r.paths;
+    expect(closes.get(0)!.get(key0)).toBe(closings);
+    expect(open.get(0)!.get(key0)).toBe(tops);
+    const seen = new Set<string>();
+    for (let i = 0n; i < closes.get(0)!.get(key0)!; i++) {
+      const p = climb.wholePath(0, key0, i, false, 'closes', closes);
+      expect(p.end.closes).toBe(true);
+      expect(p.links.length).toBe(p.end.level - start.level);
+      seen.add(p.links.map((x) => `${x.slot}${x.parent}`).join(' '));
+    }
+    expect(BigInt(seen.size)).toBe(closings);
+  });
+
+  it('a whole path through a line passes it, and its links climb from line to line', () => {
+    const open = climb.onward('open');
+    const [k, r] = [...climb.levels[1].lines.entries()].find(([key]) => open.get(1)!.get(key)! > 0n)!;
+    const ways = r.paths * open.get(1)!.get(k)!;
+    for (let i = 0n; i < ways; i++) {
+      const p = climb.wholePath(1, k, i, false, 'open', open);
+      expect(p.end.closes).toBe(false);
+      expect(p.end.level).toBe(climb.top);
+      expect(lineKey(p.lines[1])).toBe(k);
+      const lines = [...p.lines, { level: p.end.level, type: p.end.type, low: p.end.index }];
+      for (let j = 0; j + 1 < lines.length; j++) {
+        const u = up(borders, lines[j].level, lines[j].type, lines[j].low, p.links[j]);
+        expect(u.closes).toBe(false);
+        if (!u.closes) expect(u.low).toBe(lines[j + 1].low);
+      }
+    }
+  });
+});

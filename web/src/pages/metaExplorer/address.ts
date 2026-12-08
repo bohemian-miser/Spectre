@@ -77,6 +77,19 @@ export function seededChain(leaf: HexType, seed: number): Chain {
   });
 }
 
+/** A chain to send to a worker: the tile's type and its first links, then the links of a seeded chain from the type reached. */
+export interface ChainSpec { readonly leaf: HexType; readonly links: readonly Link[]; readonly seed: number }
+
+export function chainOf(spec: ChainSpec): Chain {
+  const { leaf, links, seed } = spec;
+  let above: Chain | null = null;
+  return chainFrom(leaf, (i, type) => {
+    if (i < links.length) return links[i];
+    above ??= seededChain(type, seed);
+    return above.linkAt(i - links.length);
+  });
+}
+
 /**
  * A supertile at a level: its type and its links upward. After `up.length`
  * links its ancestor is the chain's supertile at that level, and `up` is as

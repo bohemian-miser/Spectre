@@ -111,3 +111,28 @@ export function down(borders: Borders, level: number, parent: HexType, pos: numb
 export function circuitPieces(borders: Borders, level: number, parent: HexType, circuit: number): Piece[] {
   return piecesOf(borders, level, parent, borders.composition(level, parent).circuits[circuit]);
 }
+
+/** A line of a metatile met as a piece, and how many times. */
+export interface PieceCount { readonly type: HexType; readonly low: number; readonly count: bigint }
+
+/**
+ * The lines a level-`level` line is made of at each level below it, down
+ * to the tiles: `down` taken level by level from the top. By level, then by
+ * `type|low`: each line met and how many pieces are that line.
+ */
+export function piecesBelow(borders: Borders, level: number, type: HexType, pos: number): Map<number, Map<string, PieceCount>> {
+  const out = new Map<number, Map<string, PieceCount>>();
+  let at = new Map<string, PieceCount>([[`${type}|${pos}`, { type, low: Math.min(pos, borders.state(level)[type].mate[pos]), count: 1n }]]);
+  for (let l = level - 1; l >= 0; l--) {
+    const next = new Map<string, PieceCount>();
+    for (const x of at.values()) {
+      for (const p of down(borders, l, x.type, x.low)) {
+        const low = Math.min(p.p, p.q), key = `${p.type}|${low}`;
+        next.set(key, { type: p.type, low, count: (next.get(key)?.count ?? 0n) + x.count });
+      }
+    }
+    out.set(l, next);
+    at = next;
+  }
+  return out;
+}

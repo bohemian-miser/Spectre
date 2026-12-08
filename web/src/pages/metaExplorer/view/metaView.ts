@@ -19,13 +19,14 @@
  * at every level, so this goes on through level switches. Zooming stays
  * with the wheel; a pointer held down pauses both the walk and the pan.
  */
+import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Track } from './engine';
+import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Focus, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
-import type { CacheLit, FromWorker, ToWorker, TrailMessage } from './protocol';
+import type { CacheLit, ChainLine, FromWorker, ToWorker, TrailMessage } from './protocol';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
@@ -144,7 +145,8 @@ export interface MetaHook {
   /** A drawn point (level-L frame, at the camera's t) in CSS pixels from the canvas's top left corner. */
   toCanvas(x: number, y: number): Pt | null;
   readonly follow: boolean;
-  readonly trail: (TrailView & { readonly id: number; readonly tau: readonly [number, number] }) | null;
+  /** `mark`: the part drawn wider, as trail coordinates. */
+  readonly trail: (TrailView & { readonly id: number; readonly tau: readonly [number, number]; readonly mark: readonly [number, number] | null }) | null;
   /** The trail's head as the last frame drew it, in CSS pixels from the canvas's top left corner; null where the strand has no line at this level. */
   head(): Pt | null;
   /** The trail's segments at the level shown, from the floats the GPU has: both ends at the camera's t (level-L frame) and the trail coordinate at each. */
@@ -165,6 +167,9 @@ export interface Place {
 const PLACE_MS = 300;
 /** The least time between two requests for the lit lines of the cached metatiles, in milliseconds. */
 const LIT_MS = 250;
+
+/** A tiling other than the Meta Explorer's own: the chain it is built out from, and where the view opens (`engine.ts`, `Focus`). */
+export interface TilingPlace { readonly chain: ChainSpec; readonly focus: Focus }
 
 /** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
 export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
@@ -242,7 +247,11 @@ export class MetaView {
   private pace: number | null = DEFAULT_PACE;
   private hold = 0;
   private damping = 1;
-  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; levels: Map<number, TrailLevel> } | null = null;
+  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; mark: readonly [number, number] | null; levels: Map<number, TrailLevel> } | null = null;
+  /** The level the view opens at, and Reset goes back to. */
+  private home = 0;
+  /** The chain line lit, sent again to each new worker. */
+  private line: ChainLine | null = null;
   /** Walks asked for and answered, and lines owed to the walk since the last one asked. */
   private walkSeq = 0;
   private walkDone = 0;
@@ -307,12 +316,15 @@ export class MetaView {
 
   // ---- the combination ----------------------------------------------------
 
-  setCombination(rule: readonly number[], combo: string): void {
+  /** Show a combination, on the Meta Explorer's own tiling or on `place`'s; `line`, if given, is lit in place of the line lit before. */
+  setCombination(rule: readonly number[], combo: string, place: TilingPlace | null = null, line?: ChainLine | null): void {
+    if (line !== undefined) this.line = line;
     if (!this.renderer) return;
     this.worker?.terminate();
     this.rule = rule; this.combo = combo;
     this.renderer.clear();
-    this.level = 0; this.wantBase = 0; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
+    this.home = place?.focus.open ?? 0;
+    this.level = this.home; this.wantBase = this.home; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
     this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null;
     this.drops = 0; this.droppedAt.clear();
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
@@ -327,7 +339,8 @@ export class MetaView {
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
     w.onerror = (e) => { this.error = e.message || 'the worker failed'; this.invalidate(); };
     this.worker = w;
-    this.send({ type: 'init', rule, combo, unit: this.unit });
+    this.send({ type: 'init', rule, combo, unit: this.unit, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
+    if (this.line) this.send({ type: 'light', line: this.line });
     this.invalidate();
   }
 
@@ -359,7 +372,9 @@ export class MetaView {
   /** Most lines of trail kept behind the head while following; 0 keeps them all. */
   setHold(lines: number): void { this.hold = Math.max(0, Math.floor(lines)); this.invalidate(); }
   setDamping(damping: number): void { this.damping = Math.max(0.05, damping); }
-  clearTrail(): void { this.send({ type: 'clearTrail' }); }
+  clearTrail(): void { this.line = null; this.send({ type: 'clearTrail' }); }
+  /** Light a line of the chain and its lines below as the trail (`ChainLine`); null takes it away. A tap on a line starts a trail there instead. */
+  light(line: ChainLine | null): void { this.line = line; this.send({ type: 'light', line }); }
   /** Hear where the view is, each time it has changed: null while it is not known. */
   setPlaceListener(fn: ((p: Place | null) => void) | null): void { this.onPlace = fn; }
 
@@ -422,7 +437,7 @@ export class MetaView {
         this.adopt();
       } else {
         if (answered?.reset) {
-          this.level = 0; this.wantBase = 0; this.wheel = 0; this.glide = null; this.zoom = 1; this.zoomWant = 1;
+          this.level = this.home; this.wantBase = this.home; this.wheel = 0; this.glide = null; this.zoom = 1; this.zoomWant = 1;
           this.offset = { x: 0, y: 0 };
           this.incoming = null;
         }
@@ -504,11 +519,12 @@ export class MetaView {
     }
     if (!this.trail || this.trail.id !== m.id) {
       if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
-      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, levels: new Map() };
-      this.chasing = this.follow; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
+      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, mark: m.mark, levels: new Map() };
+      // a lit line that is not walked is not chased: the view stays where it opened
+      this.chasing = this.follow && m.status === 'walking'; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
     }
     const t = this.trail;
-    t.status = m.status; t.lines = m.lines; t.tau = m.tau;
+    t.status = m.status; t.lines = m.lines; t.tau = m.tau; t.mark = m.mark;
     for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
   }
 
@@ -683,6 +699,7 @@ export class MetaView {
   private pick(pt: Pt): void {
     const hit = this.nearest(pt);
     if (!hit) return;
+    this.line = null;
     this.send({ type: 'pick', level: Math.floor(this.level), key: hit.key, loop: hit.loop, index: hit.index, f: hit.f });
   }
 
@@ -747,6 +764,9 @@ export class MetaView {
     this.glide = { from: this.want, to: from + levels, start: performance.now() };
     this.invalidate();
   }
+
+  /** Glide to a level, about the centre of the view. */
+  zoomTo(level: number): void { this.zoomBy(level - (this.glide ? this.glide.to : this.want)); }
 
   reset(): void {
     if (!this.worker) return;
@@ -819,7 +839,7 @@ export class MetaView {
     // the worker reads the view from its own anchor: none is sent while the two differ
     if (this.camera && !this.pending && !this.incoming) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
-      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed' } : null })
+      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed', mark: this.trail.mark } : null })
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
     const moved = this.level !== before || this.glide !== null || zoomed;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
@@ -953,7 +973,7 @@ export class MetaView {
       lineAt(x: number, y: number) { return view.nearest({ x: x - view.width / 2, y: -(y - view.height / 2) }); },
       toCanvas(x: number, y: number) { const p = view.toScreen(x, y); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
       get follow() { return view.follow; },
-      get trail() { const v = view.trailView(); return v && view.trail ? { ...v, id: view.trail.id, tau: view.trail.tau } : null; },
+      get trail() { const v = view.trailView(); return v && view.trail ? { ...v, id: view.trail.id, tau: view.trail.tau, mark: view.trail.mark } : null; },
       head() { const p = view.headShown; return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
       trailSegments() {
         const L = Math.floor(view.level), t = view.level - L;
