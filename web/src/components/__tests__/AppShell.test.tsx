@@ -26,7 +26,7 @@ describe('AppShell', () => {
       .slice(0, 5)
       .map((i) => i.id);
     expect(ids).toEqual(['explorer', 'pages', ...recent]);
-    expect(recent).toEqual(['repeating', 'meta', 'routing', 'strong', 'certificate']);
+    expect(recent).toEqual(['climb', 'repeating', 'meta', 'routing', 'strong']);
     expect(container.querySelector('.site-more, .site-more-menu')).toBeNull();
 
     expect(container.querySelector('a[data-nav-id="explorer"]')?.getAttribute('href')).toBe('/Spectre/');
