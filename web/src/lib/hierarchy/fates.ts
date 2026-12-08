@@ -12,18 +12,25 @@
  *    of levels, `within`.
  *  - **closes on no chain**: no path reaches a closing.
  *  - **depends on the chain**: some path closes and some path never does; an
- *    endless one is given as `escape`, links that end in a cycle.
+ *    endless one is given as `escape`, ways up that end in a cycle.
+ *
+ * On depoked borders an edge can hand the line to a neighbour (`graph.ts`,
+ * `stepsUp`), and the graph takes every neighbour that can lie across the
+ * edge, whichever chain is above. So it has every path a chain can give, and
+ * maybe more: `always` and `never` hold for every chain, and `depends`
+ * means some path of the graph closes and some does not.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import type { Borders } from './borders';
-import { linesOf, parentsOf, up, type Link } from './climb';
+import { linesOf } from './climb';
+import { stepsUp, type Step } from './graph';
 
 export type Fate =
   | { readonly kind: 'always'; readonly within: number }
   | { readonly kind: 'never' }
-  | { readonly kind: 'depends'; readonly escape: { readonly prefix: readonly Link[]; readonly cycle: readonly Link[] } };
+  | { readonly kind: 'depends'; readonly escape: { readonly prefix: readonly Step[]; readonly cycle: readonly Step[] } };
 
-interface Out { readonly link: Link; readonly to: number }
+interface Out { readonly step: Step; readonly to: number }
 
 export class Fates {
   /** By border set: the level it first occurs at. */
@@ -53,10 +60,7 @@ export class Fates {
     for (let d = 0; d < this.levelOf.length; d++) for (const T of HEX_TYPES) for (const low of linesOf(borders, this.levelOf[d], T)) this.node(d, T, low);
     for (let n = 0; n < this.nodes.length; n++) {
       const { set, type, low } = this.nodes[n];
-      this.out[n] = parentsOf(type).map((link) => {
-        const u = up(borders, this.levelOf[set], type, low, link);
-        return { link, to: u.closes ? -1 : this.node(this.nextOf[set], link.parent, u.low) };
-      });
+      this.out[n] = stepsUp(borders, this.levelOf[set], type, low).map(({ step, to }) => ({ step, to: to.closes ? -1 : this.node(this.nextOf[set], to.type, to.low) }));
     }
     const N = this.nodes.length;
     const into: number[][] = Array.from({ length: N }, () => []);
@@ -102,15 +106,15 @@ export class Fates {
     return { kind: 'depends', escape: this.escape(n) };
   }
 
-  /** Links from a node that never close: always to a node from which some path never closes, until a node comes round again. */
-  private escape(start: number): { prefix: Link[]; cycle: Link[] } {
-    const links: Link[] = [];
+  /** Ways up from a node that never close: always to a node from which some path never closes, until a node comes round again. */
+  private escape(start: number): { prefix: Step[]; cycle: Step[] } {
+    const links: Step[] = [];
     const seenAt = new Map<number, number>();
     let n = start;
     while (!seenAt.has(n)) {
       seenAt.set(n, links.length);
       const e = this.out[n].find((x) => x.to >= 0 && this.within[x.to] < 0)!;
-      links.push(e.link);
+      links.push(e.step);
       n = e.to;
     }
     const at = seenAt.get(n)!;

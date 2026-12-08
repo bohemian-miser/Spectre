@@ -71,7 +71,7 @@ test('every parent: the column counts are the library\'s, and a lit line opens i
   await expect(page.getByTestId('cl-path-index')).toHaveAttribute('data-of', String(paths));
   // the first whole path: its steps run from the start up to where it ends
   const p0 = whole.wholePath(2, `Psi|${index}`, 0n, false, 'all', whole.onward('all'));
-  await expect(page.getByTestId('cl-step')).toHaveCount(p0.links.length, { timeout: LONG });
+  await expect(page.getByTestId('cl-step')).toHaveCount(p0.steps.length, { timeout: LONG });
   // a step zooms the view to its level
   await page.waitForFunction(() => { const h = (window as never as { __metaExplorer?: { camera: unknown; busy: boolean } }).__metaExplorer; return !!h && h.camera !== null && !h.busy; }, null, { timeout: LONG });
   await page.getByTestId('cl-step').first().click();

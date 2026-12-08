@@ -152,7 +152,7 @@ describe('every parent: the graph against every chain of links, one by one', () 
             const p = climb.path(l.level, key, i, kind === 'closes');
             expect(p.lines).toHaveLength(l.level);
             expect(p.lines[0]).toEqual({ level: 0, type: T, low });
-            list.push(p.links.map((x) => `${x.parent}${x.slot}`).join(' '));
+            list.push(p.steps.map(({ link: x }) => `${x.parent}${x.slot}`).join(' '));
           }
           fromGraph.set(`${l.level}|${kind}|${key}`, list);
         }
@@ -185,8 +185,8 @@ describe('whole paths by what they end in', () => {
     for (let i = 0n; i < closes.get(0)!.get(key0)!; i++) {
       const p = climb.wholePath(0, key0, i, false, 'closes', closes);
       expect(p.end.closes).toBe(true);
-      expect(p.links.length).toBe(p.end.level - start.level);
-      seen.add(p.links.map((x) => `${x.slot}${x.parent}`).join(' '));
+      expect(p.steps.length).toBe(p.end.level - start.level);
+      seen.add(p.steps.map(({ link: x }) => `${x.slot}${x.parent}`).join(' '));
     }
     expect(BigInt(seen.size)).toBe(closings);
   });
@@ -202,7 +202,7 @@ describe('whole paths by what they end in', () => {
       expect(lineKey(p.lines[1])).toBe(k);
       const lines = [...p.lines, { level: p.end.level, type: p.end.type, low: p.end.index }];
       for (let j = 0; j + 1 < lines.length; j++) {
-        const u = up(borders, lines[j].level, lines[j].type, lines[j].low, p.links[j]);
+        const u = up(borders, lines[j].level, lines[j].type, lines[j].low, p.steps[j].link);
         expect(u.closes).toBe(false);
         if (!u.closes) expect(u.low).toBe(lines[j + 1].low);
       }

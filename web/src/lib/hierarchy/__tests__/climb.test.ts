@@ -88,7 +88,7 @@ describe.each(WORLDS)('rule $rule, combination $combo', ({ rule, combo, top }) =
         expect(pieces.map((x) => [x.slot, x.p, x.q])).toEqual(unfold.childPasses(L + 1, P, pos));
         for (const x of pieces) {
           expect(x.type).toBe(childType(P, x.slot));
-          expect(up(borders, L, x.type, x.p, { slot: x.slot, parent: P })).toEqual({ closes: false, low: Math.min(pos, mate[pos]) });
+          expect(up(borders, L, x.type, x.p, { slot: x.slot, parent: P })).toEqual({ closes: false, type: P, low: Math.min(pos, mate[pos]), hops: [] });
         }
       }
     }
@@ -101,7 +101,7 @@ describe.each(WORLDS)('rule $rule, combination $combo', ({ rule, combo, top }) =
       circuits.forEach((c, i) => {
         const pieces = circuitPieces(borders, L, P, i);
         expect(pieces.map((x) => [x.slot, x.p, x.q])).toEqual(c);
-        for (const x of pieces) expect(up(borders, L, x.type, x.q, { slot: x.slot, parent: P })).toEqual({ closes: true, circuit: i });
+        for (const x of pieces) expect(up(borders, L, x.type, x.q, { slot: x.slot, parent: P })).toEqual({ closes: true, type: P, circuit: i, hops: [] });
       });
     }
   });

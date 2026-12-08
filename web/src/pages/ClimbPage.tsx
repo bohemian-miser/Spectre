@@ -12,7 +12,7 @@ import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, n
 import { ComboBar } from '../components/controls/ComboBar';
 import { LevelGrid, type GridMarks } from '../components/hierarchy/LevelGrid';
 import type { Fate } from '../lib/hierarchy/fates';
-import type { EndKind, LineAt } from '../lib/hierarchy/graph';
+import type { EndKind, LineAt, Step } from '../lib/hierarchy/graph';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import { pathPlace, type Column, type PathStep, type Pick, type Tile } from './climb/model';
 import type { End, FromWorker, ToWorker } from './climb/protocol';
@@ -36,13 +36,13 @@ const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly nu
   return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
 };
 
-function readUrl(search: string): { choice: Choice; pick: Pick } {
+function readUrl(search: string): { choice: Choice; pick: Pick; depoked: boolean } {
   const q = new URLSearchParams(search);
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
   const choice = /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START;
   const seed = Number(q.get('seed'));
   const pick: Pick = q.get('mode') === 'seed' ? { kind: 'seed', seed: Number.isInteger(seed) ? seed : 1 } : { kind: 'all' };
-  return { choice, pick };
+  return { choice, pick, depoked: q.get('depoke') === '1' };
 }
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
@@ -59,16 +59,22 @@ const closesFor = (k: EndKind): boolean => k === 'all' || k === 'closes';
 type Ways = ReadonlyMap<number, ReadonlyMap<string, bigint>>;
 const fmt = (n: string): string => (n.length > 15 ? `${n.slice(0, 3)}e${n.length - 1}` : BigInt(n).toLocaleString('en-US'));
 
-function fateText(f: Fate): string {
-  if (f.kind === 'always') return `Closes on every chain of parents, within ${f.within} ${f.within === 1 ? 'level' : 'levels'}.`;
-  if (f.kind === 'never') return 'Closes on no chain of parents.';
-  const links = (ls: readonly { slot: number; parent: string }[]): string => ls.map((l) => `slot ${l.slot} of ${l.parent}`).join(', ');
+/** A way up as text: the slot, and each edge the line is handed across. */
+const stepText = (s: Step): string => `slot ${s.link.slot} of ${s.link.parent}${s.hops.map((h) => `, across its edge ${h.edge} to a ${h.to}`).join('')}`;
+const stepKey = (s: Step): string => stepText(s);
+
+function fateText(f: Fate, depoked: boolean): string {
+  // on depoked metatiles a line can be handed to a neighbour, and every neighbour that can lie there is taken
+  const chains = depoked ? 'chain of parents and neighbours' : 'chain of parents';
+  if (f.kind === 'always') return `Closes on every ${chains}, within ${f.within} ${f.within === 1 ? 'level' : 'levels'}.`;
+  if (f.kind === 'never') return `Closes on no ${chains}.`;
+  const steps = (ls: readonly Step[]): string => ls.map(stepText).join(', ');
   const { prefix } = f.escape;
   // the cycle as its shortest repeating word
   const all = f.escape.cycle;
-  const p = all.findIndex((_, n) => n > 0 && all.length % n === 0 && all.every((l, i) => l.slot === all[i % n].slot && l.parent === all[i % n].parent));
+  const p = all.findIndex((_, n) => n > 0 && all.length % n === 0 && all.every((l, i) => stepKey(l) === stepKey(all[i % n])));
   const cycle = p > 0 ? all.slice(0, p) : all;
-  return `Closes on some chains of parents. One that never closes: ${prefix.length ? `${links(prefix)}, then ` : ''}${links(cycle)}, repeating.`;
+  return `Closes on some ${chains}s. One that never closes: ${prefix.length ? `${steps(prefix)}, then ` : ''}${steps(cycle)}, repeating.`;
 }
 
 export default function ClimbPage(): JSX.Element {
@@ -77,6 +83,9 @@ export default function ClimbPage(): JSX.Element {
   const [picker, setPicker] = useState(() => pickerOf(first.choice));
   const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [pick, setPick] = useState<Pick>(first.pick);
+  const [depoked, setDepoked] = useState(first.depoked);
+  /** How many full lines the depoked line picked is made of, by `level|type|low`. */
+  const [full, setFull] = useState<{ key: string; lines: number } | null>(null);
   const [built, setBuilt] = useState(FIRST_LEVELS);
   const [tiles, setTiles] = useState<ReadonlyMap<number, readonly Tile[]>>(new Map());
   const [size, setSize] = useState(110);
@@ -99,8 +108,8 @@ export default function ClimbPage(): JSX.Element {
   const climbId = useRef(0);
   /** The line whose pieces are wanted, as `level|type|low`. */
   const piecesFor = useRef('');
-  const comboRef = useRef(choice.combo);
-  comboRef.current = choice.combo;
+  const comboRef = useRef({ combo: choice.combo, depoked });
+  comboRef.current = { combo: choice.combo, depoked };
 
   const send = (m: ToWorker): void => workerRef.current?.postMessage(m);
 
@@ -110,7 +119,7 @@ export default function ClimbPage(): JSX.Element {
     w.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.type === 'tiles') {
-        if (m.combo === comboRef.current) setTiles((prev) => new Map(prev).set(m.level, m.tiles));
+        if (m.combo === comboRef.current.combo && m.depoked === comboRef.current.depoked) setTiles((prev) => new Map(prev).set(m.level, m.tiles));
       } else if (m.type === 'column') {
         if (m.id === climbId.current) setColumns((prev) => new Map(prev).set(m.column.level, m.column));
       } else if (m.type === 'climbed') {
@@ -130,25 +139,28 @@ export default function ClimbPage(): JSX.Element {
           at.set(key, c);
         }
         setPieces({ line: m.line, at });
+      } else if (m.type === 'full') {
+        setFull({ key: `${m.line.level}|${m.line.type}|${m.line.low}`, lines: m.lines });
       } else if (m.type === 'error') setError(m.message);
     };
     return () => { w.terminate(); workerRef.current = null; };
   }, []);
 
-  // a new combination: everything starts again
+  // a new combination, or full or depoked metatiles: everything starts again
   useEffect(() => {
     setTiles(new Map()); setStart(null); setBuilt(FIRST_LEVELS); setError(null);
-    send({ type: 'combo', rule: [...choice.rule].map(Number), combo: choice.combo });
+    send({ type: 'combo', rule: [...choice.rule].map(Number), combo: choice.combo, depoked });
     send({ type: 'build', upTo: FIRST_LEVELS });
-  }, [choice]);
+  }, [choice, depoked]);
   useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     q.set('rule', choice.rule); q.set('combo', choice.combo);
     if (pick.kind === 'seed') { q.set('mode', 'seed'); q.set('seed', String(pick.seed)); } else { q.delete('mode'); q.delete('seed'); }
+    if (depoked) q.set('depoke', '1'); else q.delete('depoke');
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
-  }, [choice, pick]);
+  }, [choice, pick, depoked]);
 
   // a new start or way of picking parents: a new climb
   useEffect(() => {
@@ -199,10 +211,12 @@ export default function ClimbPage(): JSX.Element {
     setPieces(null);
     piecesFor.current = selectedKey;
     if (selected) send({ type: 'pieces', id: climbId.current, line: selected });
+    if (selected && depoked) send({ type: 'full', line: selected });
   }, [selectedKey]);
+  const fullHere = depoked && full?.key === selectedKey ? full.lines : null;
 
   // the whole path in the Meta Explorer's view: its chain, and the line picked lit
-  const shown = useMemo(() => (path && start ? pathPlace(start, path.steps, path.end, pick, ABOVE_SEED) : null), [path]);
+  const shown = useMemo(() => (path && start ? pathPlace(start, path.steps, path.end, pick, ABOVE_SEED, depoked) : null), [path]);
 
   const levels = useMemo(() => [...tiles.keys()].sort((a, b) => a - b), [tiles]);
   const tileAt = useCallback((T: string, l: number) => tiles.get(l)?.[HEX_TYPES.indexOf(T as HexType)], [tiles]);
@@ -328,6 +342,10 @@ export default function ClimbPage(): JSX.Element {
             <button key={k.kind} type="button" data-testid={`cl-filter-${k.kind}`} aria-pressed={kind === k.kind} title={k.title} onClick={() => setFilter(k.kind)}>{k.label}</button>
           ))}
         </span>
+        <span className="cl-pair" role="group" aria-label="Metatiles">
+          <button type="button" data-testid="cl-raw" aria-pressed={!depoked} title="The full metatiles" onClick={() => setDepoked(false)}>Raw</button>
+          <button type="button" data-testid="cl-depoked" aria-pressed={depoked} title="The metatiles with every poke moved across its edge (depoke)" onClick={() => setDepoked(true)}>Depoked</button>
+        </span>
         <button type="button" data-testid="cl-clear" disabled={!start} onClick={() => setStart(null)}>Clear</button>
       </div>
       <div className="cl-status" data-testid="cl-status">
@@ -338,7 +356,8 @@ export default function ClimbPage(): JSX.Element {
             From {start.type} {levelName(start.level)}, line {start.low}{climbed ? (climbed.done ? `: every path has closed by L${climbed.top}.` : `: paths still open at L${climbed.top}.`) : ''}
           </span>
         ) : <span className="cl-note" data-testid="cl-hint">Tap a line.</span>}
-        {climbed?.fate ? <span className="cl-note" data-testid="cl-fate" data-kind={climbed.fate.kind}>{fateText(climbed.fate)}</span> : null}
+        {selected && fullHere !== null ? <span className="cl-note" data-testid="cl-full" data-lines={fullHere}>{selected.type} {levelName(selected.level)} line {selected.low} is {fullHere.toLocaleString('en-US')} full {fullHere === 1 ? 'line' : 'lines'}.</span> : null}
+        {climbed?.fate ? <span className="cl-note" data-testid="cl-fate" data-kind={climbed.fate.kind}>{fateText(climbed.fate, depoked)}</span> : null}
         {error ? <span className="cl-note is-warn" data-testid="cl-error">{error}</span> : null}
       </div>
 
@@ -377,7 +396,7 @@ export default function ClimbPage(): JSX.Element {
                 return (
                   <li key={i}>
                     <button type="button" data-testid="cl-step" data-level={level} title={`Zoom to level ${level}`} onClick={() => viewRef.current?.zoomTo(level)}>
-                      {s.line.type} {levelName(s.line.level)} line {s.line.low} → slot {s.link.slot} of {s.link.parent} {levelName(level)}{parent ? `, line ${parent.low}` : last.closes ? `, circuit ${last.index}` : `, line ${last.index}`}
+                      {s.line.type} {levelName(s.line.level)} line {s.line.low} → slot {s.link.slot} of {s.link.parent} {levelName(level)}{s.hops.map((h) => `, across its edge ${h.edge} to a ${h.to}`).join('')}{parent ? `, line ${parent.low}` : last.closes ? `, circuit ${last.index}` : `, line ${last.index}`}
                     </button>
                   </li>
                 );
