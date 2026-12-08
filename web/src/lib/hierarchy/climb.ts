@@ -11,11 +11,18 @@
  *
  * Both read the parent's composition (`period.ts`, `compose`): its routes
  * list the child crossings each strand enters, and its circuits the child
- * crossings of each closed walk.
+ * crossings of each closed walk. On depoked borders a parent's line is made
+ * of routes joined through turns its neighbours hold, and a route can be a
+ * turn the parent gives up; it then lands in a line or circuit of a
+ * neighbour across the edge, one landing per neighbour that can lie there
+ * (`settle.ts`).
  */
 import { HEX_TYPES, childType, type HexType } from '../../core';
 import type { Composition } from '../../pages/period/period';
 import type { Borders } from './borders';
+import type { Landing } from './settle';
+
+export type { Hop } from './settle';
 
 /** A supertile is child `slot` of a supertile of type `parent`. */
 export interface Link { readonly slot: number; readonly parent: HexType }
@@ -50,10 +57,12 @@ export function linesOf(borders: Borders, level: number, type: HexType): number[
   return out;
 }
 
-/** Where a child line lies in its parent: a line of the parent (by its `low`), or circuit `circuit` closed inside it. */
-export type Up =
-  | { readonly closes: false; readonly low: number }
-  | { readonly closes: true; readonly circuit: number };
+/**
+ * Where a child line lies a level up: a line (by its `low`) or circuit of a
+ * supertile of `type`. That is the parent, or with `hops` a neighbour the
+ * parent hands the line to.
+ */
+export type Up = Landing;
 
 const KEY = 16777216;
 interface Index { readonly route: Map<number, number>; readonly circuit: Map<number, number>; readonly from: Map<number, number> }
@@ -65,6 +74,7 @@ function indexOf(c: Composition): Index {
     ix = { route: new Map(), circuit: new Map(), from: new Map() };
     c.routes.forEach((r, i) => {
       ix!.from.set(r.from, i);
+      ix!.from.set(r.to, i);
       for (const e of r.enters) ix!.route.set(e.slot * KEY + e.pos, i);
     });
     c.circuits.forEach((w, i) => { for (const e of w) ix!.circuit.set(e.slot * KEY + e.pos, i); });
@@ -73,17 +83,24 @@ function indexOf(c: Composition): Index {
   return ix;
 }
 
-/** The line or circuit of the level-(level + 1) parent that a level-`level` line of `type` is part of, when the supertile sits in `link`. */
-export function up(borders: Borders, level: number, type: HexType, pos: number, link: Link): Up {
+/** Every place a level-`level` line of `type` can be a level up when the supertile sits in `link`: one, unless the parent hands it across an edge. */
+export function ups(borders: Borders, level: number, type: HexType, pos: number, link: Link): Up[] {
   if (childType(link.parent, link.slot) !== type) throw new Error(`a ${type} is not child ${link.slot} of a ${link.parent}`);
   const comp = borders.composition(level, link.parent);
   const ix = indexOf(comp);
   const a = link.slot * KEY + pos, b = link.slot * KEY + borders.state(level)[type].mate[pos];
   const circuit = ix.circuit.get(a) ?? ix.circuit.get(b);
-  if (circuit !== undefined) return { closes: true, circuit };
+  if (circuit !== undefined) return [{ closes: true, type: link.parent, circuit, hops: [] }];
   const route = ix.route.get(a) ?? ix.route.get(b);
   if (route === undefined) throw new Error('a child line is on no strand of its parent');
-  return { closes: false, low: comp.routes[route].from };
+  return borders.settle(level).land(link.parent, comp.routes[route].from);
+}
+
+/** The line or circuit of the level-(level + 1) parent that a level-`level` line of `type` is part of, when the supertile sits in `link`; on depoked borders, where that is one place. */
+export function up(borders: Borders, level: number, type: HexType, pos: number, link: Link): Up {
+  const u = ups(borders, level, type, pos, link);
+  if (u.length !== 1) throw new Error(`a line handed across an edge lands in ${u.length} places`);
+  return u[0];
 }
 
 /** A child line on a parent's strand or circuit: its slot and type, and the child border positions it is entered and left by. */
@@ -97,19 +114,32 @@ function piecesOf(borders: Borders, level: number, parent: HexType, enters: Comp
   });
 }
 
-/** The child lines making up a level-(level + 1) parent's line, walked from its border position `pos`. */
-export function down(borders: Borders, level: number, parent: HexType, pos: number): Piece[] {
+/** The child lines of a run of composed routes, each walked from its `from` end. */
+function routePieces(borders: Borders, level: number, parent: HexType, routes: readonly { from: number; to: number }[]): Piece[] {
   const comp = borders.composition(level, parent);
-  const low = Math.min(pos, borders.state(level + 1)[parent].mate[pos]);
-  const route = indexOf(comp).from.get(low);
-  if (route === undefined) throw new Error(`no line of a level-${level + 1} ${parent} starts at ${low}`);
-  const pieces = piecesOf(borders, level, parent, comp.routes[route].enters);
-  return pos === low ? pieces : pieces.reverse().map((x) => ({ slot: x.slot, type: x.type, p: x.q, q: x.p }));
+  const ix = indexOf(comp);
+  return routes.flatMap(({ from }) => {
+    const r = comp.routes[ix.from.get(from)!];
+    const pieces = piecesOf(borders, level, parent, r.enters);
+    return from === r.from ? pieces : pieces.reverse().map((x) => ({ slot: x.slot, type: x.type, p: x.q, q: x.p }));
+  });
+}
+
+/**
+ * The child lines making up a level-(level + 1) parent's line, walked from
+ * its border position `pos`. On depoked borders, the parent's own children's
+ * lines only: the turns of neighbours it takes in are left out.
+ */
+export function down(borders: Borders, level: number, parent: HexType, pos: number): Piece[] {
+  if (pos < 0 || pos >= borders.state(level + 1)[parent].mate.length) throw new Error(`no line of a level-${level + 1} ${parent} starts at ${pos}`);
+  return routePieces(borders, level, parent, borders.settle(level).routes(parent, pos));
 }
 
 /** The child lines of circuit `circuit` closed inside a level-(level + 1) parent, once round. */
 export function circuitPieces(borders: Borders, level: number, parent: HexType, circuit: number): Piece[] {
-  return piecesOf(borders, level, parent, borders.composition(level, parent).circuits[circuit]);
+  const comp = borders.composition(level, parent);
+  if (circuit < comp.circuits.length) return piecesOf(borders, level, parent, comp.circuits[circuit]);
+  return routePieces(borders, level, parent, borders.settle(level).circuitRoutes(parent, circuit));
 }
 
 /** A line of a metatile met as a piece, and how many times. */
