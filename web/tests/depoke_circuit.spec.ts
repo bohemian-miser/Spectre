@@ -85,8 +85,8 @@ test('Depoked: Open in Explorer traces the tapped circuit, with the same number 
   test.setTimeout(LONG * 5);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
-  // at level 1 the circuits are small enough for the Explorer to walk round
-  await board(page, 1);
+  // the circuits that close near the middle at level 2 are a few tiles: small enough for the Explorer to walk round
+  await board(page, 2);
   const c = await tapCircuit(page);
   const link = page.getByTestId('dp-open-explorer');
   await expect(link).toBeVisible({ timeout: LONG });
