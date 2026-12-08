@@ -69,6 +69,8 @@ import { unrootedEngineFor } from '../../core';
 import { levelOfFrom } from './ancestry';
 import { paintPicture } from './trail/paint';
 import { TrailPyramid } from './trail/pyramid';
+import { pixelGrid, ruleAt, type Radius } from './trail/raster';
+import { BASE_LINE_PX, DEFAULT_TRAIL_SCALE } from './webglRenderer';
 import { latticeOf, SQRT3, TrailStore } from './trail/store';
 import type { LeafChordTable } from './chords';
 import { buildRegionMesh, createRegionTracker, type RegionMesh, type RegionTracker } from './regionFill';
@@ -399,6 +401,12 @@ const EXACT_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
 const PYRAMID_SLICE_MS = 3;
 const PYRAMID_BATCH = 500;
 /**
+ * Time a walk tick may give the pyramid while the chase, at its threshold,
+ * waits for the pyramid to hold all of it. The walk itself takes up to
+ * `ADVANCE_MAX_STEPS` steps a tick, far more than the idle slices draw.
+ */
+const PYRAMID_CATCH_UP_MS = 30;
+/**
  * The picture drawn from the pyramid: its level is the camera's pixel in
  * tile edges rounded to a power of two, within these levels (finer than the
  * finest is sampled up; coarser than the coarsest stored level would read
@@ -410,6 +418,24 @@ const PICTURE_MAX_SIDE = 4096;
 /** A picture is redrawn every frame it is stale, unless the last took longer than this: then every `PICTURE_REPEAT_MS`. */
 const PICTURE_LIVE_MS = 60;
 const PICTURE_REPEAT_MS = 160;
+
+/** The current device pixel ratio, capped at 2 as every draw caps it. */
+const deviceRatio = (): number => Math.min(2, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) || 1);
+
+/**
+ * Half the trail's stroke in device pixels, as the renderers draw it
+ * (`BASE_LINE_PX` times the line and trail scales), to a thousandth: the
+ * least half-width of the line drawn from the pyramid, so the chase keeps
+ * its weight when it moves from the trail to the pyramid.
+ */
+function trailRadius(style: MapRenderStyle | null, dpr: number): Radius {
+  const px = BASE_LINE_PX * (style?.lineScale ?? 1) * (style?.trailScale ?? DEFAULT_TRAIL_SCALE) * dpr;
+  return { num: Math.round((px / 2) * 1000), den: 1000 };
+}
+
+/** The pyramid of a chase's store: a line `width` tile edges wide, never narrower than the trail. */
+const pyramidOf = (store: TrailStore, width: number, style: MapRenderStyle | null): TrailPyramid =>
+  new TrailPyramid(store, { stored: EXACT_LEVELS, width, least: trailRadius(style, deviceRatio()) });
 
 /** The chase's chords by shared level (`StrandTrail.levelCounts`), for the legend. */
 function levelsOf(trail: StrandTrail): { level: number; count: number }[] {
@@ -1030,7 +1056,13 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
     const n0 = Math.floor((cam.cy - oy - halfH) / P) - 1;
     const w = Math.min(PICTURE_MAX_SIDE, Math.floor((cam.cx - ox + halfW) / P) + 2 - m0);
     const h = Math.min(PICTURE_MAX_SIDE, Math.floor((cam.cy - oy + halfH) / P) + 2 - n0);
-    const key = `${s},${m0},${n0},${w},${h}`;
+    // A stored level strokes at the trail's radius in its own pixels, which
+    // are within a factor of root two of the screen's. A level drawn from
+    // chunks is drawn afresh, so its radius is the trail's in screen pixels.
+    const rule = pyr.storedLevels.includes(s)
+      ? pyr.ruleFor(s)
+      : ruleAt(s, pyr.width, trailRadius(styleRef.current, 1 / (P * cam.scale)));
+    const key = `${s},${m0},${n0},${w},${h},${rule.mode},${rule.radius.num}`;
     const total = pyr.store.segmentCount;
     const behind = pyr.behind;
     if (key === pic.key && total === pic.total && behind === pic.behind) return;
@@ -1046,7 +1078,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
       }
       return;
     }
-    const g = pyr.grid(s, m0, n0, w, h);
+    const g = pixelGrid(s, m0, n0, w, h, rule);
     const drawn = pyr.draw(g, 'auto', undefined, false);
     const rgba = paintPicture(drawn.picture, g, total);
     pic.picture = { origin: { x: ox + m0 * P, y: oy + n0 * P }, p: P, w, h, rgba, version: ++pic.version };
@@ -1066,7 +1098,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
     const renderer = rendererRef.current;
     const { width, height } = sizeRef.current;
     if (!renderer || width <= 0 || height <= 0) return;
-    const dpr = Math.min(2, (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) || 1);
+    const dpr = deviceRatio();
     refreshPicture(width, height, dpr);
     const stats: MapRenderStats = renderer.render(camRef.current, width, height, dpr);
     drawCentresRef.current(width, height, dpr);
@@ -1091,12 +1123,15 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
 
   /**
    * Which of the two the chase is drawn by: the pyramid once the chase is
-   * `pyramidAt` tiles long and has one, the trail otherwise. Switching takes
-   * the other off the renderer. Returns whether it is the pyramid.
+   * `pyramidAt` tiles long and the pyramid holds all of it, the trail
+   * otherwise. Waiting for the pyramid to catch up keeps the newest stretch
+   * on screen through the switch. Switching takes the other off the
+   * renderer. Returns whether it is the pyramid.
    */
   const syncPyramidMode = useCallback((trail: StrandTrail): boolean => {
     const at = pyramidAtRef.current;
-    const want = !!pyramidRef.current && at > 0 && trail.steps >= at;
+    const pyr = pyramidRef.current;
+    const want = !!pyr && at > 0 && trail.steps >= at && (fromPyramidRef.current || pyr.behind === 0);
     if (want === fromPyramidRef.current) return want;
     fromPyramidRef.current = want;
     const renderer = rendererRef.current;
@@ -1110,6 +1145,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
     }
     return want;
   }, []);
+  const syncPyramidModeRef = useRef(syncPyramidMode);
 
   // Turning centres on or off only needs a redraw.
   useEffect(() => {
@@ -1780,7 +1816,12 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
       let behind = pyr.behind;
       while (behind > 0 && performance.now() < until) behind = pyr.update(PYRAMID_BATCH);
       if (behind > 0) scheduleIdle();
-      else publishTrace();
+      else {
+        // Caught up: the chase may move onto the pyramid now.
+        const trail = trailRef.current;
+        if (trail && !fromPyramidRef.current && syncPyramidModeRef.current(trail)) scheduleDraw();
+        publishTrace();
+      }
       // The picture on screen is of the tiles as they were: it has moved on.
       if (fromPyramidRef.current) scheduleDraw();
     };
@@ -1816,7 +1857,7 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
         const store = new TrailStore(i, j);
         for (let k = 1; k < trail.count; k++) store.append(...latticeOf(trail.xy[2 * k], trail.xy[2 * k + 1]));
         storeRef.current = store;
-        pyramidRef.current = new TrailPyramid(store, { stored: EXACT_LEVELS, width: trailWidthRef.current });
+        pyramidRef.current = pyramidOf(store, trailWidthRef.current, styleRef.current);
         scheduleIdle();
       } catch {
         storeRef.current = null;
@@ -1839,6 +1880,20 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
     (index: ChordIndex | null, covered: ViewRect | null, fromFeed: boolean): void => {
       const trail = trailRef.current;
       if (!trail || isTerminal(trail.status)) return;
+      // At the threshold the chase waits, the trail still drawn, until its
+      // pyramid holds every segment: then the picture takes the trail's place
+      // with nothing missing from it.
+      const pyr = pyramidRef.current;
+      if (pyr && !fromPyramidRef.current && pyramidAtRef.current > 0 && trail.steps >= pyramidAtRef.current && pyr.behind > 0) {
+        const until = performance.now() + PYRAMID_CATCH_UP_MS;
+        while (pyr.behind > 0 && performance.now() < until) pyr.update(PYRAMID_BATCH);
+        if (pyr.behind > 0) {
+          publishTrace();
+          scheduleWalkTick();
+          return;
+        }
+        if (syncPyramidMode(trail)) scheduleDraw();
+      }
       const budget = paceBudget();
       if (budget === 0) {
         scheduleWalkTick(); // pace-starved: tokens regrow next frame
@@ -1858,6 +1913,9 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
       if (budget !== undefined) {
         paceTokensRef.current = Math.max(0, paceTokensRef.current - (trail.steps - stepsBefore));
       }
+      // Drawn from the pyramid, the chase keeps it level: this tick's steps
+      // go into it now, so the picture never trails the head.
+      if (fromPyramidRef.current && pyramidRef.current) pyramidRef.current.update(trail.steps - stepsBefore + PYRAMID_BATCH);
       if (hold != null) trimTrail(trail, hold);
       if (trail.status === 'closed' && !trail.color) {
         // A closed circuit stops being a rainbow: it gets the solid ink of
@@ -2368,16 +2426,23 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pyramidAt]);
 
-  // A new width is a new pyramid of the same store, built again in idle time.
+  // A new width, or a new trail stroke to match, is a new pyramid of the
+  // same store, built again in idle time.
+  const lineScale = style?.lineScale;
+  const trailScale = style?.trailScale;
   useEffect(() => {
     const store = storeRef.current;
     if (!store) return;
-    pyramidRef.current = new TrailPyramid(store, { stored: EXACT_LEVELS, width: trailWidth });
+    const old = pyramidRef.current;
+    // `style` itself: the effect that puts it in `styleRef` runs after this one.
+    const want = trailRadius(style ?? null, deviceRatio());
+    if (old && old.width === trailWidth && old.least?.num === want.num && old.least.den === want.den) return;
+    pyramidRef.current = pyramidOf(store, trailWidth, style ?? null);
     picRef.current.key = '';
     scheduleIdle();
     scheduleDraw();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trailWidth]);
+  }, [trailWidth, lineScale, trailScale]);
 
   // Toggling a keep switch off lets that kind of kept strand go.
   useEffect(() => {

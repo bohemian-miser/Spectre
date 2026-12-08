@@ -455,8 +455,15 @@ Levels 0 to 12 from below, 0 to 6 also from the full metatiles. The reduced meta
   and through it `catalogue.ts`; `depokedTiles` and `depokedCircuits`
   (`tileCount.ts`) take the same option.
 
-`settle.ts` and `depokedLevels.ts` (the Meta Explorer's morph) read
-`removed` of each step and do not yet draw corner steps.
+`settle.ts` (the climb, through `graph.ts` and `fates.ts`) and
+`depokedLevels.ts` (the Meta Explorer's morph) read corner steps of circle
+rings: a composed line that is an arc of a removed circle closes in its
+parent with no hop (`Settle.land`), and `Above.corner` marks the crossings a
+corner step took off. A ring with joins hands an arc to a type round the
+corner; `Settle.land` throws on one, so the pages use `circles` only. Tests:
+"with corner circles removed" in `fates.test.ts` (each line's fate against
+climbing every chain), the `circles` worlds of `depokedClimb.test.ts`, and
+`depokedLevels.test.ts`.
 
 ## Figures
 

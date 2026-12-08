@@ -41,11 +41,44 @@ import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
 import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
 import { Depoked } from '../../../lib/hierarchy/depokedLevels';
+import { STABLE, type DepokeStep } from '../depokeStep';
+import { POINTS, tween, type Tween } from '../../depoke/model';
+import { sideLine } from '../../../lib/hierarchy/metatileDrawing';
+import type { Border } from '../../period/period';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName, cycleFrom } from './circuitName';
 import { depokedLines } from '../../../lib/hierarchy/depoke';
 import { circuitTilesInTiling, type Tiling } from '../../../lib/hierarchy/tileCount';
 import { frameOffset } from './track';
+
+/**
+ * The affine map taking the regular hexagon's corners 0, 1 and 2 (those of
+ * `metatileDrawing.ts`, side 1 round the origin) to the three points given:
+ * x' = a x + b y + c, y' = d x + e y + f.
+ */
+function affineFrom(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): [number, number, number, number, number, number] {
+  // corners (1, 0), (1/2, √3/2), (−1/2, √3/2)
+  const h = Math.sqrt(3) / 2;
+  const a = x1 - x2, d = y1 - y2;
+  const b = (x1 - x0 + a / 2) / h, e = (y1 - y0 + d / 2) / h;
+  return [a, b, x0 - a, d, e, y0 - d];
+}
+
+/** A metatile's lines as a tween that leaves them where they are. */
+function still(b: Border): Tween {
+  const from: number[][] = [];
+  const o = offsetsOf(b.perEdge);
+  const place = (p: number): [number, number] => { let j = 0; while (p >= o[j + 1]) j++; return [j, (p - o[j] + 1) / (b.perEdge[j] + 1)]; };
+  const pt = [0, 0];
+  for (let p = 0; p < b.mate.length; p++) {
+    const q = b.mate[p];
+    if (!(q > p)) continue;
+    const [ja, ua] = place(p), [jb, ub] = place(q), line = sideLine(ja, ua, jb, ub), xy: number[] = [];
+    for (let k = 0; k < POINTS; k++) { linePoint(line, k / (POINTS - 1), pt, 0); xy.push(pt[0], pt[1]); }
+    from.push(xy);
+  }
+  return { from, to: from, moved: from.map(() => false) };
+}
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
   const o = [0];
@@ -358,6 +391,8 @@ interface Local {
   readonly depoked: DepokedCluster | null;
   /** In the Depoked mode: the mesh again, with turns drawn to the given targets (`packDepoked`). */
   readonly repack: ((key: string, targets: ReadonlyMap<number, TurnTarget>) => PackedMesh) | null;
+  /** The children's cells, for a step of depoking drawn on them (`stepOverlay`). */
+  readonly cells: Pick<MorphCluster, 'from' | 'cells'>;
 }
 
 export class MetaEngine {
@@ -403,6 +438,8 @@ export class MetaEngine {
   /** Drawn from the depoked metatiles. */
   get depokeMode(): boolean { return this.depoke; }
   private depoked: Depoked | null = null;
+  private depokeAt: DepokeStep = STABLE;
+  private stepLevel = -1;
   private drawnFor: number;
 
   constructor(readonly options: EngineOptions) {
@@ -555,10 +592,15 @@ export class MetaEngine {
     return true;
   }
 
-  /** Drawn from the stable metatiles, or the raw ones. True if the meshes have to be built again. */
-  setDepoke(on: boolean): boolean {
-    if (on === this.depoke) return false;
+  /** Drawn from the depoked metatiles (stable, or part way: `DepokeStep`), or the raw ones. True if the meshes have to be built again. */
+  setDepoke(on: boolean, at: DepokeStep = STABLE, level = 0): boolean {
+    // part way through, only the level in view is drawn part way (`depokedLevels.ts`), and only up to `at.top`
+    const stepLevel = at.iteration < Infinity && level <= at.top ? level : -1;
+    if (on === this.depoke && at.iteration === this.depokeAt.iteration && stepLevel === this.stepLevel) return false;
     this.depoke = on;
+    this.depokeAt = at;
+    this.stepLevel = stepLevel;
+    this.depoked = null;
     this.locals.clear();
     // the camera moves with the clusters drawn
     this.tiling.setGeometry(this.geometry());
@@ -609,7 +651,7 @@ export class MetaEngine {
       const started = performance.now();
       // in the Depoked mode nothing here reads the full metatiles: each level is built from the depoked level below
       let mesh: PackedMesh, depoked: DepokedCluster | null = null, repack: Local['repack'] = null, lines: Pick<MorphCluster, 'strands' | 'loops'>;
-      let perEdge: readonly number[], end: (pos: number) => { j: number; i: number };
+      let perEdge: readonly number[], end: (pos: number) => { j: number; i: number }, cells: Local['cells'];
       if (this.depoke) {
         const d = this.depokedLevels();
         const source = d.source(L);
@@ -619,13 +661,15 @@ export class MetaEngine {
         mesh = packDepoked(key, dc, it);
         repack = (k, targets) => packDepoked(k, dc, it, 0, targets);
         lines = depoked.follow;
-        perEdge = d.state(L + 1)[type].perEdge;
+        cells = dc;
+        perEdge = d.above(L, type).depoked.perEdge;
         const o = offsetsOf(perEdge);
         end = (pos) => { let j = 0; while (pos >= o[j + 1]) j++; return { j, i: pos - o[j] }; };
       } else {
         const c = localCluster(this.borders, L, type, this.samples, this.straight);
         mesh = packMesh(key, c, 0);
         lines = c;
+        cells = c;
         perEdge = this.borders.state(L + 1)[type].perEdge;
         end = (pos) => this.borders.end(L + 1, type, pos);
       }
@@ -635,7 +679,7 @@ export class MetaEngine {
         const x = end(st.ends!.p), y = end(st.ends!.q);
         ends.push(x.j, x.i, y.j, y.i);
       }
-      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: lines.strands, loops: lines.loops }, ends: Int32Array.from(lines.strands, (st) => st.ends!.p), depoked, repack };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: lines.strands, loops: lines.loops }, ends: Int32Array.from(lines.strands, (st) => st.ends!.p), depoked, repack, cells };
       this.records.set(key, { key, type, level: L + 1, perEdge: [...perEdge], lines: ends, loops: lines.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
@@ -740,7 +784,7 @@ export class MetaEngine {
     return (level, type) => ({ source: d.source(level), spacing: d.spacing(level, type) });
   }
 
-  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo)); }
+  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo, this.borders, this.depokeAt.iteration, this.stepLevel)); }
 
   /**
    * What a trail walks: in the Depoked mode the depoked lines, level by
@@ -777,6 +821,64 @@ export class MetaEngine {
     let rawCrossings = 0;
     for (let l = 0; l < this.borders.built(); l++) { const s = this.borders.state(l); for (const T of HEX_TYPES) rawCrossings += s[T].mate.length; }
     return { raw: this.borders.built(), rawCrossings, depoked: this.depoked?.levels() ?? 0 };
+  }
+
+  /**
+   * The next step of depoking from `at` drawn on the level-L supertiles of `placed`
+   * (instances of level L), at t = 0, in the level's frame: four vertices
+   * per segment as the meshes have them, the t = 0 ends where the line is
+   * before the step and the t = 1 ends where it goes (`depoke/model.ts`,
+   * `tween`). A supertile whose type takes no step there keeps its lines.
+   */
+  stepOverlay(L: number, placed: readonly Placed[], at: DepokeStep): Float32Array {
+    const d = new Depoked(this.options.rule, this.options.combo, this.borders, at.iteration, L <= at.top ? L : -1), state = d.state(L);
+    const tweens = new Map<HexType, Tween>();
+    const tweenOf = (T: HexType): Tween => {
+      let tw = tweens.get(T);
+      if (!tw) {
+        const it = d.nextStep(L, T);
+        tweens.set(T, (tw = it ? tween(state[T], it) : still(state[T])));
+      }
+      return tw;
+    };
+    const parts: Float32Array[] = [];
+    let total = 0;
+    for (const p of placed) {
+      const inst = this.instance(L, p), m = inst.from, geo = this.local(L, p.node.type).cells;
+      for (const cell of geo.cells) {
+        const tw = tweenOf(cell.type), F = geo.from;
+        // the regular hexagon of model.ts onto the child's hexagon at t = 0, by its corners 0, 1 and 2, then into the level's frame
+        const c0 = cell.corners[0], c1 = cell.corners[1], c2 = cell.corners[2];
+        const A = affineFrom(F[2 * c0], F[2 * c0 + 1], F[2 * c1], F[2 * c1 + 1], F[2 * c2], F[2 * c2 + 1]);
+        const put = (x: number, y: number, out: Float32Array, at: number): void => {
+          const px = A[0] * x + A[1] * y + A[2], py = A[3] * x + A[4] * y + A[5];
+          out[at] = m[0] * px - m[1] * py + m[2];
+          out[at + 1] = m[1] * px + m[0] * py + m[3];
+        };
+        let segs = 0;
+        for (const f of tw.from) segs += f.length / 2 - 1;
+        const verts = new Float32Array(segs * 4 * VERTEX_FLOATS);
+        let n = 0;
+        tw.from.forEach((f, li) => {
+          const t = tw.to[li];
+          for (let k = 0; k + 1 < f.length / 2; k++) {
+            for (let v = 0; v < 4; v++) {
+              const o = (n * 4 + v) * VERTEX_FLOATS;
+              put(f[2 * k], f[2 * k + 1], verts, o); put(f[2 * k + 2], f[2 * k + 3], verts, o + 2);
+              put(t[2 * k], t[2 * k + 1], verts, o + 4); put(t[2 * k + 2], t[2 * k + 3], verts, o + 6);
+              verts[o + 8] = v >> 1; verts[o + 9] = v & 1 ? 1 : -1; verts[o + 10] = 0;
+            }
+            n++;
+          }
+        });
+        parts.push(verts);
+        total += verts.length;
+      }
+    }
+    const out = new Float32Array(total);
+    let off = 0;
+    for (const v of parts) { out.set(v, off); off += v.length; }
+    return out;
   }
 
   /** By `level|node|line`: the circuit a depoked line is on, or null if none is found within the climb. */

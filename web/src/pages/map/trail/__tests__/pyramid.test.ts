@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { TrailPyramid } from '../pyramid';
-import { emptyPicture, firstDifference, pixelGrid, rasterize, ruleAt, type Picture, type PixelGrid } from '../raster';
+import { emptyPicture, firstDifference, pixelGrid, rasterize, ruleAt, TRAIL_RADIUS, type Picture, type PixelGrid } from '../raster';
 import { CHUNK, latticeOf, SQRT3, TrailStore } from '../store';
 import { SEAM_STRAND, walkPoints } from './walkFixture';
 
@@ -127,6 +127,26 @@ describe('trail pyramid', () => {
       }
     }
     expect(growing.pointCount).toBe(total);
+  }, 60000);
+
+  it('draws a line never thinner than the trail exactly, at every stored level', () => {
+    // The Explorer's pyramid: every level strokes, the coarse ones at the
+    // trail's radius in their own pixels, drawn in runs.
+    const thick = new TrailPyramid(store, { stored: STORED, tile: 64, least: TRAIL_RADIUS });
+    const rand = rng(17);
+    let inked = 0;
+    for (const s of LEVELS) {
+      expect(thick.ruleFor(s).mode).toBe('stroke');
+      for (let t = 0; t < 3; t++) {
+        const k = Math.floor(rand() * store.pointCount);
+        const g = { ...windowAt(pts, k, s, 64, 48), rule: thick.ruleFor(s) };
+        const want = reference(store, g);
+        expectSame(thick.draw(g, 'chunks').picture, want, `level ${s}, point ${k}, from chunks`);
+        if (STORED.includes(s)) expectSame(thick.draw(g, 'tiles').picture, want, `level ${s}, point ${k}, from tiles`);
+        inked += want.idx.filter((v) => v >= 0).length;
+      }
+    }
+    expect(inked).toBeGreaterThan(LEVELS.length * 3 * 100);
   }, 60000);
 
   it('updates in slices to the same tiles as in one go', () => {
