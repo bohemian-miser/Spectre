@@ -47,7 +47,7 @@ import { sideLine } from '../../../lib/hierarchy/metatileDrawing';
 import type { Border } from '../../period/period';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName, cycleFrom } from './circuitName';
-import { depokedLines } from '../../../lib/hierarchy/depoke';
+import { depokedLines, type ReduceOptions } from '../../../lib/hierarchy/depoke';
 import { circuitTilesInTiling, type Tiling } from '../../../lib/hierarchy/tileCount';
 import { frameOffset } from './track';
 
@@ -230,6 +230,8 @@ export interface EngineOptions {
   readonly straight?: boolean;
   /** Draw each supertile from the stable metatiles (`depoked.ts`) instead of the raw ones. */
   readonly depoke?: boolean;
+  /** With `depoke`: the metatiles have the corner circles taken off as well (`corners.ts`). */
+  readonly corners?: boolean;
   /** Segments kept in the mesh cache; left out, `CACHE_SEGMENTS`. */
   readonly cacheSegments?: number;
   /** The chain the tiling is built out from; left out, a seeded chain from a Delta tile (`seed`, or 7). */
@@ -435,6 +437,7 @@ export class MetaEngine {
   private samples: Samples;
   private straight: boolean;
   private depoke: boolean;
+  private corners: boolean;
   /** Drawn from the depoked metatiles. */
   get depokeMode(): boolean { return this.depoke; }
   private depoked: Depoked | null = null;
@@ -449,6 +452,7 @@ export class MetaEngine {
     this.drawnFor = options.unit;
     this.straight = options.straight ?? false;
     this.depoke = options.depoke ?? false;
+    this.corners = options.corners ?? false;
     this.samples = options.samples ?? (this.straight ? 1 : lineSamples(options.unit));
     this.tiling = new MetaTiling(this.chain, this.borders, 1, false, this.geometry());
     this.cam = this.home();
@@ -592,15 +596,21 @@ export class MetaEngine {
     return true;
   }
 
-  /** Drawn from the depoked metatiles (stable, or part way: `DepokeStep`), or the raw ones. True if the meshes have to be built again. */
-  setDepoke(on: boolean, at: DepokeStep = STABLE, level = 0): boolean {
+  /** Drawn from the depoked metatiles (stable, or part way: `DepokeStep`), with the corner circles off too if `corners`, or the raw ones. True if the meshes have to be built again. */
+  setDepoke(on: boolean, at: DepokeStep = STABLE, level = 0, corners = false): boolean {
     // part way through, only the level in view is drawn part way (`depokedLevels.ts`), and only up to `at.top`
     const stepLevel = at.iteration < Infinity && level <= at.top ? level : -1;
-    if (on === this.depoke && at.iteration === this.depokeAt.iteration && stepLevel === this.stepLevel) return false;
+    if (on === this.depoke && corners === this.corners && at.iteration === this.depokeAt.iteration && stepLevel === this.stepLevel) return false;
+    // the records of the other reduction's metatiles are not these
+    if (corners !== this.corners) this.records.clear();
     this.depoke = on;
+    this.corners = corners;
     this.depokeAt = at;
     this.stepLevel = stepLevel;
     this.depoked = null;
+    this.depokedBorders = null;
+    this.depokedFates = null;
+    this.depokedNames.clear();
     this.locals.clear();
     // the camera moves with the clusters drawn
     this.tiling.setGeometry(this.geometry());
@@ -784,7 +794,10 @@ export class MetaEngine {
     return (level, type) => ({ source: d.source(level), spacing: d.spacing(level, type) });
   }
 
-  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo, this.borders, this.depokeAt.iteration, this.stepLevel)); }
+  /** The reduction the depoked levels are built with. */
+  private reduce(): ReduceOptions { return this.corners ? { corners: 'circles' } : {}; }
+
+  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo, this.borders, this.depokeAt.iteration, this.stepLevel, this.reduce())); }
 
   /**
    * What a trail walks: in the Depoked mode the depoked lines, level by
@@ -831,7 +844,7 @@ export class MetaEngine {
    * `tween`). A supertile whose type takes no step there keeps its lines.
    */
   stepOverlay(L: number, placed: readonly Placed[], at: DepokeStep): Float32Array {
-    const d = new Depoked(this.options.rule, this.options.combo, this.borders, at.iteration, L <= at.top ? L : -1), state = d.state(L);
+    const d = new Depoked(this.options.rule, this.options.combo, this.borders, at.iteration, L <= at.top ? L : -1, this.reduce()), state = d.state(L);
     const tweens = new Map<HexType, Tween>();
     const tweenOf = (T: HexType): Tween => {
       let tw = tweens.get(T);
@@ -968,7 +981,7 @@ export class MetaEngine {
       across: (level, n, j) => across(chain, level, n, j),
       child: (level, n, slot) => childOf(chain, level, n, slot)!,
     };
-    const tiles = circuitTilesInTiling(this.options.rule, this.options.combo, tiling, cycle.map((l) => ({ level: l.level, node: l.node, pos: l.a })));
+    const tiles = circuitTilesInTiling(this.options.rule, this.options.combo, tiling, cycle.map((l) => ({ level: l.level, node: l.node, pos: l.a })), this.reduce());
     const at: CircuitAt = { chain: this.options.chain ?? { leaf: 'Delta', links: [], seed: this.options.seed ?? 7 }, level: line.level, node: line.node.up.map((l) => l.slot), a: line.a };
     return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString(), at };
   }
@@ -978,7 +991,7 @@ export class MetaEngine {
 
   /** Whether a depoked line closes on no chain: known once the depoked borders up to its level have repeated. */
   private closesOnNoChain(at: Pos): boolean {
-    const b = (this.depokedBorders ??= new Borders(this.options.rule, this.options.combo, { depoked: true }));
+    const b = (this.depokedBorders ??= new Borders(this.options.rule, this.options.combo, { depoked: true, ...this.reduce() }));
     b.id(at.level + 1);
     this.depokedFates ??= Fates.of(b);
     return this.depokedFates?.fate(at.level, at.node.type, at.a).kind === 'never';
@@ -994,7 +1007,7 @@ export class MetaEngine {
     const src = this.followSource();
     let at = start;
     while (at.level > 0) at = down(src, { ...at, u: 0.5 });
-    const full = depokedLines(this.options.rule, this.options.combo, 0, at.node.type).at;
+    const full = depokedLines(this.options.rule, this.options.combo, 0, at.node.type, this.reduce()).at;
     const a = full[at.a], mate = this.borders.state(0)[at.node.type].mate;
     return { level: 0, node: at.node, a, b: mate[a] };
   }

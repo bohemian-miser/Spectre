@@ -8,10 +8,13 @@
  * its stable metatiles are checked against the ones built from the depoked
  * level below: the two must agree. Above that the level is stepped from the
  * depoked level below (`depokedBuild`), and nothing full is built.
+ *
+ * With `corners` every level is built with the corner circles taken off as
+ * well (`ReduceOptions`).
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
-import { depokeSteps, depokedBuild, depokedLevels, depokedState } from '../../lib/hierarchy/depoke';
+import { depokeSteps, depokedBuild, depokedLevels, depokedState, type ReduceOptions } from '../../lib/hierarchy/depoke';
 import { sameBorder, type Border, type State } from '../period/period';
 import type { LevelRun } from './model';
 import { rawCrossings } from './rawCounts';
@@ -34,20 +37,20 @@ export interface Mismatch {
 
 export type ToWorker =
   /** `mismatchAt`: a test hook; the check at that level is made against a spoiled copy. */
-  | { readonly type: 'combo'; readonly rule: string; readonly combo: string; readonly mismatchAt?: number }
+  | { readonly type: 'combo'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly mismatchAt?: number }
   /** Send the steps of every level up to `upTo`. */
   | { readonly type: 'build'; readonly upTo: number };
 
 export type FromWorker =
-  | { readonly type: 'run'; readonly rule: string; readonly combo: string; readonly level: number; readonly run: LevelRun; readonly ms: number; readonly checked: boolean }
-  | { readonly type: 'mismatch'; readonly rule: string; readonly combo: string; readonly mismatch: Mismatch }
+  | { readonly type: 'run'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly level: number; readonly run: LevelRun; readonly ms: number; readonly checked: boolean }
+  | { readonly type: 'mismatch'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly mismatch: Mismatch }
   | { readonly type: 'error'; readonly message: string };
 
 type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker): void };
 const scope = globalThis as unknown as Scope;
 const pause = (): Promise<void> => new Promise((done) => setTimeout(done, 0));
 
-let choice: { rule: string; combo: string; mismatchAt: number; borders: Borders } | null = null;
+let choice: { rule: string; combo: string; corners: boolean; opts: ReduceOptions; mismatchAt: number; borders: Borders } | null = null;
 let sent = -1;
 let want = -1;
 let building = false;
@@ -71,24 +74,24 @@ async function build(): Promise<void> {
       let run: LevelRun, checked = false;
       if (rawCrossings(c.borders.state(0), `${c.rule}|${c.combo}`, level) <= RAW_BUDGET) {
         const raw = c.borders.state(level);
-        const steps = byType((T) => depokeSteps(rule, c.combo, level, T));
+        const steps = byType((T) => depokeSteps(rule, c.combo, level, T, c.opts));
         run = { from: 'raw', raw: byType((T) => raw[T]), steps };
         // the stable metatiles from the full ones and from the depoked level below must agree
-        const below: State = depokedState(rule, c.combo, level);
+        const below: State = depokedState(rule, c.combo, level, c.opts);
         const last = (T: HexType): Border => (steps[T].length ? steps[T][steps[T].length - 1].state : raw[T]);
         const types = HEX_TYPES.flatMap((T) => {
           const other = level === c.mismatchAt ? spoiled(below[T]) : below[T];
           return sameBorder(last(T), other) ? [] : [{ type: T, fromRaw: last(T), fromBelow: other }];
         });
         checked = true;
-        if (types.length) scope.postMessage({ type: 'mismatch', rule: c.rule, combo: c.combo, mismatch: { level, types, steps: steps[HEX_TYPES[0]].map((_, k) => HEX_TYPES.reduce((n, T) => n + (steps[T][k]?.removed.length ?? 0), 0)) } });
+        if (types.length) scope.postMessage({ type: 'mismatch', rule: c.rule, combo: c.combo, corners: c.corners, mismatch: { level, types, steps: steps[HEX_TYPES[0]].map((_, k) => HEX_TYPES.reduce((n, T) => n + (steps[T][k]?.removed.length ?? 0) + (steps[T][k]?.corners?.length ?? 0), 0)) } });
       } else {
-        const whole = depokedBuild(rule, c.combo, level);
-        const composed = depokedLevels(rule, c.combo).composed(level - 1).state;
+        const whole = depokedBuild(rule, c.combo, level, c.opts);
+        const composed = depokedLevels(rule, c.combo, c.opts).composed(level - 1).state;
         run = { from: 'below', raw: byType((T) => composed[T]), steps: byType((T) => whole.map((s) => s.types[T])) };
       }
       if (c !== choice) continue;
-      scope.postMessage({ type: 'run', rule: c.rule, combo: c.combo, level, run, ms: performance.now() - started, checked });
+      scope.postMessage({ type: 'run', rule: c.rule, combo: c.combo, corners: c.corners, level, run, ms: performance.now() - started, checked });
       sent = level;
       await pause();
     }
@@ -99,6 +102,6 @@ async function build(): Promise<void> {
 
 scope.onmessage = (e) => {
   const m = e.data;
-  if (m.type === 'combo') { choice = { rule: m.rule, combo: m.combo, mismatchAt: m.mismatchAt ?? -1, borders: new Borders([...m.rule].map(Number), m.combo) }; sent = -1; want = -1; }
+  if (m.type === 'combo') { choice = { rule: m.rule, combo: m.combo, corners: m.corners, opts: m.corners ? { corners: 'circles' } : {}, mismatchAt: m.mismatchAt ?? -1, borders: new Borders([...m.rule].map(Number), m.combo) }; sent = -1; want = -1; }
   else { want = Math.max(want, m.upTo); void build(); }
 };

@@ -117,6 +117,8 @@ export interface MetaHook {
   readonly straight: boolean;
   /** Each supertile is drawn from the depoked metatiles. */
   readonly depoke: boolean;
+  /** With `depoke`: the corner circles are off too. */
+  readonly corners: boolean;
   /** How far: `DepokeStep`. */
   readonly depokeStep: DepokeStep;
   /** The phase of every frame of a step of depoking drawn on the board so far. */
@@ -200,6 +202,7 @@ export class MetaView {
   private plain = false;
   private straight = false;
   private depoke = false;
+  private corners = false;
   private depokeStep: DepokeStep = STABLE;
   /** A step of depoking being drawn on the board: asked for, then played from `start` once the view is on `level`. */
   private stepping: { id: number; level: number; back: boolean; ready: boolean; start: number } | null = null;
@@ -358,7 +361,7 @@ export class MetaView {
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
     w.onerror = (e) => { this.error = e.message || 'the worker failed'; this.invalidate(); };
     this.worker = w;
-    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
+    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, corners: this.corners, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
     if (this.line) this.send({ type: 'light', line: this.line });
     this.invalidate();
   }
@@ -385,8 +388,9 @@ export class MetaView {
   }
 
   /** Each supertile drawn from the depoked metatiles (`depoked.ts`: stable, or part way), or the raw ones. The meshes are built again; the camera stays. */
-  setDepoke(on: boolean, at: DepokeStep = STABLE): void {
+  setDepoke(on: boolean, at: DepokeStep = STABLE, corners = false): void {
     this.depoke = on;
+    this.corners = corners;
     this.depokeStep = at;
     this.sent = null;
     this.invalidate();
@@ -402,7 +406,7 @@ export class MetaView {
    */
   stepDepoke(to: DepokeStep, ms: number): void {
     const from = this.depokeStep;
-    if (!this.depoke || !this.renderer || this.plain) { this.setDepoke(this.depoke, to); return; }
+    if (!this.depoke || !this.renderer || this.plain) { this.setDepoke(this.depoke, to, this.corners); return; }
     const back = to.iteration < from.iteration;
     const level = Math.round(this.glide ? this.glide.to : this.level);
     if (this.stepping) this.renderer.setStep(this.stepping.level, null);
@@ -410,7 +414,7 @@ export class MetaView {
     this.stepMs = ms;
     this.send({ type: 'stepOverlay', id: this.stepping.id, level, at: back ? to : from });
     if (Math.abs(this.level - level) > 1e-9) this.zoomTo(level);
-    this.setDepoke(true, to);
+    this.setDepoke(true, to, this.corners);
   }
   private stepMs = 900;
   /** The phases of the steps drawn, for the tests (`MetaHook.stepPhases`). */
@@ -625,7 +629,7 @@ export class MetaView {
     if (now && !next) {
       if (inc.asked !== L) {
         inc.asked = L;
-        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep });
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep, corners: this.corners });
       }
       return;
     }
@@ -948,7 +952,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep, corners: this.corners });
   }
 
   private emit(waiting = false): void {
@@ -1007,6 +1011,7 @@ export class MetaView {
       get plain() { return view.plain; },
       get straight() { return view.straight; },
       get depoke() { return view.depoke; },
+      get corners() { return view.corners; },
       get depokeStep() { return view.depokeStep; },
       get stepPhases() { return view.stepPhases; },
       get camera() { return view.camera; },

@@ -12,10 +12,12 @@
  * side and meet inside. A line between the two crossings of a pair (a turn)
  * shrinks onto the side, where the pair was. The crossings left move to
  * their new places along the side. A run that closes on itself shrinks to a
- * point.
+ * point. In a corner step (`corners.ts`) the removed arc shrinks into its
+ * corner's vertex.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import type { GridTile } from '../../components/hierarchy/LevelGrid';
+import type { CornerRemoval } from '../../lib/hierarchy/corners';
 import type { DepokeIteration, DepokePair } from '../../lib/hierarchy/depoke';
 import { sideLine, sidePoint } from '../../lib/hierarchy/metatileDrawing';
 import { linePoint, type LineShape } from '../metaExplorer/curves';
@@ -55,6 +57,22 @@ export function stateAt(r: LevelRun, k: number, T: HexType): Border {
 /** The pairs step k takes off a type (positions of `stateAt(r, k, T)`). */
 export const pairsAt = (r: LevelRun, k: number, T: HexType): readonly DepokePair[] => r.steps[T][k]?.removed ?? [];
 
+/**
+ * The corner arcs step k takes off a type (positions of `stateAt(r, k, T)`).
+ * Pages take circles only: every removal is an arc.
+ */
+export function cornersAt(r: LevelRun, k: number, T: HexType): readonly CornerRemoval[] {
+  const out = r.steps[T][k]?.corners ?? [];
+  for (const c of out) if (c.kind !== 'arc' || c.cases.some((x) => !x.circle)) throw new Error(`${T} corner ${c.corner}: not a circle`);
+  return out;
+}
+
+/** Whether step k of a level is a corner step. */
+export const isCornerAt = (r: LevelRun, k: number): boolean => r.steps[HEX_TYPES[0]][k]?.corners !== undefined;
+
+/** What step k takes off a type, pairs or corner arcs: the lines through them. */
+export const markedAt = (r: LevelRun, k: number, T: HexType): readonly { readonly lines: readonly [number, number] }[] => [...pairsAt(r, k, T), ...cornersAt(r, k, T)];
+
 /** A metatile as the grid draws it, with each line's lower border position. */
 export interface Drawn extends GridTile { readonly lows: readonly number[] }
 
@@ -91,6 +109,16 @@ function lineOf(b: Border, p: number): LineShape {
   return sideLine(ja, ua, jb, ub);
 }
 
+/** Corner c of the hexagon: where side c ends and side c + 1 starts. */
+export const cornerPoint = (c: number): [number, number] => sidePoint(c, 1);
+
+/** The line through border position p, as path data. */
+export function linePath(b: Border, p: number): string {
+  const xy: number[] = [];
+  sample(lineOf(b, p), 0, 1, xy);
+  return pathOf([xy]);
+}
+
 /** Points of a curve from parameter s0 to s1, x and y each. */
 function sample(l: LineShape, s0: number, s1: number, out: number[]): void {
   const pt = [0, 0];
@@ -110,6 +138,12 @@ export function tween(before: Border, it: DepokeIteration): Tween {
   const after = it.state, o = offsetsOf(before.perEdge);
   const partner = new Map<number, number>();
   for (const r of it.removed) { const p = o[r.edge] + r.i; partner.set(p, p + 1); partner.set(p + 1, p); }
+  // a corner arc: both its crossings, and the corner it shrinks into
+  const vertex = new Map<number, [number, number]>();
+  for (const r of it.corners ?? []) {
+    partner.set(r.at[0], r.at[1]); partner.set(r.at[1], r.at[0]);
+    vertex.set(r.at[0], cornerPoint(r.corner)); vertex.set(r.at[1], cornerPoint(r.corner));
+  }
   // where a crossing taken off goes: the middle of its gap among the crossings left
   const gone = (p: number): [number, number] => {
     const [j] = place(before, p);
@@ -146,7 +180,11 @@ export function tween(before: Border, it: DepokeIteration): Tween {
     const f: number[] = [];
     sample(lineOf(before, p), 0, 1, f);
     let t: number[];
-    if (it.into[p] === -1) {
+    const corner = vertex.get(p);
+    if (corner) {
+      // a corner arc: into the corner's vertex
+      t = f.map((_, i) => corner[i % 2]);
+    } else if (it.into[p] === -1) {
       // a turn taken off: onto the side, where its pair was
       const a = gone(p), b = gone(q);
       t = f.map((_, i) => { const k = Math.floor(i / 2) / (POINTS - 1); return i % 2 ? a[1] + (b[1] - a[1]) * k : a[0] + (b[0] - a[0]) * k; });
@@ -187,7 +225,7 @@ export function crossingsAt(r: LevelRun, k: number): number {
 }
 
 /** The lines through the pairs, by line index of `drawnOf`. */
-export function linesThrough(b: Border, pairs: readonly DepokePair[]): Set<number> {
+export function linesThrough(b: Border, pairs: readonly { readonly lines: readonly [number, number] }[]): Set<number> {
   const d = drawnOf(b), index = new Map(d.lows.map((low, i) => [low, i])), out = new Set<number>();
   for (const r of pairs) for (const low of r.lines) { const i = index.get(low); if (i !== undefined) out.add(i); }
   return out;

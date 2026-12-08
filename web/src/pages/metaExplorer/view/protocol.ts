@@ -13,11 +13,11 @@ export type ToWorker =
   | { readonly type: 'stepOverlay'; readonly id: number; readonly level: number; readonly at: DepokeStep }
   /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
   | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
-  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus; readonly depoke?: boolean }
+  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus; readonly depoke?: boolean; readonly corners?: boolean }
   /** Light a line of the chain and the lines it is made of (`ChainLine`), as the trail; null clears it. Answered with `trail`. */
   | { readonly type: 'light'; readonly line: ChainLine | null }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
-  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean; readonly depoke: boolean; readonly depokeStep?: DepokeStep }
+  | { readonly type: 'view'; readonly seq: number; readonly level: number; readonly offset: Pt; readonly width: number; readonly height: number; readonly unit: number; readonly plain: boolean; readonly straight: boolean; readonly depoke: boolean; readonly depokeStep?: DepokeStep; readonly corners?: boolean }
   /** Anchor the camera on another point of the screen. */
   | { readonly type: 'anchor'; readonly id: number; readonly level: number; readonly offset: Pt; readonly next: Pt; readonly unit: number }
   | { readonly type: 'reset'; readonly id: number }
