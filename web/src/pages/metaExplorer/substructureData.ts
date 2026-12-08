@@ -1,0 +1,58 @@
+/**
+ * The precomputed sweep of recurring line families
+ * (circuit-classes/substructure-sweep.ts, `Substructures` in
+ * substructure.ts): public/data/repeating-substructures/substructures.json.
+ */
+
+export interface RecurringData {
+  /** The shortest period. */
+  readonly period: number;
+  /** The lowest level with a family that has one of the cycle's tiles. */
+  readonly firstLevel: number;
+  /** Per level of one period from `firstLevel`, per type: lines of the family. */
+  readonly sizes: readonly (readonly number[])[];
+  /** Per level of one period from `firstLevel`, per type: the family's lines alone, crossings counted again along each edge; each line's ends as edge, crossing, edge, crossing. */
+  readonly tiles: readonly (readonly { readonly perEdge: readonly number[]; readonly lines: readonly (readonly number[])[] }[])[];
+  /** Per type: the border positions, in the level-`firstLevel` metatile, of one family with this tile. */
+  readonly where: readonly (readonly number[])[];
+  /** By level from `firstLevel` to `top`: families of that level with the cycle's tile for it. */
+  readonly count: readonly number[];
+  /** A period up, the family's lines make its copy and nothing else. */
+  readonly whole: boolean;
+  /** Families a period up, made of this one's lines, with the same tile. */
+  readonly copies: number;
+  /** All the lines made of the family's lines come back to an earlier set, `after` levels on and then every `period`; null when they keep growing in number. */
+  readonly settles: { readonly after: number; readonly period: number } | null;
+  /** Lines of the family per line of its copy a period up. 1: the same pieces of strand at every level; more: the lines get longer every period. */
+  readonly growth: number;
+  /** At `firstLevel`, a crossing of another family lies between two of this one's on some edge. */
+  readonly interleaved: boolean;
+  /** At `firstLevel`, the metatiles have lines outside this family. */
+  readonly partial: boolean;
+}
+
+export interface SubstructureRow {
+  readonly combo: string;
+  /** By level 0 to `top`: line families, lines in all nine metatiles, and lines in the largest family. */
+  readonly families: readonly number[];
+  readonly lines: readonly number[];
+  readonly largest: readonly number[];
+  /** The families that recur, by first level, then period, then size. Empty: none in the levels built. */
+  readonly recurring: readonly RecurringData[];
+}
+
+export interface SubstructureRule {
+  readonly rule: string;
+  readonly total: number;
+  readonly rows: readonly SubstructureRow[];
+}
+
+export interface SubstructureData {
+  /** Families are built for levels 0 to `top`, and every period up to `top` is looked for. */
+  readonly top: number;
+  /** The order of every per-type list. */
+  readonly types: readonly string[];
+  readonly rules: readonly SubstructureRule[];
+}
+
+export const substructuresUrl = (base: string): string => `${base.endsWith('/') ? base : `${base}/`}data/repeating-substructures/substructures.json`;
