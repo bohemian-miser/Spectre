@@ -41,7 +41,7 @@ export function sparseEdges(limit = 1e9, maxSteps = 400): { sparse: Set<string>;
   const sparse = new Set<string>();
   const steps = new Map<string, number>();
   EDGES.forEach((e, y) => {
-    let v = EDGES.map((_, x) => (x === y ? 1 : 0));
+    let v: number[] = EDGES.map((_, x) => (x === y ? 1 : 0));
     const seen = new Set<string>([v.join()]);
     for (let k = 1; k <= maxSteps; k++) {
       v = E.map((row) => row.reduce((a, c, x) => a + c * v[x], 0));
@@ -155,7 +155,7 @@ export type Labels = Readonly<Record<HexType, Int32Array>>;
 
 /**
  * The components of a level: the finest partition of its crossings in which a
- * crossing shares a class with its mate and with every crossing it can meet.
+ * crossing shares a component with its mate and with every crossing it can meet.
  * A marking is closed exactly when it is a union of components. Only the components
  * whose crossings all lie on edges of `allowed` are numbered (0 to count − 1);
  * the rest get −1.
