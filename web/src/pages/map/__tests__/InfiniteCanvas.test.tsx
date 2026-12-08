@@ -24,6 +24,7 @@ import type { MapRenderStats, MapRenderStyle, MapRenderer, RegionFillGeometry, T
 import {
   ADVANCE_MAX_STEPS, buildChordIndex, hitTestChord } from '../strandWalk';
 import type { GraphSelection } from '../transitions';
+import { BASE_LINE_PX, DEFAULT_TRAIL_SCALE } from '../webglRenderer';
 import { FindPassState, type FindPassResult } from '../findPass';
 import type { FindClient } from '../../../workers/findClient';
 import { createUnrootedEngine } from '../../../core';
@@ -1478,6 +1479,43 @@ describe('InfiniteCanvas — the exact store beside the trail', () => {
     act(() => m.api.current?.clearTrace());
     await settle();
     expect(m.renderer.pictures[m.renderer.pictures.length - 1]).toBeNull();
+  });
+
+  it('draws the chase from its pyramid as wide as the trail, zoomed out where the line is under a pixel', async () => {
+    const m = await mount({ family: 'hex', chords: HEX_CHORDS, pyramidAt: 1_000_000 });
+    const target = chordTargetOn(createCamera(0, 0, 36), HEX_CHORDS, undefined, 'hex');
+    tap(m.host, target.x, target.y);
+    await settleUntil(() => m.status().trace.steps >= 10, 'a chase of ten tiles');
+    const geom = [...m.renderer.trails].reverse().find((t) => t)!;
+    await m.rerender({ pyramidAt: 10 });
+    // Half a CSS pixel a tile edge: a picture pixel is two tile edges (a
+    // stored level), where a line 0.01 tile edges wide is far under a pixel.
+    act(() => m.api.current?.setCamera({ scale: 0.5 }));
+    await settleUntil(() => m.status().trace.exact?.picture?.level === 1, 'a picture two tile edges a pixel');
+    expect(m.status().trace.exact!.picture!.from).toBe('tiles');
+    const pic = m.renderer.pictures[m.renderer.pictures.length - 1]!;
+    // The trail's half-width at one device pixel a CSS pixel, in picture pixels.
+    const half = (BASE_LINE_PX * DEFAULT_TRAIL_SCALE) / 2;
+    let near = 0;
+    for (let row = 0; row < pic.h; row++) {
+      for (let col = 0; col < pic.w; col++) {
+        const alpha = pic.rgba[4 * (row * pic.w + col) + 3];
+        // Stroked, never faded by coverage: a pixel is drawn or not.
+        expect(alpha === 0 || alpha === 255).toBe(true);
+        // Every pixel whose centre is within the stroke of a point of the chase is drawn.
+        const cx = pic.origin.x + (col + 0.5) * pic.p;
+        const cy = pic.origin.y + (pic.h - 1 - row + 0.5) * pic.p;
+        for (let k = 0; k < geom.pointCount; k++) {
+          const d = Math.hypot(geom.origin.x + geom.xy[2 * k] - cx, geom.origin.y + geom.xy[2 * k + 1] - cy) / pic.p;
+          if (d < half - 1e-6) {
+            near++;
+            expect(alpha, `pixel ${col},${row}, ${d.toFixed(3)} pixels from point ${k}`).toBe(255);
+            break;
+          }
+        }
+      }
+    }
+    expect(near).toBeGreaterThan(4);
   });
 
   it('keeps no store on the spectres, whose chord ends are not on the lattice', async () => {

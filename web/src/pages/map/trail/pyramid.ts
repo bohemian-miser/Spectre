@@ -14,7 +14,7 @@
  * exactly as rasterizing every segment of the strand would.
  */
 
-import { COUNT_CAP, emptyPicture, midpointPixel, pixelGrid, ruleAt, segmentPixels, DEFAULT_LINE_WIDTH, type PixelGrid, type Picture, type RasterStats, type Rule } from './raster';
+import { COUNT_CAP, emptyPicture, midpointPixel, pixelGrid, ruleAt, segmentPixels, strokeSegments, DEFAULT_LINE_WIDTH, type PixelGrid, type Picture, type Radius, type RasterStats, type Rule } from './raster';
 import { CHUNK, SQRT3, type TrailStore } from './store';
 
 export interface PyramidOptions {
@@ -24,6 +24,8 @@ export interface PyramidOptions {
   readonly tile?: number;
   /** The line's width in tile edges. */
   readonly width?: number;
+  /** The least stroke half-width, in pixels of each level (`ruleAt`). */
+  readonly least?: Radius;
 }
 
 /** A tile: 4-byte segment indices (a strand of under 2^31 segments) and, under coverage, 2-byte counts stopping at `COUNT_CAP`. */
@@ -50,6 +52,7 @@ export interface Drawn {
 export class TrailPyramid {
   readonly tile: number;
   readonly width: number;
+  readonly least: Radius | undefined;
   private readonly levels = new Map<number, Level>();
   private scratch: Float64Array = new Float64Array(2 * (CHUNK + 1));
 
@@ -59,7 +62,8 @@ export class TrailPyramid {
   ) {
     this.tile = opts.tile ?? 256;
     this.width = opts.width ?? DEFAULT_LINE_WIDTH;
-    for (const s of opts.stored) this.levels.set(s, { s, rule: ruleAt(s, this.width), tiles: new Map() });
+    this.least = opts.least;
+    for (const s of opts.stored) this.levels.set(s, { s, rule: ruleAt(s, this.width, this.least), tiles: new Map() });
   }
 
   get storedLevels(): number[] {
@@ -68,7 +72,7 @@ export class TrailPyramid {
 
   /** The rule a window of level s is drawn by. */
   ruleFor(s: number): Rule {
-    return this.levels.get(s)?.rule ?? ruleAt(s, this.width);
+    return this.levels.get(s)?.rule ?? ruleAt(s, this.width, this.least);
   }
 
   /** A window of level s, drawn by this pyramid's rule for it. */
@@ -101,9 +105,10 @@ export class TrailPyramid {
   /**
    * Draw the segments added since the last update into every stored level:
    * all of them, or the next `budget` of them, so a page can keep up in
-   * slices. A segment is decoded once and, for the coverage levels, placed
-   * once: the pixel of its midpoint at each level is the midpoint's lattice
-   * column and row shifted down. Returns how many segments are still behind.
+   * slices. For the coverage levels a segment is placed once: the pixel of
+   * its midpoint at each level is the midpoint's lattice column and row
+   * shifted down. The stroke levels draw the new segments of each chunk in
+   * runs (`strokeSegments`). Returns how many segments are still behind.
    */
   update(budget = Infinity, stats?: RasterStats): number {
     const total = this.store.segmentCount;
@@ -112,7 +117,7 @@ export class TrailPyramid {
     const open = { mLo: -Infinity, mHi: Infinity, nLo: -Infinity, nHi: Infinity };
     const levels = [...this.levels.values()];
     const coverage = levels.map((L, i) => ({ L, i })).filter(({ L }) => L.rule.mode === 'coverage');
-    const strokes = levels.map((L, i) => ({ L, i, g: pixelGrid(L.s, 0, 0, Infinity, Infinity, L.rule) })).filter(({ L }) => L.rule.mode === 'stroke');
+    const strokeLevels = levels.map((L, i) => ({ L, i, g: pixelGrid(L.s, 0, 0, Infinity, Infinity, L.rule) })).filter(({ L }) => L.rule.mode === 'stroke');
     // The tile last written at each level, so a run of segments in one tile looks it up once.
     const at = levels.map(() => ({ tx: NaN, ty: NaN, tile: null as Tile | null }));
     const tileAt = (L: Level, i: number, m: number, n: number): Tile => {
@@ -132,7 +137,29 @@ export class TrailPyramid {
       }
       return a.tile!;
     };
-    for (let k = this.done; k < stop; k++) {
+    const strokes = strokeLevels.map(({ L, i, g }) => ({
+      g,
+      visit: (m: number, n: number, k: number): void => {
+        const tile = tileAt(L, i, m, n);
+        const tx = Math.floor(m / T), ty = Math.floor(n / T);
+        tile.idx[(n - ty * T) * T + (m - tx * T)] = k;
+      },
+    }));
+    // Stroke levels draw each chunk's stretch of new segments at once, in runs (`strokeSegments`).
+    for (let k = this.done; strokes.length && k < stop; ) {
+      const c = Math.floor(k / CHUNK);
+      const { first, count } = this.store.chunkSegments(c);
+      if (this.decoded.chunk !== c || this.decoded.points < count + 1) {
+        this.scratch = this.store.chunkPoints(c, this.scratch);
+        this.decoded = { chunk: c, points: count + 1 };
+      }
+      const end = Math.min(stop, first + count);
+      const from = this.scratch.subarray(2 * (k - first), 2 * (end - first) + 2);
+      for (const { g, visit } of strokes) strokeSegments(from, end - k, k, g, open, visit, stats);
+      k = end;
+    }
+    // Coverage levels: segment by segment, each placed once.
+    for (let k = this.done; coverage.length && k < stop; k++) {
       const c = Math.floor(k / CHUNK);
       const { first, count } = this.store.chunkSegments(c);
       if (this.decoded.chunk !== c || this.decoded.points < count + 1) {
@@ -142,23 +169,14 @@ export class TrailPyramid {
       const o = 2 * (k - first);
       const pts = this.scratch;
       const ai = pts[o], aj = pts[o + 1], bi = pts[o + 2], bj = pts[o + 3];
-      if (coverage.length) {
-        if (stats) stats.tested++;
-        for (const { L, i } of coverage) {
-          const [m, n] = midpointPixel(ai, aj, bi, bj, L.s);
-          const tile = tileAt(L, i, m, n);
-          const tx = Math.floor(m / T), ty = Math.floor(n / T);
-          const q = (n - ty * T) * T + (m - tx * T);
-          tile.idx[q] = k;
-          if (tile.cnt![q] < COUNT_CAP) tile.cnt![q]++;
-        }
-      }
-      for (const { L, i, g } of strokes) {
-        segmentPixels(ai, aj, bi, bj, g, open, (m, n) => {
-          const tile = tileAt(L, i, m, n);
-          const tx = Math.floor(m / T), ty = Math.floor(n / T);
-          tile.idx[(n - ty * T) * T + (m - tx * T)] = k;
-        }, stats);
+      if (stats) stats.tested++;
+      for (const { L, i } of coverage) {
+        const [m, n] = midpointPixel(ai, aj, bi, bj, L.s);
+        const tile = tileAt(L, i, m, n);
+        const tx = Math.floor(m / T), ty = Math.floor(n / T);
+        const q = (n - ty * T) * T + (m - tx * T);
+        tile.idx[q] = k;
+        if (tile.cnt![q] < COUNT_CAP) tile.cnt![q]++;
       }
     }
     this.done = stop;

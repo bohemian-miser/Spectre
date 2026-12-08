@@ -20,7 +20,7 @@ describe('one stack of depoked levels', () => {
   it('with corner circles removed they read that stack, and `above` marks the crossings corner steps took off', () => {
     const rule = [0, 2, 3, 4, 6, 8], combo = '110000001';
     const borders = new Borders(rule, combo, { depoked: true, corners: 'circles' });
-    const view = new Depoked(rule, combo, { corners: 'circles' });
+    const view = new Depoked(rule, combo, null, Infinity, -1, { corners: 'circles' });
     for (let l = 0; l <= 5; l++) expect(borders.state(l)).toBe(view.state(l));
     expect(view.stack).toBe(depokedLevels(rule, combo, { corners: 'circles' }));
     expect(view.stack).not.toBe(depokedLevels(rule, combo));
