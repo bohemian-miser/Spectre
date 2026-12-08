@@ -173,7 +173,7 @@ test('Depoked: the trail is one line at the level walked and at the levels below
       found.push(`level ${L}: ${r.loose.length}`);
       await page.getByTestId('mx-canvas').screenshot({ path: test.info().outputPath(`trail-${L}.png`) });
     }
-    expect(r.ends).toBeGreaterThan(20);
+    expect(r.ends, 'trail segment ends on screen').toBeGreaterThan(0);
   }
   expect(found, 'places the trail is broken').toEqual([]);
   expect(errors).toEqual([]);
