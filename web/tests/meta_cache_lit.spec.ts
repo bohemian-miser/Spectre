@@ -80,11 +80,12 @@ for (const [name, query] of [['128 · 010100000', '?rule=128&combo=010100000'], 
     await page.getByTestId('mx-pace-full').check();
     await expect.poll(async () => Number((await litCounts(page)).total), { timeout: LONG }).toBeGreaterThan(Number(first.total));
 
-    // zoomed out a level, the trail is walked there and the column above lights as well
-    await page.getByTestId('mx-out').click();
-    await page.getByTestId('mx-out').click();
+    // zoomed out to level 2 (each button is half a level), the trail is walked there and the column above lights as well
+    await page.getByTestId('mx-pace-full').uncheck();
+    for (let i = 0; i < 4; i++) await page.getByTestId('mx-out').click();
+    await page.waitForFunction(() => (window.__metaExplorer?.camera?.level ?? 0) > 1.99, null, { timeout: LONG });
     await settled(page);
-    await expect.poll(async () => (await litCounts(page)).byLevel['2'] ?? 0, { timeout: LONG }).toBeGreaterThan(0);
+    await expect.poll(async () => (await litCounts(page)).byLevel['3'] ?? 0, { timeout: LONG }).toBeGreaterThan(0);
 
     await page.getByTestId('mx-trace-clear').click();
     await expect.poll(async () => (await litCounts(page)).total, { timeout: LONG }).toBe('');

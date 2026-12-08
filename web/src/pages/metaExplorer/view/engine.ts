@@ -456,7 +456,8 @@ export class MetaEngine {
       this.records.set(key, { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
-      this.trim(L);
+      // a level far from the one shown (the lit lines of the cache panel reach down to the tiles) does not push out the meshes in view
+      this.trim(Math.floor(this.cam.level));
     }
     return l;
   }
@@ -466,7 +467,7 @@ export class MetaEngine {
   /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
   lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
 
-  /** Drop the levels furthest from L while the cache is over its size. */
+  /** Drop the levels furthest from L, the level shown, while the cache is over its size. */
   private trim(L: number): void {
     let total = 0;
     for (const l of this.locals.values()) total += l.mesh.index.length / 6;
