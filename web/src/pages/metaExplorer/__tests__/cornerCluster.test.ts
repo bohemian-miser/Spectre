@@ -20,7 +20,7 @@ const CASES = [['023468', '110000001'], ['01234568', '400420040']] as const;
 
 describe('corner arcs of a cluster', () => {
   for (const [rule, combo] of CASES) it(`${rule} · ${combo}, levels 0 to 5`, { timeout: 300000 }, () => {
-    const digits = [...rule].map(Number), d = new Depoked(digits, combo, CIRCLES);
+    const digits = [...rule].map(Number), d = new Depoked(digits, combo, null, Infinity, -1, CIRCLES);
     let found = 0;
     for (let L = 0; L <= 5; L++) for (const T of HEX_TYPES) {
       const source = d.source(L);
@@ -58,7 +58,7 @@ const climb = (e: MetaEngine, at: Pos): CircuitStat => {
 
 describe('a line closing on a corner arc: the circle\'s tiles', () => {
   for (const [rule, combo] of CASES) it(`${rule} · ${combo}`, { timeout: 600000 }, () => {
-    const digits = [...rule].map(Number), d = new Depoked(digits, combo, CIRCLES);
+    const digits = [...rule].map(Number), d = new Depoked(digits, combo, null, Infinity, -1, CIRCLES);
     let checked = 0, walked = 0;
     for (const seed of [0, 1, 2, 3, 5, 8, 11]) {
       const e = new MetaEngine({ rule: digits, combo, unit: 120, samples: 3, depoke: true, corners: true, seed });
