@@ -11,6 +11,11 @@
  * (`core/colors.ts`, `rainbow`) from the tail to the head, or in one colour
  * once the circuit has closed. The part between the trail coordinates of
  * `mark` is drawn twice as wide.
+ *
+ * A step of depoking drawn on the board (`setStep`) is one more such
+ * buffer: while it is drawn (`DrawArgs.step`), its t = 0 ends are the lines
+ * before the step and its t = 1 ends after, mixed by the step's phase, and
+ * the meshes' own lines are left out.
  */
 import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range, type Recoloured } from './engine';
 
@@ -136,6 +141,8 @@ export interface DrawArgs {
   readonly look: Look;
   /** The trail coordinate at the tail and the head, and whether the trail is a closed circuit; null draws no trail. */
   readonly trail?: { readonly tau: readonly [number, number]; readonly closed: boolean; readonly mark?: readonly [number, number] | null } | null;
+  /** The phase, 0 to 1, of the step of depoking drawn in place of the lines (`setStep`); null or left out draws the lines. */
+  readonly step?: number | null;
 }
 
 interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number }
@@ -148,8 +155,13 @@ export interface LevelStore {
   texture: WebGLTexture | null;
   dirty: boolean;
   /** The trail over this level's supertiles. */
-  trail: { readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly verts: Float32Array; readonly segments: number } | null;
+  trail: Placed | null;
+  /** A step of depoking over this level's supertiles. */
+  step: Placed | null;
 }
+
+/** Segments already placed in a level's frame, drawn through one instance that leaves them where they are. */
+interface Placed { readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly verts: Float32Array; readonly segments: number }
 
 export interface MetaRenderer {
   readonly levels: Map<number, LevelStore>;
@@ -160,6 +172,8 @@ export interface MetaRenderer {
   setColours(list: readonly Recoloured[]): void;
   /** The trail's segments for a level (`followEngine.ts`); none removes it. */
   setTrail(level: number, verts: Float32Array | null): void;
+  /** A step of depoking over a level's supertiles, in the trail's form; none removes it. */
+  setStep(level: number, verts: Float32Array | null): void;
   /** Drop levels other than these. */
   keepLevels(lo: number, hi: number): void;
   clear(): void;
@@ -208,20 +222,20 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
 
   const store = (level: number): LevelStore => {
     let s = levels.get(level);
-    if (!s) levels.set(level, (s = { meshes: new Map(), instances: new Map(), base: new Map(), texture: null, dirty: true, trail: null }));
+    if (!s) levels.set(level, (s = { meshes: new Map(), instances: new Map(), base: new Map(), texture: null, dirty: true, trail: null, step: null }));
     return s;
   };
 
   const freeMesh = (m: GlMesh): void => {
     gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ibo); gl.deleteBuffer(m.inst);
   };
-  const freeTrail = (s: LevelStore): void => {
-    if (!s.trail) return;
-    gl.deleteVertexArray(s.trail.vao); gl.deleteBuffer(s.trail.vbo); gl.deleteBuffer(s.trail.ibo);
-    s.trail = null;
+  const freePlaced = (p: Placed | null): null => {
+    if (p) { gl.deleteVertexArray(p.vao); gl.deleteBuffer(p.vbo); gl.deleteBuffer(p.ibo); }
+    return null;
   };
   const freeLevel = (s: LevelStore): void => {
-    freeTrail(s);
+    s.trail = freePlaced(s.trail);
+    s.step = freePlaced(s.step);
     for (const m of s.meshes.values()) freeMesh(m);
     if (s.texture) gl.deleteTexture(s.texture);
   };
@@ -262,8 +276,18 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   function setTrail(level: number, verts: Float32Array | null): void {
     const s = verts && verts.length > 0 ? store(level) : levels.get(level);
     if (!s) return;
-    freeTrail(s);
-    if (!verts || verts.length === 0) return;
+    s.trail = freePlaced(s.trail);
+    if (verts && verts.length > 0) s.trail = placed(verts);
+  }
+
+  function setStep(level: number, verts: Float32Array | null): void {
+    const s = verts && verts.length > 0 ? store(level) : levels.get(level);
+    if (!s) return;
+    s.step = freePlaced(s.step);
+    if (verts && verts.length > 0) s.step = placed(verts);
+  }
+
+  function placed(verts: Float32Array): Placed {
     const segments = verts.length / (4 * VERTEX_FLOATS);
     const index = new Uint32Array(segments * 6);
     for (let n = 0; n < segments; n++) index.set([4 * n, 4 * n + 1, 4 * n + 2, 4 * n + 2, 4 * n + 1, 4 * n + 3], 6 * n);
@@ -282,7 +306,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
       gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(loc, 1);
     }
     gl.bindVertexArray(null);
-    s.trail = { vao, vbo, ibo, verts, segments };
+    return { vao, vbo, ibo, verts, segments };
   }
 
   /** The level's instance buffers and its colour texture, from its instances. */
@@ -301,7 +325,11 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     }
     const rows = Math.max(1, Math.ceil(total / 1024));
     const pixels = new Uint8Array(rows * 1024 * 4);
-    for (const i of s.instances.values()) { const b = s.base.get(i.key); if (b !== undefined) pixels.set(i.colours, 4 * b); }
+    for (const i of s.instances.values()) {
+      const b = s.base.get(i.key), m = s.meshes.get(i.mesh);
+      // an instance coloured for an earlier mesh of the same key (another iteration of depoking) gives only as many colours as the mesh has lines, until it is coloured again
+      if (b !== undefined && m) pixels.set(i.colours.subarray(0, 4 * (m.mesh.strandCount + m.mesh.loopCount)), 4 * b);
+    }
     if (!s.texture) s.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, s.texture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1024, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
@@ -360,11 +388,26 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
         vertices += r.count * 4 * m.count;
       }
     };
+    const stepping = a.step !== null && a.step !== undefined && s.step !== null;
     if (a.edges) pass((m) => m.inner, false, k.edgeWidth, fade * k.edgeStrength);
-    pass((m) => m.loops, true, k.lineWidth, fade);
+    if (!stepping) pass((m) => m.loops, true, k.lineWidth, fade);
     if (a.edges) pass((m) => m.outline, false, k.edgeWidth, k.edgeStrength);
-    pass((m) => m.strands, true, k.lineWidth, 1);
-    pass((m) => m.turns, true, k.lineWidth, 1);
+    if (!stepping) pass((m) => m.strands, true, k.lineWidth, 1);
+    if (!stepping) pass((m) => m.turns, true, k.lineWidth, 1);
+    if (stepping) {
+      // one colour, the lines' own: the trail's shading made solid
+      gl.uniform1f(u.t, a.step!);
+      gl.uniform1i(u.lines, 2);
+      gl.uniform1f(u.width, k.lineWidth * a.dpr);
+      gl.uniform1f(u.opacity, 1);
+      gl.uniform2f(u.tau, 0, 1);
+      gl.uniform2f(u.mark, 0, 0);
+      gl.uniform4f(u.solid, k.open[0], k.open[1], k.open[2], 1);
+      gl.bindVertexArray(s.step!.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, s.step!.segments * 6, gl.UNSIGNED_INT, 0, 1);
+      vertices += s.step!.segments * 4;
+      gl.uniform1f(u.t, a.t);
+    }
     if (a.trail && s.trail) {
       gl.uniform1i(u.lines, 2);
       gl.uniform1f(u.width, k.trailWidth * a.dpr);
@@ -393,6 +436,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
       }
     },
     setTrail,
+    setStep,
     keepLevels(lo, hi) {
       for (const [l, s] of [...levels]) if (l < lo || l > hi) { freeLevel(s); levels.delete(l); }
     },
