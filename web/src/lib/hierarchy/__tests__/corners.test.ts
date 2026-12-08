@@ -38,9 +38,10 @@ function cornersUp(a: Address, corner: number): number[] {
 /**
  * By level k: the configurations at the vertices of level-k supertiles inside the level-`depth` supertiles of all nine
  * types, each from its least corner. `pairs`: for a vertex that is one at levels k and k + 1, its two configurations and k.
+ * `tops`: the configurations of vertices at the highest level at which they are vertices.
  */
-function verticesBuilt(depth: number): Set<string>[] & { pairs: Set<readonly [string, string, number]> } {
-  const seen = Object.assign(Array.from({ length: depth }, () => new Set<string>()), { pairs: new Set<readonly [string, string, number]>() });
+function verticesBuilt(depth: number): Set<string>[] & { pairs: Set<readonly [string, string, number]>; tops: Set<string> } {
+  const seen = Object.assign(Array.from({ length: depth }, () => new Set<string>()), { pairs: new Set<readonly [string, string, number]>(), tops: new Set<string>() });
   const met = new Set<string>();
   const id = (T: HexType, c: number): number => HEX_TYPES.indexOf(T) * 6 + c;
   const name = (i: number): string => `${HEX_TYPES[Math.floor(i / 6)]}.${i % 6}`;
@@ -73,6 +74,7 @@ function verticesBuilt(depth: number): Set<string>[] & { pairs: Set<readonly [st
       if (k && !met.has(`${below}|${here}|${k - 1}`)) { met.add(`${below}|${here}|${k - 1}`); seen.pairs.add([below, here, k - 1]); }
       below = here;
     }
+    if (levels < depth) seen.tops.add(below);
   }
   return seen;
 }
@@ -104,10 +106,8 @@ describe('the vertex atlas', () => {
     for (const [below, above] of built.pairs) {
       if (classOf(below) === 5) expect([4, 5]).toContain(classOf(above));
     }
-    for (let k = 0; k < 4; k++) {
-      const up = new Set([...built.pairs].filter((x) => x[2] === k).map((x) => x[0]));
-      for (const g of built[k]) { if (classOf(g) === 5) expect(up.has(g), `${g} at level ${k}`).toBe(true); if (classOf(g) === 4) expect(up.has(g)).toBe(false); }
-    }
+    expect(new Set([...built.pairs].map((x) => classOf(x[0])))).toEqual(new Set([0, 1, 5]));
+    expect(new Set([...built.tops].map(classOf))).toEqual(new Set([0, 1, 2, 3, 4]));
     expect(built[3].size).toBeGreaterThan(20);
     expect(built[4].size).toBeGreaterThan(0);
   });
