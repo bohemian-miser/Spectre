@@ -24,6 +24,8 @@ import { carryLine } from '../carried';
 import { firstContact, type Moving } from '../certificate';
 import type { Motion } from '../motion';
 
+export const about = 'The strands relax and pull taut toward their arcs as one string while the outline moves; circuits shrink and fade riding the mesh, and the strands start tightening once they are gone.';
+
 export interface FlowParams {
   /** Neighbour-mean rate a(rho) = lap * (1 - rho). */
   readonly lap: number;
@@ -39,9 +41,29 @@ export interface FlowParams {
   readonly maxStep: number;
   /** Each carried segment is split into this many parts before the flow. */
   readonly split: number;
+  /** Smooth the difference from the target instead of the positions. */
+  readonly diff: boolean;
+  /** 0: the whole string tightens at once. Up to 1: tension starts at the two ends and travels inward. */
+  readonly reel: number;
 }
 
-export const DEFAULTS: FlowParams = { lap: 100, pull0: 0.5, pull1: 30, space: 3, floor: 0.3, samples: 200, maxStep: 0.02, split: 1 };
+export const DEFAULTS: FlowParams = { lap: 1000, pull0: 0.5, pull1: 30, space: 3, floor: 0.3, samples: 200, maxStep: 0.02, split: 1, diff: true, reel: 0 };
+
+/** Circuits are drawn until this much of the morph (flow progress and time) has passed. */
+export const FADE_END = 1 / 3;
+
+/** A circuit in the hexagon frame a share u (0 to 1) of the way through its fade: shrunk about its centroid, to a tenth of its size at u = 1. */
+function loopAt(l: Float64Array, u: number): Float64Array {
+  const n = l.length / 2;
+  let cx = 0, cy = 0;
+  for (let i = 0; i < n - 1; i++) { cx += l[2 * i]; cy += l[2 * i + 1]; }
+  cx /= n - 1; cy /= n - 1;
+  const k = 1 - 0.9 * Math.min(1, u);
+  const out = new Float64Array(l.length);
+  for (let i = 0; i < n; i++) { out[2 * i] = cx + k * (l[2 * i] - cx); out[2 * i + 1] = cy + k * (l[2 * i + 1] - cy); }
+  out[2 * n - 2] = out[0]; out[2 * n - 1] = out[1];
+  return out;
+}
 
 export interface Prob {
   readonly c: MorphCluster;
@@ -139,12 +161,17 @@ function gap(lines: readonly Float64Array[], hex: readonly Float64Array[], cap: 
       if (list) list.push(id); else grid.set(k, [id]);
     }
   });
+  const cums = lines.map((xy) => {
+    const c = new Float64Array(xy.length / 2);
+    for (let j = 1; j < c.length; j++) c[j] = c[j - 1] + Math.hypot(xy[2 * j] - xy[2 * j - 2], xy[2 * j + 1] - xy[2 * j - 1]);
+    return c;
+  });
   let best = Infinity;
   const seen = new Set<number>();
   for (let li = 0; li < lines.length; li++) {
     const xy = lines[li], n = xy.length / 2;
     const closed = n > 2 && xy[0] === xy[2 * n - 2] && xy[1] === xy[2 * n - 1];
-    const lo = closed ? 0 : 1, hi = closed ? n - 1 : n - 1;
+    const lo = closed ? 0 : 1, hi = n - 1;
     for (let p = lo; p < hi; p++) {
       const x = xy[2 * p], y = xy[2 * p + 1];
       const gx0 = Math.floor((x - cap - minX) / cell), gx1 = Math.floor((x + cap - minX) / cell);
@@ -157,15 +184,20 @@ function gap(lines: readonly Float64Array[], hex: readonly Float64Array[], cap: 
           if (seen.has(id)) continue;
           seen.add(id);
           const g = segs[id];
-          if (g.li === li) {
-            const pm = closed && p === 0 ? n - 1 : p;
-            if (g.s === p - 1 || g.s === p || (closed && ((p === 0 && g.s === n - 2) || (pm === n - 1 && g.s === 0)))) continue;
-          }
+          if (g.li === li && (g.s === p - 1 || g.s === p)) continue;
           const s = g.s, ax = g.xy[2 * s], ay = g.xy[2 * s + 1], bx = g.xy[2 * s + 2], by = g.xy[2 * s + 3];
           const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
           const u = len > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len)) : 0;
           const d = Math.hypot(x - ax - dx * u, y - ay - dy * u);
-          if (d < best) { best = d; if (best < stop) return best; }
+          if (g.li === li) {
+            // another stretch of the same line only counts when the way along the line is longer than the
+            // way across, so that neighbouring points and tiny segments do not set the distance
+            const c = cums[li];
+            const a1 = Math.abs(c[s] - c[p]), a2 = Math.abs(c[s + 1] - c[p]);
+            const arc = closed ? Math.min(a1, a2, c[n - 1] - Math.max(a1, a2)) : Math.min(a1, a2);
+            if (arc <= 1.25 * d) continue;
+          }
+          if (d < best) { best = d; lastPair.a = li; lastPair.b = g.li; lastPair.p = p; lastPair.s = g.s; lastPair.d = d; if (best < stop) return best; }
         }
       }
     }
@@ -224,16 +256,54 @@ function implicitStep(xy: Float64Array, f: Float64Array, h: number, a: number): 
   return out;
 }
 
-export function runFlow(p: Prob, prm: FlowParams): Flow {
-  // circuits stay where the mesh puts them, as obstacles, while they are still drawn (flow progress below a half)
-  const still = p.loops.map((l) => l.mesh);
-  const moving = (a: Float64Array[], b: Float64Array[], r: number): Moving[] =>
-    [...a.map((f, i) => ({ from: f, to: b[i] })), ...p.hex.map((h) => ({ from: h, to: h })), ...(r < 0.5 ? still.map((l) => ({ from: l, to: l })) : [])];
-  const near = (a: Float64Array[], r: number, cap: number, stop: number): number => gap(r < 0.5 ? [...a, ...still] : a, p.hex, cap, stop);
-  const floor = prm.floor * Math.min(leastGap([...p.W, ...still], p.hex), leastGap(p.M, p.hex));
+/**
+ * The same step for the difference d = x - m from a target m: d moves toward
+ * its neighbours' mean at rate a and toward 0 at rate b, backward Euler, and
+ * the result is m + d.
+ */
+function implicitDiff(xy: Float64Array, m: Float64Array, h: number, a: number, b: number, reach?: Float64Array): Float64Array<ArrayBuffer> {
+  const n = xy.length / 2, out = new Float64Array(xy);
+  if (n < 3) return out;
+  // the smoothing acts on the difference as a function of length along the target's polyline, with the same
+  // reach as the index-space form has on evenly spaced points
+  const len = new Float64Array(n - 1);
+  let tot = 0;
+  for (let j = 0; j + 1 < n; j++) { len[j] = Math.max(1e-12, Math.hypot(m[2 * j + 2] - m[2 * j], m[2 * j + 3] - m[2 * j + 1])); tot += len[j]; }
+  const kappa = (a * (tot / (n - 1)) ** 2) / 2;
+  const M = n - 2;
+  const lo = new Float64Array(M), up = new Float64Array(M), dg = new Float64Array(M);
+  for (let k = 0; k < M; k++) {
+    const j = k + 1, l0 = len[j - 1], l1 = len[j], w = (2 * h * kappa) / (l0 + l1);
+    const rr = reach ? reach[j] : 1;
+    lo[k] = -w * rr / l0; up[k] = -w * rr / l1; dg[k] = 1 + h * b * rr - lo[k] - up[k];
+  }
+  const cp = new Float64Array(M), xs = new Float64Array(M), ys = new Float64Array(M);
+  for (let k = 0; k < M; k++) {
+    const j = k + 1;
+    const rx = xy[2 * j] - m[2 * j], ry = xy[2 * j + 1] - m[2 * j + 1];
+    const den = k === 0 ? dg[k] : dg[k] - lo[k] * cp[k - 1];
+    cp[k] = up[k] / den;
+    xs[k] = (rx - (k === 0 ? 0 : lo[k] * xs[k - 1])) / den;
+    ys[k] = (ry - (k === 0 ? 0 : lo[k] * ys[k - 1])) / den;
+  }
+  for (let k = M - 2; k >= 0; k--) { xs[k] -= cp[k] * xs[k + 1]; ys[k] -= cp[k] * ys[k + 1]; }
+  for (let k = 0; k < M; k++) { out[2 * (k + 1)] = m[2 * (k + 1)] + xs[k]; out[2 * (k + 1) + 1] = m[2 * (k + 1) + 1] + ys[k]; }
+  return out;
+}
+
+export function runFlow(p: Prob, prm: FlowParams, withLoops = false): Flow {
+  // circuits shrink about their centroids and are obstacles while they are drawn (flow progress below FADE_END)
+  const loopsAt = (r: number): Float64Array[] => (withLoops && r < FADE_END ? p.loops.map((l) => loopAt(l.mesh, r / FADE_END)) : []);
+  const moving = (a: Float64Array[], b: Float64Array[], r: number, h: number): Moving[] => {
+    const l0 = loopsAt(r), l1 = loopsAt(r + h);
+    return [...a.map((f, i) => ({ from: f, to: b[i] })), ...p.hex.map((x) => ({ from: x, to: x })), ...l0.map((l, i) => ({ from: l, to: l1.length ? l1[i] : l }))];
+  };
+  const near = (a: Float64Array[], r: number, cap: number, stop: number): number => gap([...a, ...loopsAt(r)], p.hex, cap, stop);
+  const floor = prm.floor * Math.min(leastGap([...p.W, ...(withLoops ? p.loops.map((l) => l.mesh) : [])], p.hex), leastGap(p.M, p.hex));
   let P = p.W.map((w) => Float64Array.from(w));
   const rho: number[] = [0], pics: Float64Array[][] = [P.map((x) => Float64Array.from(x))];
   const pt = [0, 0];
+  const share = new Float64Array(p.W.length).fill(1);
   let r = 0, h = prm.maxStep / 4, steps = 0, rejected = 0, stuck: number | null = null;
   while (r < 1) {
     const a = prm.lap * (1 - r), b = prm.pull0 + prm.pull1 * r * r, e = prm.space;
@@ -260,20 +330,52 @@ export function runFlow(p: Prob, prm: FlowParams): Flow {
       }
       return v;
     });
+    // with `reel`, the tension reaches a point later the farther along the string it is from the nearer end
+    const reachAt = (n: number, at: number): Float64Array | undefined => {
+      if (!(prm.reel > 0)) return undefined;
+      const out = new Float64Array(n);
+      for (let j = 0; j < n; j++) out[j] = smooth(at, 0.6 * prm.reel * (Math.min(j, n - 1 - j) / ((n - 1) / 2)), 0.6 * prm.reel * (Math.min(j, n - 1 - j) / ((n - 1) / 2)) + 0.4);
+      return out;
+    };
+    // the slide toward the even share becomes complete as the flow ends
+    const settle = (lam: number, at: number): number => lam + (1 - lam) * smooth(at, 0.8, 0.98);
+    // the cubic at each point's share of the strand's length, slid toward its even share by `lam`
+    const targetOf = (i: number, xy: Float64Array, lam: number, k: number): Float64Array => {
+      const n = xy.length / 2, m = new Float64Array(xy.length);
+      let tot = 0, run = 0;
+      for (let j = 1; j < n; j++) tot += Math.hypot(xy[2 * j] - xy[2 * j - 2], xy[2 * j + 1] - xy[2 * j - 1]);
+      m[0] = xy[0]; m[1] = xy[1]; m[2 * n - 2] = xy[2 * n - 2]; m[2 * n - 1] = xy[2 * n - 1];
+      for (let j = 1; j < n - 1; j++) {
+        run += Math.hypot(xy[2 * j] - xy[2 * j - 2], xy[2 * j + 1] - xy[2 * j - 1]);
+        const even = (1 - k) * (j / (n - 1)) + k * p.tau0[i][j];
+        linePoint(p.shapes[i], (1 - lam) * (run / tot) + lam * even, pt, 0);
+        m[2 * j] = pt[0]; m[2 * j + 1] = pt[1];
+      }
+      return m;
+    };
     for (;;) {
-      const Q = P.map((xy, i) => implicitStep(xy, vel[i], h, a));
-      if (firstContact(moving(P, Q, r)) === null && near(Q, r, floor, floor) >= floor) {
+      // each strand has its own share of the step, cut where it is the one in the way
+      const Q = prm.diff
+        ? P.map((xy, i) => implicitDiff(xy, targetOf(i, xy, settle(Math.min(1, h * share[i] * e), r + h), kap), h * share[i], a, b, reachAt(xy.length / 2, r + h)))
+        : P.map((xy, i) => implicitStep(xy, vel[i], h * share[i], a));
+      const hit = firstContact(moving(P, Q, r, h));
+      let bad: number[] = [];
+      if (hit) bad = [hit.line, hit.onLine];
+      else if (near(Q, r + h, floor, floor) < floor) bad = [lastPair.a, lastPair.b];
+      if (!bad.length) {
         P = Q; r += h; steps++;
         rho.push(Math.min(r, 1)); pics.push(Q.map((x) => Float64Array.from(x)));
         h *= 1.4;
+        for (let i = 0; i < share.length; i++) share[i] = Math.min(1, share[i] * 2);
         break;
       }
       rejected++;
-      h /= 2;
+      const strands = bad.filter((i) => i >= 0 && i < P.length);
+      if (strands.length && strands.some((i) => share[i] > 1e-4)) for (const i of strands) share[i] /= 4;
+      else { h /= 2; share.fill(1); }
       if (h < 1e-9) {
         stuck = r;
-        const Q = P.map((xy, i) => implicitStep(xy, vel[i], 1e-9, a));
-        lastWhy.value = { contact: firstContact(moving(P, Q, r)), gap: near(Q, r, floor, floor), now: near(P, r, floor, floor), floor };
+        lastWhy.value = { pair: { ...lastPair }, bad, contact: hit, floor, gapNow: near(P, r, floor, 0), pairNow: { ...lastPair }, W: p.W[lastPair.a]?.slice(2 * lastPair.p, 2 * lastPair.p + 2), nW: p.W[lastPair.a]?.length };
         break;
       }
     }
@@ -299,7 +401,8 @@ const lerp = (a: ArrayLike<number>, b: ArrayLike<number>, t: number): Float64Arr
 };
 
 /** What `buildTwoStage` and `build` leave behind for the debugging scripts. */
-export interface Note { stuck: number | null; steps: number; rejected: number; floor: number; recorded: number; lastToMOk: boolean }
+export interface Note { stuck: number | null; steps: number; rejected: number; floor: number; recorded: number; lastToMOk: boolean; uncertified?: number[] }
+export const lastPair = { a: -1, b: -1, p: -1, s: -1, d: 0 };
 export const lastWhy: { value: unknown } = { value: null };
 export const lastNote: { value: Note | null } = { value: null };
 
@@ -462,28 +565,49 @@ export interface PullOptions {
   readonly maxKnots?: number;
   /** How many evenly spaced times the shares of mesh-edge crossings are collected at. */
   readonly probes?: number;
+  /** Label flow states by displacement done (default) instead of by flow progress. */
+  readonly even?: boolean;
 }
 
-/** Hexagon-frame picture at flow progress r, from the recorded ones. */
+/** The recorded hexagon-frame picture nearest to flow progress r (every recorded picture passed the step test). */
 function pictureAtProgress(rho: readonly number[], pics: Float64Array[][], r: number): Float64Array[] {
   if (r <= 0) return pics[0];
   if (r >= 1) return pics[pics.length - 1];
   let lo = 0, hi = rho.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (rho[m] <= r) lo = m; else hi = m; }
-  const u = (r - rho[lo]) / (rho[hi] - rho[lo]);
-  return pics[lo].map((a, i) => lerp(a, pics[hi][i], u));
+  return r - rho[lo] <= rho[hi] - r ? pics[lo] : pics[hi];
 }
 
 export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOptions = {}): Motion {
   const p = prepare(c, prm.split);
-  const fl = runFlow(p, prm);
-  const { rho, pics, ok } = appendM(p, fl);
+  const fl = runFlow(p, prm, false);
+  const { rho: rho0, pics, ok } = appendM(p, fl);
   lastNote.value = { stuck: fl.stuck, steps: fl.steps, rejected: fl.rejected, floor: fl.floor, recorded: pics.length, lastToMOk: ok };
+  // flow states are labelled by the share of the total (root mean square) point displacement done so far,
+  // so that a state shown at an evenly spaced time moves the points at an even pace
+  const rho = opt.even === false ? rho0 : [0];
+  if (opt.even !== false) {
+    let tot = 0;
+    const cum: number[] = [0];
+    for (let k = 1; k < pics.length; k++) {
+      let sum = 0, cnt = 0;
+      pics[k].forEach((q, i) => { const o = pics[k - 1][i]; for (let j = 0; j < q.length; j += 2) { sum += (q[j] - o[j]) ** 2 + (q[j + 1] - o[j + 1]) ** 2; cnt++; } });
+      tot += Math.sqrt(sum / Math.max(1, cnt));
+      cum.push(tot);
+    }
+    for (let k = 1; k < pics.length; k++) rho.push(tot > 0 ? Math.max(rho[k - 1] + 1e-9, cum[k] / tot) : k / (pics.length - 1));
+    const top = rho[rho.length - 1];
+    for (let k = 0; k < rho.length; k++) rho[k] /= top;
+  }
   const loc = new Locator(c);
-  const progress = opt.progress ?? ((t: number) => t);
+  // with circuits the mesh carries everything until they have faded (FADE_END); the flow starts then
+  const t0 = p.loops.length ? FADE_END : 0;
+  const progress = opt.progress ?? ((t: number) => Math.max(0, (t - t0) / (1 - t0)));
   const maxKnots = opt.maxKnots ?? 64;
   const ns = p.W.length;
-  const zAt = (t: number): Float64Array[] => pictureAtProgress(rho, pics, progress(t));
+  const nl = p.loops.length;
+  // strands, then circuits, in the hexagon frame at the flow progress of time t
+  const zAt = (t: number): Float64Array[] => [...pictureAtProgress(rho, pics, progress(t)), ...p.loops.map((l) => loopAt(l.mesh, Math.min(1, t / FADE_END)))];
 
   // per strand and segment: the shares at which the hexagon-frame picture, at any of a fixed set of times,
   // crosses an edge of the t = 1 mesh; every knot gets points at all of them
@@ -492,8 +616,8 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
   {
     const Zs: Float64Array[][] = [];
     for (let k = 0; k <= probe; k++) Zs.push(zAt(k / probe));
-    for (let i = 0; i < ns; i++) {
-      const n = p.W[i].length / 2, per: number[][] = [];
+    for (let i = 0; i < ns + nl; i++) {
+      const n = zAt(0)[i].length / 2, per: number[][] = [];
       for (let j = 0; j + 1 < n; j++) {
         const all: number[] = [];
         for (const z of Zs) all.push(...loc.cuts(z[i][2 * j], z[i][2 * j + 1], z[i][2 * j + 2], z[i][2 * j + 3]));
@@ -522,6 +646,7 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
         put(z[2 * j], z[2 * j + 1]);
         if (j + 1 < n) for (const u of shares[i][j]) put(z[2 * j] + (z[2 * j + 2] - z[2 * j]) * u, z[2 * j + 1] + (z[2 * j + 3] - z[2 * j + 1]) * u);
       }
+      if (i >= ns) { xy[2 * count - 2] = xy[0]; xy[2 * count - 1] = xy[1]; return xy; }
       // the ends are the outline's own numbers
       for (const [pos, v] of [[0, endVertex(c, i, 0)], [2 * count - 2, endVertex(c, i, 1)]] as const) {
         xy[pos] = (1 - t) * c.from[2 * v] + t * c.to[2 * v]; xy[pos + 1] = (1 - t) * c.from[2 * v + 1] + t * c.to[2 * v + 1];
@@ -555,12 +680,11 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
   };
   const sideCache = new Map<number, Float64Array[]>();
   const sidesFor = (t: number): Float64Array[] => { let s = sideCache.get(t); if (!s) sideCache.set(t, (s = sidesAt(c, t))); return s; };
-  const fadeAt = (t: number): number => Math.max(0, 1 - 2 * t);
-  const loopAt = (t: number): Float64Array[] => p.loops.map((l) => lerp(l.from, l.mesh, t));
+  const fadeAt = (t: number): number => Math.max(0, 1 - t / FADE_END);
   const pieceOk = (ta: number, tb: number): boolean => {
     const A = strandsAtKnot(ta), B = strandsAtKnot(tb);
-    const lines: Moving[] = A.map((f, i) => ({ from: f, to: B[i] }));
-    if (fadeAt(ta) > 0) { const la = loopAt(ta), lb = loopAt(tb); la.forEach((l, i) => lines.push({ from: l, to: lb[i] })); }
+    const lines: Moving[] = A.slice(0, ns).map((f, i) => ({ from: f, to: B[i] }));
+    if (fadeAt(ta) > 0) for (let i = ns; i < ns + nl; i++) lines.push({ from: A[i], to: B[i] });
     const sa = sidesFor(ta), sb = sidesFor(tb);
     sa.forEach((o, J) => lines.push({ from: o, to: sb[J] }));
     return firstContact(lines) === null;
@@ -577,11 +701,14 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
     if (ts.length >= maxKnots) break;
   }
   const strands = ts.map(strandsAtKnot);
+  const bad: number[] = [];
+  for (let k = 0; k + 1 < ts.length; k++) if (!pieceOk(ts[k], ts[k + 1])) bad.push(k);
+  lastNote.value = { ...lastNote.value!, uncertified: bad };
   return {
     name: 'flow, pulled back',
     times: ts,
     strands: Array.from({ length: ns }, (_, i) => strands.map((s) => s[i])),
-    loops: p.loops.map((_, i) => ts.map((t) => loopAt(t)[i])),
+    loops: p.loops.map((_, i) => strands.map((s) => s[ns + i])),
     outline: c.sides.map((_, J) => ts.map((t) => sidesFor(t)[J])),
     fade: ts.map(fadeAt),
   };
