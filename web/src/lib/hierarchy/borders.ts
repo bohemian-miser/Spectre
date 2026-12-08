@@ -3,10 +3,17 @@
  * kept once per distinct border set: when a level's borders equal an earlier
  * level's, both levels share one object, so a rule whose borders repeat
  * costs the same at level 100 as at level 2.
+ *
+ * The borders are the full metatiles, or with `depoked` the depoked ones
+ * (`depoke.ts`): each level the `step` of the depoked level below, depoked.
+ * `settle` says how a parent composed of its children (`composition`) turns
+ * into the parent's metatile at the next level.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { baseState, compose, sameState, step, type Composition, type State } from '../../pages/period/period';
 import { edgeOfPos, offsets } from '../../pages/harmonicProof/simulation';
+import { depokeAll, type WholeStep } from './depoke';
+import { Settle } from './settle';
 
 export interface End { readonly j: number; readonly i: number }
 
@@ -16,16 +23,21 @@ export class Borders {
   /** By level: index into `distinct`. */
   private readonly ids: number[] = [];
   private readonly comps = new Map<string, Composition>();
+  /** By border set: how the composed level above it settles. */
+  private readonly settles = new Map<number, Settle>();
+  readonly depoked: boolean;
 
-  constructor(readonly rule: readonly number[], readonly combo: string) {
-    this.distinct.push(baseState([...rule], [...combo].map(Number)));
+  constructor(readonly rule: readonly number[], readonly combo: string, opts: { readonly depoked?: boolean } = {}) {
+    this.depoked = !!opts.depoked;
+    const base = baseState([...rule], [...combo].map(Number));
+    this.distinct.push(this.depoked ? depokeAll(base).state : base);
     this.ids.push(0);
   }
 
   /** Index of the level's border set among the distinct ones. */
   id(level: number): number {
     while (this.ids.length <= level) {
-      const next = step(this.distinct[this.ids[this.ids.length - 1]]).state;
+      const next = this.above(this.ids[this.ids.length - 1]).state;
       let hit = this.distinct.findIndex((s) => sameState(s, next));
       if (hit < 0) { this.distinct.push(next); hit = this.distinct.length - 1; }
       this.ids.push(hit);
@@ -60,6 +72,35 @@ export class Borders {
     let c = this.comps.get(key);
     if (!c) this.comps.set(key, (c = compose(this.state(level), parent)));
     return c;
+  }
+
+  /** By border set: the composed level above it, and the depoking steps that make the next border set from it. */
+  private readonly aboves = new Map<number, { composed: ReturnType<typeof step>; steps: WholeStep[]; state: State }>();
+
+  private above(d: number): { composed: ReturnType<typeof step>; steps: WholeStep[]; state: State } {
+    let a = this.aboves.get(d);
+    if (!a) {
+      const composed = step(this.distinct[d]);
+      const done = this.depoked ? depokeAll(composed.state) : { steps: [], state: composed.state };
+      this.aboves.set(d, (a = { composed, steps: done.steps, state: done.state }));
+    }
+    return a;
+  }
+
+  /** How a level-(level + 1) parent composed of its level-`level` children becomes its metatile. */
+  settle(level: number): Settle {
+    const d = this.id(level);
+    let s = this.settles.get(d);
+    if (!s) {
+      const a = this.above(d);
+      this.settles.set(d, (s = new Settle(a.composed.state, a.steps, a.composed.circuits)));
+    }
+    return s;
+  }
+
+  /** The depoking steps from the composed level-`level` metatiles to the level's own: none for the full metatiles, or at level 0. */
+  build(level: number): readonly WholeStep[] {
+    return level === 0 ? [] : this.above(this.id(level - 1)).steps;
   }
 
   /** The edge and crossing index of a border position. */

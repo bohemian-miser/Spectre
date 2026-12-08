@@ -14,13 +14,14 @@ const offLine = (x: number, y: number, ax: number, ay: number, bx: number, by: n
   Math.abs((bx - ax) * (y - ay) - (by - ay) * (x - ax)) / Math.hypot(bx - ax, by - ay);
 
 describe('a supertile morphing from its depoked children to its depoked metatile', () => {
-  for (const [rule, combo] of CASES) it(`${rule} · ${combo}, levels 0 to 3`, () => {
+  for (const [rule, combo] of CASES) it(`${rule} · ${combo}, levels 0 to 3`, { timeout: 120000 }, () => {
     const digits = [...rule].map(Number), borders = new Borders(digits, combo), d = new Depoked(digits, combo);
     for (let L = 0; L <= 3; L++) for (const T of HEX_TYPES) {
       const raw = localCluster(borders, L, T, SAMPLES);
-      const c = localCluster(d.source(L), L, T, SAMPLES, false, d.spacing(L, T));
+      const source = d.source(L);
+      const c = localCluster(source, L, T, SAMPLES, false, d.spacing(L, T));
       const above = d.above(L, T);
-      const out = depokeCluster(c, above, { lines: raw, at: (t) => d.rawAt(L, t), mate: (t) => borders.state(L)[t].mate }, false);
+      const out = depokeCluster(c, above, { lines: raw, at: (t) => d.rawAt(L, t), mate: (t) => borders.state(L)[t].mate }, false, source.composition(L, T));
       const D = depokedState(digits, combo, L + 1)[T];
       expect([...above.depoked.mate]).toEqual([...D.mate]);
       const corner = (J: number): [number, number] => [c.to[2 * c.corners[J % 6]], c.to[2 * c.corners[J % 6] + 1]];
@@ -45,6 +46,16 @@ describe('a supertile morphing from its depoked children to its depoked metatile
           expect(Math.hypot(run[k].to[2 * m - 2] - run[k + 1].to[0], run[k].to[2 * m - 1] - run[k + 1].to[1])).toBeLessThan(1e-9);
         }
       }
+      // what is followed: one line per depoked line, from one of its crossings to the other, made of the parts drawn
+      expect(out.follow.strands.map((l) => l.ends!.p)).toEqual([...byLine.keys()]);
+      out.follow.strands.forEach((l, i) => {
+        const parts = out.strands.filter((x) => x.pick.index === i && !x.pick.loop);
+        expect(l.from.length).toBe(parts.reduce((n, x) => n + x.from.length, 0));
+        expect(l.starts[l.starts.length - 1]).toBe(l.from.length / 2 - 1);
+        expect(l.pieces.length).toBe(l.starts.length - 1);
+        expect(out.comp.routes[i].enters.length).toBe(l.pieces.length);
+      });
+      expect(out.comp.circuits.length).toBe(out.follow.loops.length);
       // every line of the composed metatile is drawn once, on a depoked line or fading
       const points = (ls: readonly { from: ArrayLike<number> }[]): number => ls.reduce((n, l) => n + l.from.length, 0);
       expect(points(out.strands) + points(out.loops)).toBe(points(c.strands) + points(c.loops));

@@ -49,7 +49,7 @@ describe('Climb page model', () => {
       const climb = model.climb(start, pick).climbTo(4);
       const [key, reached] = [...climb.levels.find((l) => l.level === 3)!.lines.entries()][0];
       const p = climb.path(3, key, 0n);
-      const steps = p.lines.map((line, i) => ({ line, link: p.links[i] }));
+      const steps = p.lines.map((line, i) => ({ line, ...p.steps[i] }));
       const { place, line } = pathPlace(start, steps, { level: 3, closes: false, index: reached.low }, pick, 1);
       const chain = chainOf(place.chain);
       expect(chain.typeAt(1)).toBe('Psi');

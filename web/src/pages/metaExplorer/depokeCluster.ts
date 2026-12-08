@@ -18,12 +18,17 @@
  *  - a run the joins close is carried by the mesh and fades, as a circuit
  *    closed inside is.
  *
- * Colours and taps go through the raw lines: each depoked child line is
- * part of a raw child line (`Depoked.rawAt`), and that of a raw strand or
- * circuit of the raw cluster.
+ * Colours go through the raw lines: each depoked child line is part of a
+ * raw child line (`Depoked.rawAt`), and that of a raw strand or circuit of
+ * the raw cluster. Following goes through the depoked lines themselves
+ * (`follow`): each depoked line, turn, run the joins close and circuit
+ * closed inside is one line made of depoked child lines, as a raw cluster's
+ * strands and circuits are made of raw child lines, with the composition
+ * that says which child crossings each enters (`comp`).
  */
 import type { HexType } from '../../core';
 import { edgeOfPos, offsets } from '../harmonicProof/simulation';
+import type { Composition } from '../period/period';
 import { carry, type MorphCell, type MorphCluster, type MorphLine } from './cluster';
 import { lineShape, linePoint, sidesApart } from './curves';
 import type { Above } from './depoked';
@@ -38,13 +43,27 @@ export interface DepokedLine {
   readonly line: number;
   /** The raw line whose colour it takes: a raw strand of the supertile, or strands.length + a raw circuit closed inside. */
   readonly colour: number;
-  /** Where a tap on it starts a trail: a raw strand or circuit, and the span of its points the line covers. */
+  /** Where a tap on it starts a trail: a line of `follow`, and the span of its points this part covers. */
   readonly pick: { readonly loop: boolean; readonly index: number; readonly f0: number; readonly f1: number };
 }
 
 export interface DepokedCluster {
+  /** What is drawn: one part per composed line. */
   readonly strands: readonly DepokedLine[];
   readonly loops: readonly DepokedLine[];
+  /**
+   * What is followed: the depoked lines (`strands`, one per depoked line,
+   * `ends` its two depoked border positions) and the lines that end inside
+   * (`loops`: circuits closed inside, runs the joins close, turns), each
+   * its composed lines end to end.
+   */
+  readonly follow: Pick<MorphCluster, 'strands' | 'loops'>;
+  /** The child crossings each line of `follow` enters, as a composition gives them for a raw cluster. */
+  readonly comp: Composition;
+  /** By index into `follow.loops`, for a turn: one composed crossing of the pair it was given up at. */
+  readonly turns: ReadonlyMap<number, number>;
+  /** By composed crossing taken off where a depoked line joins: that line (index into `follow.strands`) and the parameter of the join on it. */
+  readonly joins: ReadonlyMap<number, { readonly index: number; readonly u: number }>;
 }
 
 /** How the raw lines are reached from a depoked child line. */
@@ -67,32 +86,34 @@ function shares(xy: ArrayLike<number>, n: number): Float64Array {
   return out;
 }
 
-/** A run of a line's points, reversed if `back`. */
-function oriented(l: MorphLine, back: boolean): { from: number[]; to: number[]; starts: number[]; first: { slot: number; type: HexType; p: number } } {
+type Piece = MorphLine['pieces'][number];
+
+/** A composed line's points, pieces and piece starts, walked from `p` to its other end. */
+function oriented(l: MorphLine, back: boolean): { from: number[]; to: number[]; starts: number[]; pieces: Piece[] } {
   const n = l.from.length / 2;
   const from: number[] = [], to: number[] = [];
   for (let i = 0; i < n; i++) { const k = back ? n - 1 - i : i; from.push(l.from[2 * k], l.from[2 * k + 1]); to.push(l.to[2 * k], l.to[2 * k + 1]); }
   const last = l.starts[l.starts.length - 1];
   const starts = back ? [...l.starts].reverse().map((s) => last - s) : [...l.starts];
-  const piece = back ? l.pieces[l.pieces.length - 1] : l.pieces[0];
-  return { from, to, starts, first: { slot: piece.slot, type: piece.type, p: back ? piece.q : piece.p } };
+  const pieces = back ? [...l.pieces].reverse().map((x) => ({ ...x, p: x.q, q: x.p })) : [...l.pieces];
+  return { from, to, starts, pieces };
 }
 
-export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, straight: boolean): DepokedCluster {
+type Part = ReturnType<typeof oriented>;
+
+/** Lengths of the parts of a run, by their points at t = 0. */
+const lengthsOf = (run: readonly Part[]): number[] => run.map((r) => { let x = 0; for (let k = 2; k < r.from.length; k += 2) x += Math.hypot(r.from[k] - r.from[k - 2], r.from[k + 1] - r.from[k - 1]); return x; });
+
+export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, straight: boolean, comp: Composition): DepokedCluster {
   const T = c.to, F = c.from;
-  // the raw child lines: the raw strand or circuit each is a piece of, and its span of points there
-  const rawOf = new Map<number, DepokedLine['pick']>();
-  const note = (loop: boolean, list: readonly MorphLine[]): void => list.forEach((l, index) => l.pieces.forEach((piece, k) => {
-    rawOf.set(piece.slot * KEY + Math.min(piece.p, piece.q), { loop, index, f0: l.starts[k], f1: l.starts[k + 1] });
-  }));
-  note(false, raw.lines.strands);
-  note(true, raw.lines.loops);
-  const rawStrands = raw.lines.strands.length;
-  const pickOf = (first: { slot: number; type: HexType; p: number }): DepokedLine['pick'] => {
-    const r = raw.at(first.type)[first.p], m = raw.mate(first.type);
-    return rawOf.get(first.slot * KEY + Math.min(r, m[r])) ?? { loop: false, index: 0, f0: 0, f1: 0 };
+  // the raw child lines: the raw strand or circuit each is a piece of
+  const rawOf = new Map<number, number>();
+  raw.lines.strands.forEach((l, index) => l.pieces.forEach((piece) => rawOf.set(piece.slot * KEY + Math.min(piece.p, piece.q), index)));
+  raw.lines.loops.forEach((l, index) => l.pieces.forEach((piece) => rawOf.set(piece.slot * KEY + Math.min(piece.p, piece.q), raw.lines.strands.length + index)));
+  const colourOf = (piece: Piece): number => {
+    const r = raw.at(piece.type)[piece.p], m = raw.mate(piece.type);
+    return rawOf.get(piece.slot * KEY + Math.min(r, m[r])) ?? 0;
   };
-  const colourOf = (p: DepokedLine['pick']): number => (p.loop ? rawStrands + p.index : p.index);
 
   const o = offsets(above.composed);
   const vertexOf = (pos: number): number => { const e = edgeOfPos(o, pos); return c.crossings[e.j][e.i]; };
@@ -106,52 +127,84 @@ export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, stra
   };
   const byEnd = new Map<number, number>();
   c.strands.forEach((s, i) => { byEnd.set(s.ends!.p, i); byEnd.set(s.ends!.q, i); });
-
   const used = new Set<number>();
-  const strands: DepokedLine[] = [];
+  /** The composed lines from crossing `start`, end to end across the pairs taken off, until `stop` says so. */
+  const walk = (start: number, stop: (x: number) => boolean): { run: Part[]; outs: number[] } => {
+    const run: Part[] = [], outs: number[] = [];
+    for (let cur = start, guard = 0; guard <= c.strands.length; guard++) {
+      const i = byEnd.get(cur)!, s = c.strands[i], back = s.ends!.p !== cur;
+      used.add(i);
+      run.push(oriented(s, back));
+      const x = back ? s.ends!.p : s.ends!.q;
+      outs.push(x);
+      if (stop(x)) break;
+      cur = above.partner[x];
+    }
+    return { run, outs };
+  };
+
+  const strands: DepokedLine[] = [], loops: DepokedLine[] = [];
+  const follow = { strands: [] as MorphLine[], loops: [] as MorphLine[] };
+  const turns = new Map<number, number>();
+  const joins = new Map<number, { index: number; u: number }>();
+  /**
+   * One line of `follow` from a run of parts, and the parts drawn: `to` per
+   * part (from its points and its share of the run), into `drawn`.
+   */
+  const add = (run: readonly Part[], loop: boolean, to: (r: Part, k: number, s0: number, s1: number) => { to: Float64Array; along: Float64Array | null }, drawn: DepokedLine[], line: number, ends: MorphLine['ends']): number => {
+    const lengths = lengthsOf(run), whole = lengths.reduce((x, y) => x + y, 0);
+    const index = loop ? follow.loops.length : follow.strands.length;
+    const F2: number[] = [], T2: number[] = [], A: number[] = [], S: number[] = [], P: Piece[] = [];
+    let before = 0, offset = 0;
+    run.forEach((r, k) => {
+      const n = r.from.length / 2;
+      const s0 = whole > 0 ? before / whole : k / run.length, s1 = whole > 0 ? (before + lengths[k]) / whole : (k + 1) / run.length;
+      before += lengths[k];
+      const t = to(r, k, s0, s1);
+      const colour = colourOf(r.pieces[0]);
+      drawn.push({ from: Float64Array.from(r.from), to: t.to, starts: Int32Array.from(r.starts), line, colour, pick: { loop, index, f0: offset, f1: offset + n - 1 } });
+      F2.push(...r.from); T2.push(...t.to);
+      if (t.along) A.push(...t.along);
+      r.starts.slice(0, -1).forEach((x) => S.push(offset + x));
+      P.push(...r.pieces);
+      offset += n;
+    });
+    S.push(offset - 1);
+    // the last piece of each part runs on to the first point of the next part, across a pair taken off: that segment is not drawn
+    const gaps = new Uint8Array(Math.max(0, offset - 1));
+    let at = 0;
+    run.forEach((r, k) => { at += r.from.length / 2; if (k + 1 < run.length) gaps[at - 1] = 1; });
+    const ml: MorphLine = { from: Float64Array.from(F2), to: Float64Array.from(T2), starts: Int32Array.from(S), along: loop ? null : Float64Array.from(A), pieces: P, ends, gaps };
+    (loop ? follow.loops : follow.strands).push(ml);
+    return index;
+  };
+
   const pt = [0, 0];
   const D = above.depoked;
   for (let d = 0; d < D.mate.length; d++) {
     const e = D.mate[d];
     if (!(e > d)) continue;
     const goal = above.at[e];
-    const run: ReturnType<typeof oriented>[] = [];
-    for (let cur = above.at[d], guard = 0; guard <= c.strands.length; guard++) {
-      const i = byEnd.get(cur)!, s = c.strands[i];
-      const back = s.ends!.p !== cur;
-      used.add(i);
-      run.push(oriented(s, back));
-      const x = back ? s.ends!.p : s.ends!.q;
-      if (x === goal) break;
-      cur = above.partner[x];
-    }
+    const { run, outs } = walk(above.at[d], (x) => x === goal);
     const a = end(above.at[d]), b = end(goal);
     const big = lineShape(a.x, a.y, b.x, b.y, a.nx, a.ny, b.nx, b.ny, sidesApart(a.j, b.j), straight);
-    // each line of the run to its share of the depoked line, by length
-    const lengths = run.map((r) => { let s = 0; for (let i = 2; i < r.from.length; i += 2) s += Math.hypot(r.from[i] - r.from[i - 2], r.from[i + 1] - r.from[i - 1]); return s; });
-    const whole = lengths.reduce((x, y) => x + y, 0);
-    let before = 0;
-    const pick = pickOf(run[0].first), colour = colourOf(pick);
-    run.forEach((r, k) => {
-      const n = r.from.length / 2, s0 = whole > 0 ? before / whole : k / run.length, s1 = whole > 0 ? (before + lengths[k]) / whole : (k + 1) / run.length;
-      before += lengths[k];
-      const xy = Float64Array.from(r.from);
-      const along = shares(xy, n);
-      const to = new Float64Array(2 * n);
-      for (let i = 0; i < n; i++) { linePoint(big, s0 + (s1 - s0) * along[i], pt, 0); to[2 * i] = pt[0]; to[2 * i + 1] = pt[1]; }
+    const shares0: number[] = [];
+    const index = add(run, false, (r, k, s0, s1) => {
+      const n = r.from.length / 2, along = shares(r.from, n), to = new Float64Array(2 * n), u = new Float64Array(n);
+      for (let i = 0; i < n; i++) { u[i] = s0 + (s1 - s0) * along[i]; linePoint(big, u[i], pt, 0); to[2 * i] = pt[0]; to[2 * i + 1] = pt[1]; }
       // the depoked crossings, bit for bit
       if (k === 0) { const v = vertexOf(above.at[d]); to[0] = T[2 * v]; to[1] = T[2 * v + 1]; }
       if (k === run.length - 1) { const v = vertexOf(goal); to[2 * n - 2] = T[2 * v]; to[2 * n - 1] = T[2 * v + 1]; }
-      strands.push({ from: xy, to, starts: Int32Array.from(r.starts), line: d, colour, pick: k === 0 ? pick : pickOf(r.first) });
-    });
+      shares0.push(s1);
+      return { to, along: u };
+    }, strands, d, { p: d, q: e });
+    // where the line is joined: both crossings of each pair it runs across
+    outs.slice(0, -1).forEach((x, k) => { joins.set(x, { index, u: shares0[k] }); joins.set(above.partner[x], { index, u: shares0[k] }); });
   }
 
-  // lines taken off, and runs the joins close; then the circuits closed inside
-  const cellOf = new Map<number, MorphCell>(c.cells.map((x) => [x.slot, x]));
-  const loops: DepokedLine[] = [];
+  // turns: the lines joined round to the pair taken off last, which was then the turn, laid along its side between the places of its two crossings
   c.strands.forEach((s, i) => {
     if (used.has(i) || above.into[s.ends!.p] !== -1) return;
-    // a turn: the lines joined round to the pair taken off last, which was then the turn, laid along its side between the places of its two crossings
     let start = s.ends!.p;
     for (let x = s.ends!.p, guard = 0; guard <= c.strands.length; guard++) {
       if (above.when[x] > above.when[start]) start = x;
@@ -159,46 +212,38 @@ export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, stra
       x = above.partner[y];
       if (x === s.ends!.p) break;
     }
-    const run: ReturnType<typeof oriented>[] = [];
-    for (let x = start, guard = 0; guard <= c.strands.length; guard++) {
-      const k = byEnd.get(x)!, t = c.strands[k], back = t.ends!.p !== x;
-      used.add(k);
-      run.push(oriented(t, back));
-      x = above.partner[back ? t.ends!.p : t.ends!.q];
-      if (x === start) break;
-    }
+    const { run } = walk(start, (x) => above.partner[x] === start);
     const va = vertexOf(start), vb = vertexOf(above.partner[start]);
-    const lengths = run.map((r) => { let x = 0; for (let k = 2; k < r.from.length; k += 2) x += Math.hypot(r.from[k] - r.from[k - 2], r.from[k + 1] - r.from[k - 1]); return x; });
-    const whole = lengths.reduce((x, y) => x + y, 0);
-    let before = 0;
-    run.forEach((r, k) => {
-      const n = r.from.length / 2, from = Float64Array.from(r.from), to = new Float64Array(2 * n), along = shares(from, n);
-      const s0 = whole > 0 ? before / whole : k / run.length, s1 = whole > 0 ? (before + lengths[k]) / whole : (k + 1) / run.length;
-      before += lengths[k];
+    const index = add(run, true, (r, _k, s0, s1) => {
+      const n = r.from.length / 2, along = shares(r.from, n), to = new Float64Array(2 * n);
       for (let x = 0; x < n; x++) {
         const u = s0 + (s1 - s0) * along[x];
         to[2 * x] = T[2 * va] + (T[2 * vb] - T[2 * va]) * u; to[2 * x + 1] = T[2 * va + 1] + (T[2 * vb + 1] - T[2 * va + 1]) * u;
       }
-      const pick = pickOf(r.first);
-      loops.push({ from, to, starts: Int32Array.from(r.starts), line: -1, colour: colourOf(pick), pick });
-    });
+      return { to, along: null };
+    }, loops, -1, null);
+    turns.set(index, start);
   });
+  // runs the joins close: carried by the mesh
+  const cellOf = new Map<number, MorphCell>(c.cells.map((x) => [x.slot, x]));
+  const carried = (r: Part): { to: Float64Array; along: null } => {
+    const to = new Float64Array(r.from.length);
+    r.pieces.forEach((piece, k) => {
+      const cell = cellOf.get(piece.slot)!;
+      for (let x = r.starts[k]; x <= r.starts[k + 1]; x++) carry(F, T, cell, r.from[2 * x], r.from[2 * x + 1], to, 2 * x);
+    });
+    return { to, along: null };
+  };
   c.strands.forEach((s, i) => {
     if (used.has(i)) return;
-    const r = oriented(s, false), n = r.from.length / 2;
-    const to = new Float64Array(2 * n), from = Float64Array.from(r.from);
-    {
-      s.pieces.forEach((piece, k) => {
-        const cell = cellOf.get(piece.slot)!;
-        for (let x = s.starts[k]; x <= s.starts[k + 1]; x++) carry(F, T, cell, from[2 * x], from[2 * x + 1], to, 2 * x);
-      });
-    }
-    const pick = pickOf(r.first);
-    loops.push({ from, to, starts: Int32Array.from(r.starts), line: -1, colour: colourOf(pick), pick });
+    const first = s.ends!.p;
+    const { run } = walk(first, (x) => above.partner[x] === first);
+    add(run, true, (r) => carried(r), loops, -1, null);
   });
-  for (const l of c.loops) {
-    const r = oriented(l, false), pick = pickOf(r.first);
-    loops.push({ from: Float64Array.from(r.from), to: Float64Array.from(r.to), starts: Int32Array.from(r.starts), line: -1, colour: colourOf(pick), pick });
-  }
-  return { strands, loops };
+  // circuits closed inside
+  for (const l of c.loops) add([oriented(l, false)], true, (r) => ({ to: Float64Array.from(r.to), along: null }), loops, -1, null);
+
+  const routes = follow.strands.map((l) => ({ from: l.ends!.p, to: l.ends!.q, enters: l.pieces.map((x) => ({ slot: x.slot, pos: x.p })) }));
+  const circuits = follow.loops.map((l) => l.pieces.map((x) => ({ slot: x.slot, pos: x.p })));
+  return { strands, loops, follow, comp: { parent: comp.parent, kids: comp.kids, border: [], welds: [], routes, circuits }, turns, joins };
 }

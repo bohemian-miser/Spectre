@@ -31,7 +31,7 @@ async function build(): Promise<void> {
       const level = sent + 1;
       const tiles = m.tiles(level);
       if (m !== model) continue;
-      post({ type: 'tiles', combo: m.combo, level, tiles });
+      post({ type: 'tiles', combo: m.combo, depoked: m.depoked, level, tiles });
       sent = level;
       await pause();
     }
@@ -72,7 +72,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'combo') {
-      model = new ClimbModel(m.rule, m.combo);
+      model = new ClimbModel(m.rule, m.combo, m.depoked);
       sent = -1; want = -1; climb = null; climbWant = null;
     } else if (m.type === 'build') {
       want = Math.max(want, m.upTo);
@@ -86,7 +86,9 @@ scope.onmessage = (event) => {
       const on = climb.onward[m.kind];
       if (!on) return;
       const p = climb.climb.wholePath(m.end.level, key, BigInt(m.index), m.end.closes, m.kind, on);
-      post({ type: 'path', id: m.id, end: m.end, index: m.index, kind: m.kind, steps: p.lines.map((line, i) => ({ line, link: p.links[i] })), last: p.end });
+      post({ type: 'path', id: m.id, end: m.end, index: m.index, kind: m.kind, steps: p.lines.map((line, i) => ({ line, ...p.steps[i] })), last: p.end });
+    } else if (m.type === 'full' && model?.depoked) {
+      post({ type: 'full', line: m.line, lines: model.fullLines(m.line) });
     } else if (m.type === 'pieces' && model) {
       const below = piecesBelow(model.borders, m.line.level, m.line.type, m.line.low);
       post({ type: 'pieces', id: m.id, line: m.line, levels: [...below].map(([level, lines]) => ({ level, lines: [...lines.values()].map((x) => ({ type: x.type, low: x.low, count: x.count.toString() })) })) });
