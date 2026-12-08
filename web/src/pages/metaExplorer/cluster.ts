@@ -58,6 +58,8 @@ export interface MorphLine {
   readonly pieces: readonly { readonly slot: number; readonly type: HexType; readonly p: number; readonly q: number }[];
   /** The supertile's border positions a strand joins; null for a circuit closed inside. */
   readonly ends: { readonly p: number; readonly q: number } | null;
+  /** Segments that are not drawn: by segment index (points i to i + 1), 1 to leave out. Left out, every one is drawn. */
+  readonly gaps?: Uint8Array;
 }
 
 export interface MorphCell {

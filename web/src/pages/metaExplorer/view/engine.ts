@@ -25,7 +25,7 @@
  */
 import type { HexType } from '../../../core';
 import { HEX_TYPES } from '../../../core';
-import { chainOf, childOf, nodeKey, parentOf, seededChain, type Chain, type ChainSpec, type Node } from '../address';
+import { across, chainOf, childOf, nodeKey, parentOf, seededChain, type Chain, type ChainSpec, type Node } from '../address';
 import { Borders } from '../borders';
 import type { MorphCluster, Samples } from '../cluster';
 import { linePoint, type LineShape } from '../curves';
@@ -43,6 +43,12 @@ import { Depoked } from '../depoked';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName } from './circuitName';
 import { frameOffset } from './track';
+
+const offsetsOf = (perEdge: readonly number[]): number[] => {
+  const o = [0];
+  for (const m of perEdge) o.push(o[o.length - 1] + m);
+  return o;
+};
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
 export const VERTEX_FLOATS = 11;
@@ -312,7 +318,7 @@ export interface CachedMetatile {
 }
 
 type Record = Omit<CachedMetatile, 'sameAs' | 'mirrorOf'>;
-interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array }
+interface Local { readonly L: number; readonly mesh: PackedMesh; readonly lines: Pick<MorphCluster, 'strands' | 'loops'>; readonly ends: Int32Array; readonly depoked: DepokedCluster | null }
 
 export class MetaEngine {
   /** The chain the layouts are built out from. It moves with the camera (`reroot`). */
@@ -543,12 +549,14 @@ export class MetaEngine {
     if (!l) {
       const started = performance.now();
       const c = localCluster(this.borders, L, type, this.samples, this.straight);
-      let mesh: PackedMesh;
+      let mesh: PackedMesh, depoked: DepokedCluster | null = null;
       if (this.depoke) {
-        const d = (this.depoked ??= new Depoked(this.options.rule, this.options.combo));
-        const dc = localCluster(d.source(L), L, type, this.samples, this.straight, d.spacing(L, type));
+        const d = this.depokedLevels();
+        const source = d.source(L);
+        const dc = localCluster(source, L, type, this.samples, this.straight, d.spacing(L, type));
         const raw = { lines: c, at: (t: HexType) => d.rawAt(L, t), mate: (t: HexType) => this.borders.state(L)[t].mate };
-        mesh = packDepoked(key, dc, depokeCluster(dc, d.above(L, type), raw, this.straight), c);
+        depoked = depokeCluster(dc, d.above(L, type), raw, this.straight, source.composition(L, type));
+        mesh = packDepoked(key, dc, depoked, c);
       } else mesh = packMesh(key, c, 0);
       const buildMs = performance.now() - started;
       const lines: number[] = [];
@@ -556,7 +564,7 @@ export class MetaEngine {
         const x = this.borders.end(L + 1, type, st.ends!.p), y = this.borders.end(L + 1, type, st.ends!.q);
         lines.push(x.j, x.i, y.j, y.i);
       }
-      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p) };
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), depoked };
       this.records.set(key, { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
@@ -570,6 +578,44 @@ export class MetaEngine {
 
   /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
   lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
+
+  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo)); }
+
+  /**
+   * What a trail walks: in the Depoked mode the depoked lines, level by
+   * level (`depokeCluster`'s `follow` and `comp`), otherwise the raw ones.
+   * A turn given up at a level goes up to the point where the depoked line
+   * across its side is joined.
+   */
+  followSource(): StrandSource {
+    if (!this.depoke) return { chain: this.firstChain, borders: this.borders, lines: (level, type) => this.lines(level, type) };
+    const d = this.depokedLevels();
+    return {
+      chain: this.firstChain,
+      borders: { state: (level: number) => d.state(level), composition: (level: number, type: HexType) => this.local(level, type).depoked!.comp } as StrandSource['borders'],
+      lines: (level, type) => this.followLines(level, type),
+      turnUp: (level, parent, index) => {
+        const at = this.local(level, parent.type).depoked!.turns.get(index);
+        if (at === undefined) return null;
+        const composed = d.composed(level), o = offsetsOf(composed[parent.type].perEdge);
+        let j = 0;
+        while (at >= o[j + 1]) j++;
+        const nb = across(this.firstChain, level + 1, parent, j);
+        if (!nb) return null;
+        const ob = offsetsOf(composed[nb.node.type].perEdge);
+        const join = this.local(level, nb.node.type).depoked!.joins.get(ob[nb.edge] + composed[parent.type].perEdge[j] - 1 - (at - o[j]));
+        if (!join) return null;
+        const line = this.followLines(level, nb.node.type).strands[join.index];
+        return { level: level + 1, node: nb.node, a: line.ends!.p, b: line.ends!.q, u: join.u };
+      },
+    };
+  }
+
+  /** The lines a trail walks in a level-(L + 1) supertile of a type: the depoked ones in the Depoked mode. */
+  followLines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> {
+    const l = this.local(L, type);
+    return l.depoked ? l.depoked.follow : l.lines;
+  }
 
   /** Drop the levels furthest from L, the level shown, while the cache is over its size. */
   private trim(L: number): void {

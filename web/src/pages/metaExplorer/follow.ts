@@ -28,9 +28,16 @@ import type { MorphLine } from './cluster';
 
 export interface StrandSource {
   readonly chain: Chain;
-  readonly borders: Borders;
+  readonly borders: Pick<Borders, 'state' | 'composition'>;
   /** The strands and closed circuits of a level-(level + 1) supertile of a type, as `buildCluster` gives them; only `pieces`, `starts` and `along` are read. */
   lines(level: number, type: HexType): { readonly strands: readonly MorphLine[]; readonly loops: readonly MorphLine[] };
+  /**
+   * For a line on circuit `index` of a level-(level + 1) supertile that does
+   * not close there (a turn given up when depoking, whose strand runs on in
+   * the supertile across): the point of the parent level it goes up to.
+   * Left out, or null, it goes up to nothing.
+   */
+  turnUp?(level: number, parent: Node, index: number): Pos | null;
 }
 
 /** A strand through a level-`level` supertile, walked from border position a to b. */
@@ -144,7 +151,7 @@ function indexOfValue(xs: Float64Array, v: number): number {
 /** The same point on the parent's line; null if the line is on a circuit that closes inside the parent. */
 export function up(src: StrandSource, pos: Pos): Pos | null {
   const s = seat(src, pos);
-  if (s.loop) return null;
+  if (s.loop) return src.turnUp?.(pos.level, s.parent, s.index) ?? null;
   const strand = src.lines(pos.level, s.parent.type).strands[s.index];
   const share = valueAt(strand.along!, s.f);
   const { p, q } = strand.ends!;
@@ -167,7 +174,7 @@ export interface TypeLine { readonly type: HexType; readonly low: number }
 const pieceLines = new WeakMap<Composition, Map<number, readonly TypeLine[]>>();
 
 /** The child lines a strand through a level-(level + 1) supertile of a type is made of, from the substitution alone. */
-function piecesOf(borders: Borders, level: number, type: HexType, low: number): readonly TypeLine[] {
+function piecesOf(borders: StrandSource['borders'], level: number, type: HexType, low: number): readonly TypeLine[] {
   const comp = borders.composition(level, type);
   let m = pieceLines.get(comp);
   if (!m) pieceLines.set(comp, (m = new Map()));
