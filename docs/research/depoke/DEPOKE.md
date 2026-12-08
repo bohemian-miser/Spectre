@@ -442,6 +442,18 @@ and it has not been shown that the merged metatiles are closed under
 - `depokeStep`, `depokeAll`, `certainPokes`, `removableOrbits`, `bundles`,
   `edgeClasses`: the pieces the above are made of.
 
+`web/src/lib/hierarchy/edgeInspect.ts`:
+
+- `inspectEdge(state, type, edge)`: one side of a type's metatile against
+  every (type, side) of `adjacencies()` that can lie across it, glued with
+  the crossings matched. Per neighbour: what its line through each
+  crossing does (back to the side at another crossing, or out by another
+  side), its pokes (pairs it closes with a U-turn where the type does not;
+  `every` when every neighbour does, which is D8), and the circles closed
+  across the side. Over all neighbours: the crossings every neighbour
+  joins the same way, and per family of nested U-turns how many ways the
+  neighbours join its crossings.
+
 ## Figures
 
 Each figure is one level of 258 · 001010110, written by

@@ -9,7 +9,7 @@ import { HEX_TYPES } from '../../../core';
 import { traceSeedOf, worldChainOf } from '../explorerLink';
 import type { Placed } from '../layout';
 import { MetaEngine, REROOT_AT } from './engine';
-import { Follower } from './followEngine';
+import { CLIMB_LINKS, Follower } from './followEngine';
 import type { FromWorker, ToWorker, TrailMessage } from './protocol';
 
 type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker, transfer?: Transferable[]): void };
@@ -155,6 +155,20 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
  * whenever no view is being answered, for as long as there are any. The
  * page is told which supertiles changed colour and how many strands are left.
  */
+/** Climbs the picked line to its circuit a few links at a time, whenever no view is being answered, and sends the trail when the stat changes. */
+async function climbCircuits(e: MetaEngine): Promise<void> {
+  while (engine === e) {
+    if (running || next || !follower?.climbing()) { await new Promise((done) => setTimeout(done, 40)); continue; }
+    try {
+      if (follower.climbOn(CLIMB_LINKS)) postTrail();
+    } catch (err) {
+      follower.clear();
+      post({ type: 'error', error: err instanceof Error ? err.message : String(err) });
+    }
+    await pause();
+  }
+}
+
 async function walkStrands(e: MetaEngine): Promise<void> {
   let told = -1;
   while (engine === e) {
@@ -197,6 +211,7 @@ scope.onmessage = (event) => {
     if (m.type === 'init') {
       engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke });
       void walkStrands(engine);
+      void climbCircuits(engine);
       follower = new Follower(engine);
       meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0; drops = 0; stale = false;
       post({ type: 'tracks', anchor, ok: true, tracks: engine.tracks() });

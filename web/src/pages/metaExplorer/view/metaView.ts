@@ -69,7 +69,7 @@ export interface TrailView {
   readonly here: boolean;
   /** The walk goes on only while its head is in view, and it is not. */
   readonly offscreen: boolean;
-  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.circuitAt`). */
+  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.climbCircuit`). */
   readonly circuit: CircuitStat | null;
 }
 
