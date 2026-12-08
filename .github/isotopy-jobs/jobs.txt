@@ -1,31 +1,37 @@
-# One job per line; see .github/workflows/isotopy-jobs.yml (run 7: geodesic, spring, repulsive as they stand)
-geodesic-128-L1-Psi anim 128 010100000 1 Psi page,geodesic
-geodesic-128-L2-Gamma anim 128 010100000 2 Gamma page,geodesic
-geodesic-258-L2-Gamma anim 258 001010110 2 Gamma page,geodesic
-geodesic-rows-a runner geodesic 128 010100000 1 1 Psi
-geodesic-rows-b runner geodesic 128 010100000 2 2 Gamma
-geodesic-rows-c runner geodesic 258 001010110 2 2 Gamma
-geodesicB-128-L1-Psi anim 128 010100000 1 Psi page,geodesicB
-geodesicB-128-L2-Gamma anim 128 010100000 2 Gamma page,geodesicB
-geodesicB-258-L2-Gamma anim 258 001010110 2 Gamma page,geodesicB
-geodesicB-rows-a runner geodesicB 128 010100000 1 1 Psi
-geodesicB-rows-b runner geodesicB 128 010100000 2 2 Gamma
-geodesicB-rows-c runner geodesicB 258 001010110 2 2 Gamma
-spring-128-L1-Psi anim 128 010100000 1 Psi page,spring
-spring-128-L2-Gamma anim 128 010100000 2 Gamma page,spring
-spring-258-L2-Gamma anim 258 001010110 2 Gamma page,spring
-spring-rows-a runner spring 128 010100000 1 1 Psi
-spring-rows-b runner spring 128 010100000 2 2 Gamma
-spring-rows-c runner spring 258 001010110 2 2 Gamma
-springReel-128-L1-Psi anim 128 010100000 1 Psi page,springReel
-springReel-128-L2-Gamma anim 128 010100000 2 Gamma page,springReel
-springReel-258-L2-Gamma anim 258 001010110 2 Gamma page,springReel
-springReel-rows-a runner springReel 128 010100000 1 1 Psi
-springReel-rows-b runner springReel 128 010100000 2 2 Gamma
-springReel-rows-c runner springReel 258 001010110 2 2 Gamma
-repulsive-128-L1-Psi anim 128 010100000 1 Psi page,repulsive
-repulsive-128-L2-Gamma anim 128 010100000 2 Gamma page,repulsive
-repulsive-258-L2-Gamma anim 258 001010110 2 Gamma page,repulsive
-repulsive-rows-a runner repulsive 128 010100000 1 1 Psi
-repulsive-rows-b runner repulsive 128 010100000 2 2 Gamma
-repulsive-rows-c runner repulsive 258 001010110 2 2 Gamma
+# One job per line; see .github/workflows/isotopy-jobs.yml (run 8: flowReel and arap, every type)
+flowReel-128-L1-rows runner flowReel 128 010100000 1 1
+arap-128-L1-rows runner arap 128 010100000 1 1
+pick-128-L1-Gamma anim 128 010100000 1 Gamma page,flowReel,arap
+pick-128-L1-Psi anim 128 010100000 1 Psi page,flowReel,arap
+flowReel-128-L2-rows runner flowReel 128 010100000 2 2
+arap-128-L2-rows runner arap 128 010100000 2 2
+pick-128-L2-Gamma anim 128 010100000 2 Gamma page,flowReel,arap
+pick-128-L2-Psi anim 128 010100000 2 Psi page,flowReel,arap
+flowReel-128-L3-rows runner flowReel 128 010100000 3 3
+arap-128-L3-rows runner arap 128 010100000 3 3
+pick-128-L3-Gamma anim 128 010100000 3 Gamma page,flowReel,arap
+pick-128-L3-Psi anim 128 010100000 3 Psi page,flowReel,arap
+flowReel-258-L1-rows runner flowReel 258 001010110 1 1
+arap-258-L1-rows runner arap 258 001010110 1 1
+pick-258-L1-Gamma anim 258 001010110 1 Gamma page,flowReel,arap
+pick-258-L1-Psi anim 258 001010110 1 Psi page,flowReel,arap
+flowReel-258-L2-rows runner flowReel 258 001010110 2 2
+arap-258-L2-rows runner arap 258 001010110 2 2
+pick-258-L2-Gamma anim 258 001010110 2 Gamma page,flowReel,arap
+pick-258-L2-Psi anim 258 001010110 2 Psi page,flowReel,arap
+flowReel-258-L3-rows runner flowReel 258 001010110 3 3
+arap-258-L3-rows runner arap 258 001010110 3 3
+pick-258-L3-Gamma anim 258 001010110 3 Gamma page,flowReel,arap
+pick-258-L3-Psi anim 258 001010110 3 Psi page,flowReel,arap
+flowReel-023468-L2-rows runner flowReel 023468 110000001 2 2
+arap-023468-L2-rows runner arap 023468 110000001 2 2
+pick-023468-L2-Gamma anim 023468 110000001 2 Gamma page,flowReel,arap
+pick-023468-L2-Psi anim 023468 110000001 2 Psi page,flowReel,arap
+flowReel-023468-L3-rows runner flowReel 023468 110000001 3 3
+arap-023468-L3-rows runner arap 023468 110000001 3 3
+pick-023468-L3-Gamma anim 023468 110000001 3 Gamma page,flowReel,arap
+pick-023468-L3-Psi anim 023468 110000001 3 Psi page,flowReel,arap
+flowReel-01234568-L2-rows runner flowReel 01234568 400420040 2 2
+arap-01234568-L2-rows runner arap 01234568 400420040 2 2
+pick-01234568-L2-Gamma anim 01234568 400420040 2 Gamma page,flowReel,arap
+pick-01234568-L2-Psi anim 01234568 400420040 2 Psi page,flowReel,arap
