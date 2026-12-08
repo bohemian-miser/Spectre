@@ -6,7 +6,7 @@
 import type { HexType } from '../../../core';
 import type { Borders } from '../borders';
 import { depokeCluster } from '../depokeCluster';
-import { Depoked } from '../depoked';
+import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { firstContact, turning } from './certificate';
 import { hitsAmong, mixed, type Polyline } from './crossings';
 import { buildIsotopy, loopsAt, strandsAt } from './isotopy';
@@ -46,7 +46,7 @@ export function currentRow(borders: Borders, level: number, type: HexType, depok
     const d = new Depoked(borders.rule, combo);
     const source = d.source(level);
     const c = ownCluster(source, level, type, SAMPLES, d.spacing(level, type));
-    const out = depokeCluster(c, d.above(level, type), { lines: raw, at: (t) => d.rawAt(level, t), mate: (t) => borders.state(level)[t].mate }, false, source.composition(level, type));
+    const out = depokeCluster(c, d.above(level, type), false, source.composition(level, type));
     // the pieces of one depoked line are one curve
     strands = out.strands.map((s) => ({ from: s.from, to: s.to, id: s.line }));
     fading = out.loops.map((s, i) => ({ from: s.from, to: s.to, id: 1e6 + i }));
