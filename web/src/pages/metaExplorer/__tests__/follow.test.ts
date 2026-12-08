@@ -393,3 +393,66 @@ describe('how a walk ends', () => {
     expect(trail.litIn(3, parent).length).toBe(lit);
   });
 });
+
+/**
+ * The work of a walk, as reads of the strand source by level: `lines` (a
+ * supertile's interior, its child lines) and the borders' `state` and
+ * `composition`. A walk at level L reads level L and above only.
+ */
+function counted(w: World): { src: StrandSource; reads: Map<number, number>; reset(): void } {
+  const reads = new Map<number, number>();
+  const note = (level: number): void => { reads.set(level, (reads.get(level) ?? 0) + 1); };
+  const borders = new Proxy(w.borders, {
+    get(target, prop) {
+      if (prop === 'state' || prop === 'composition') return (level: number, ...rest: unknown[]) => { note(level); return (target[prop] as (...a: unknown[]) => unknown).call(target, level, ...rest); };
+      const v = Reflect.get(target, prop);
+      return typeof v === 'function' ? v.bind(target) : v;
+    },
+  });
+  const src: StrandSource = { chain: w.chain, borders, lines: (level, type) => { note(level); return w.src.lines(level, type); } };
+  return { src, reads, reset: () => reads.clear() };
+}
+
+const below = (reads: Map<number, number>, L: number): number => [...reads].reduce((n, [l, k]) => n + (l < L ? k : 0), 0);
+const total = (reads: Map<number, number>): number => [...reads.values()].reduce((n, k) => n + k, 0);
+
+describe('a walk at level L reads only level L and above', () => {
+  const STEPS = 40;
+
+  it.each([4, 10])('the infinite line, clicked at level 0 and walked at level %d', (L) => {
+    const w = WORLDS[0]();
+    const c = counted(w);
+    const trail = new Trail(c.src, pick(w, 0, 2));
+    // the page asks for the tile the trail starts on (the Explorer link) and draws the levels either side of L
+    trail.startAt(0);
+    trail.advance(L, 1);
+    for (const l of [L - 1, L, L + 1]) trail.headAt(l);
+    c.reset();
+    for (let i = 0; i < STEPS; i++) {
+      trail.advance(L, 1);
+      trail.startAt(0);
+    }
+    expect(trail.lines).toBe(STEPS + 1);
+    console.log(`infinite line, level ${L}: ${STEPS} steps read ${total(c.reads)} times, ${below(c.reads, L)} below level ${L}`);
+    expect(below(c.reads, L)).toBe(0);
+    expect(total(c.reads)).toBeLessThanOrEqual(6 * STEPS);
+  });
+
+  it('023468 · 110000001: a circuit clicked at level 3 and walked there after the start was asked for at level 0', () => {
+    const w = WORLDS[1]();
+    const c = counted(w);
+    const L = 3;
+    const trail = new Trail(c.src, pick(w, L, 0, true));
+    trail.startAt(0);
+    c.reset();
+    let steps = 0;
+    while (trail.status === 'walking' && steps < STEPS) {
+      trail.advance(L, 1);
+      trail.startAt(0);
+      steps++;
+    }
+    console.log(`023468 circuit, level ${L}: ${steps} steps (${trail.status}) read ${total(c.reads)} times, ${below(c.reads, L)} below level ${L}`);
+    expect(below(c.reads, L)).toBe(0);
+    expect(total(c.reads)).toBeLessThanOrEqual(6 * STEPS + 4 * trail.lines);
+  });
+});

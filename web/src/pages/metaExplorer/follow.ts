@@ -180,8 +180,7 @@ export class Trail {
   /** Most lines kept behind the head, at the level being walked; null or 0 keeps them all. */
   hold: number | null = null;
 
-  /** The lowest level asked for so far; start, head and tail are kept there and carried up. */
-  private base: number;
+  /** Start, head and tail, each at the level it was last set at; the start stays at the level clicked. */
   private start: Pos;
   private head: Pos;
   private tail: Pos;
@@ -200,12 +199,13 @@ export class Trail {
   /** Lines between the tail's and the head's at `spanLevel`. */
   private span = 0;
   private spanLevel = -1;
-  private readonly ups = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
+  /** Start, head and tail at other levels than their own, by level: carried up with `up` and down with `down`. */
+  private readonly moved = { start: new Map<number, Pos | null>(), head: new Map<number, Pos | null>(), tail: new Map<number, Pos | null>() };
   private readonly covers = new Map<string, readonly Cover[]>();
 
   /** A trail of no length at `pick`, to be walked from a toward b. */
   constructor(private readonly src: StrandSource, pick: Pos) {
-    this.base = this.top = pick.level;
+    this.top = pick.level;
     this.start = this.head = this.tail = pick;
     this.record = [];
     this.setRecord([this.entry(pick)]);
@@ -215,38 +215,28 @@ export class Trail {
     return { line, key: lineKey(line), parent: nodeKey(parentOf(this.src.chain, line.level, line.node)) };
   }
 
+  /** Start, head or tail at a level: one level at a time from its own, each level kept until it moves. */
   private at(which: 'start' | 'head' | 'tail', level: number): Pos | null {
-    this.reach(level);
-    const memo = this.ups[which];
-    let lowest: Pos | null = this[which];
-    for (let l = this.base; l < level; l++) {
-      let p = memo.get(l + 1);
-      if (p === undefined) memo.set(l + 1, (p = lowest ? up(this.src, lowest) : null));
-      lowest = p;
+    const own = this[which];
+    if (level === own.level) return own;
+    const memo = this.moved[which];
+    const step = level > own.level ? 1 : -1;
+    let p: Pos | null = own;
+    for (let l = own.level + step; ; l += step) {
+      let q = memo.get(l);
+      if (q === undefined) memo.set(l, (q = p === null ? null : step > 0 ? up(this.src, p) : down(this.src, p)));
+      p = q;
+      if (l === level) return p;
     }
-    return lowest;
   }
 
   /** The head on its line of a level; null above the level the strand closes in. */
   headAt(level: number): Pos | null { return this.at('head', level); }
   startAt(level: number): Pos | null { return this.at('start', level); }
 
-  /** Carry start, head and tail down to a level below any asked for before. */
-  private reach(level: number): void {
-    while (this.base > level) {
-      this.start = down(this.src, this.start);
-      this.head = down(this.src, this.head);
-      this.tail = down(this.src, this.tail);
-      this.base--;
-      for (const m of Object.values(this.ups)) m.clear();
-    }
-  }
-
   private set(which: 'head' | 'tail', pos: Pos): void {
-    let p = pos;
-    while (p.level > this.base) p = down(this.src, p);
-    this[which] = p;
-    this.ups[which].clear();
+    this[which] = pos;
+    this.moved[which].clear();
     this.covers.clear();
   }
 
@@ -374,7 +364,6 @@ export class Trail {
   /** Walk the head on by `amount` lines of a level (a fraction moves it along its line). Nothing happens above the level the strand closes in, or once the walk has ended. */
   advance(level: number, amount: number): void {
     if (this.status !== 'walking' || !(amount > 0)) return;
-    this.reach(level);
     if (!this.raise(level)) return;
     const h = this.at('head', level);
     const start = this.at('start', level);
@@ -463,7 +452,6 @@ export class Trail {
    * lines inside it; below, one for each lit part of each of its strands.
    */
   litIn(level: number, parent: Node): Lit[] {
-    this.reach(level);
     this.raise(level);
     const out: Lit[] = [];
     if (level > this.top) return out;
@@ -484,6 +472,10 @@ export class Trail {
       }
       return out;
     }
+    // none of the record's lines is inside the supertile's ancestor at the record's level: nothing below is lit
+    let above = parent;
+    for (let l = level + 1; l <= this.top; l++) above = parentOf(this.src.chain, l, above);
+    if (!this.inParent.has(nodeKey(above))) return out;
     lines.strands.forEach((strand, index) => {
       const along = strand.along!;
       for (const c of this.cover(level + 1, parent, strand.ends!.p)) {
