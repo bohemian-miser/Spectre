@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { HEX_TYPES } from '../../../core';
+import { Borders } from '../borders';
+import { linesOf, type Link } from '../climb';
+import { Fates } from '../fates';
+import { Climb } from '../graph';
+
+/** Rule 128 combinations: no circuits at all; circuits at level 1 only; circuits every level; circuits at alternate counts. */
+const COMBOS = ['010100000', '000010000', '000000000', '000000001', '011100000', '011010000'];
+
+describe('fates are null until the borders repeat', () => {
+  it('023468 has not repeated by level 3', () => {
+    const borders = new Borders([0, 2, 3, 4, 6, 8], '110000001');
+    borders.state(3);
+    expect(Fates.of(borders)).toBeNull();
+  });
+});
+
+describe.each(COMBOS.map((c) => [c]))('rule 128 · %s', (combo) => {
+  const borders = new Borders([1, 2, 8], combo);
+  // build until the borders repeat
+  for (let l = 1; !borders.repeat(); l++) borders.state(l);
+  const fates = Fates.of(borders)!;
+  const r = borders.repeat()!;
+  const deep = r.start + 2 * r.length + 2;
+
+  it('each line\'s fate agrees with climbing every chain of links', () => {
+    const kinds = { always: 0, never: 0, depends: 0 };
+    for (let level = 0; level <= r.start + r.length; level++) for (const T of HEX_TYPES) for (const low of linesOf(borders, level, T)) {
+      const fate = fates.fate(level, T, low);
+      kinds[fate.kind]++;
+      const climb = new Climb(borders, { level, type: T, low }, { kind: 'all' });
+      if (fate.kind === 'always') {
+        // every path has closed by `within` levels up, and not one level sooner
+        climb.climbTo(level + fate.within);
+        expect(climb.done).toBe(true);
+        expect(climb.top).toBe(level + fate.within);
+        continue;
+      }
+      if (fate.kind === 'never') {
+        climb.climbTo(level + deep);
+        for (const l of climb.levels) expect(l.closes.size).toBe(0);
+        continue;
+      }
+      // some path closes, within as many levels as the folded graph has nodes
+      let closes = false;
+      for (let l = level; l < level + fates.size && !closes; l++) closes = climb.climbTo(l + 1).levels[l + 1 - level].closes.size > 0;
+      expect(closes).toBe(true);
+      // and the escape never closes: after the prefix and after each lap of the cycle the line is the same line of the same border set
+      const { prefix, cycle } = fate.escape;
+      expect(cycle.length).toBeGreaterThan(0);
+      const laps = 3;
+      const links: Link[] = [...prefix, ...Array.from({ length: laps }, () => cycle).flat()];
+      const along = new Climb(borders, { level, type: T, low }, { kind: 'chain', at: (i) => links[i] }).climbTo(level + links.length);
+      expect(along.top).toBe(level + links.length);
+      for (const l of along.levels) expect(l.closes.size).toBe(0);
+      const at = (i: number) => { const [x] = along.levels[i].lines.values(); return `${borders.id(level + i)}|${x.type}|${x.low}`; };
+      for (let k = 1; k <= laps; k++) expect(at(prefix.length + k * cycle.length)).toBe(at(prefix.length));
+    }
+    if (combo === '010100000') expect(kinds).toMatchObject({ always: 0, depends: 0 });
+    expect(kinds.always + kinds.never + kinds.depends).toBeGreaterThan(0);
+  });
+});
+
+describe('the combinations above between them show every fate', () => {
+  it('always, never and depends each occur', () => {
+    const seen = new Set<string>();
+    for (const combo of COMBOS) {
+      const borders = new Borders([1, 2, 8], combo);
+      for (let l = 1; !borders.repeat(); l++) borders.state(l);
+      const fates = Fates.of(borders)!;
+      for (const T of HEX_TYPES) for (const low of linesOf(borders, 0, T)) seen.add(fates.fate(0, T, low).kind);
+    }
+    expect([...seen].sort()).toEqual(['always', 'depends', 'never']);
+  });
+});
