@@ -480,11 +480,11 @@ tiles passed inside T.
 
 ### 01234568 · 400420040
 
-![Metatiles of 01234568 · 400420040, levels 4 to 7, with the through lines found again from two levels down in red](long-lines-01234568.svg)
+![Metatiles of 01234568 · 400420040, levels 5 to 8, with the through lines found again from two levels down in red](long-lines-01234568.svg)
 
 Every through line is drawn; red ones are found again from two levels
 down (D12). Level 5 and level 7 show the same crossers in the same
-places, and so do levels 4 and 6. Odd and even levels differ.
+places, and so do levels 6 and 8. Odd and even levels differ.
 
 | Level n | Crossings | On dense edges | Longest line (tiles) | Lines per type | Through lines per type | k by span, n − 2 | k by tiles, n − 2 | k by span, n − 1 | Through lines found again from n − 2 | Largest move of an end |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -496,6 +496,7 @@ places, and so do levels 4 and 6. Odd and even levels differ.
 | 5 | 59908 | 13530 | 2479 | 2890 to 3383 | 20 to 26 | 5 to 7 | 2 | 0 | 4 to 8 | 0.0507 |
 | 6 | 253742 | 57314 | 10131 | 12239 to 14329 | 27 to 34 | 7 to 30 | 16 to 18 | 0 | 5 to 16 | 0.0200 |
 | 7 | 1074836 | 242786 | 49321 | 51842 to 60697 | 30 to 38 | 32 to 123 | 74 to 86 | 0 | 10 to 18 | 0.0035 |
+| 8 | 4553046 | 1028458 | 201714 | 219603 to 257115 | 37 to 46 | 149 to 520 | 320 to 374 | 0 | 15 to 26 | 0.0011 |
 
 The k columns give the smallest and largest value over the nine types.
 The match with level n − 1 is 0 at every level by both rankings: the
@@ -504,17 +505,17 @@ period is 2, never 1.
 Per type, the largest k matching level n − 2 by span and by tiles, and
 the through lines found again:
 
-| Type | span, L4 | span, L5 | span, L6 | span, L7 | tiles, L4 | tiles, L5 | tiles, L6 | tiles, L7 | again, L4 | again, L5 | again, L6 | again, L7 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Gamma | 1 | 5 | 28 | 94 | 2 | 2 | 16 | 74 | 1 of 8 | 4 of 12 | 12 of 18 | 14 of 22 |
-| Delta | 1 | 6 | 26 | 101 | 2 | 2 | 18 | 86 | 1 of 8 | 5 of 13 | 11 of 18 | 15 of 23 |
-| Theta | 1 | 7 | 27 | 114 | 2 | 2 | 18 | 86 | 6 of 8 | 5 of 10 | 16 of 18 | 15 of 20 |
-| Lambda | 1 | 6 | 28 | 32 | 2 | 2 | 18 | 86 | 1 of 8 | 5 of 12 | 11 of 18 | 11 of 22 |
-| Xi | 1 | 6 | 29 | 107 | 2 | 2 | 18 | 86 | 3 of 7 | 5 of 11 | 13 of 17 | 15 of 21 |
-| Pi | 1 | 6 | 30 | 123 | 2 | 2 | 18 | 86 | 1 of 7 | 7 of 13 | 11 of 17 | 17 of 23 |
-| Sigma | 1 | 6 | 26 | 101 | 2 | 2 | 18 | 86 | 1 of 10 | 5 of 14 | 13 of 22 | 17 of 26 |
-| Phi | 1 | 6 | 26 | 33 | 2 | 2 | 18 | 86 | 1 of 8 | 5 of 11 | 11 of 18 | 10 of 21 |
-| Psi | 1 | 5 | 7 | 111 | 2 | 2 | 18 | 86 | 1 of 7 | 8 of 12 | 5 of 17 | 18 of 22 |
+| Type | span, L4 | span, L5 | span, L6 | span, L7 | span, L8 | tiles, L4 | tiles, L5 | tiles, L6 | tiles, L7 | tiles, L8 | again, L4 | again, L5 | again, L6 | again, L7 | again, L8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Gamma | 1 | 5 | 28 | 94 | 492 | 2 | 2 | 16 | 74 | 320 | 1 of 8 | 4 of 12 | 12 of 18 | 14 of 22 | 22 of 28 |
+| Delta | 1 | 6 | 26 | 101 | 471 | 2 | 2 | 18 | 86 | 374 | 1 of 8 | 5 of 13 | 11 of 18 | 15 of 23 | 21 of 28 |
+| Theta | 1 | 7 | 27 | 114 | 483 | 2 | 2 | 18 | 86 | 374 | 6 of 8 | 5 of 10 | 16 of 18 | 15 of 20 | 26 of 28 |
+| Lambda | 1 | 6 | 28 | 32 | 501 | 2 | 2 | 18 | 86 | 374 | 1 of 8 | 5 of 12 | 11 of 18 | 11 of 22 | 21 of 28 |
+| Xi | 1 | 6 | 29 | 107 | 502 | 2 | 2 | 18 | 86 | 374 | 3 of 7 | 5 of 11 | 13 of 17 | 15 of 21 | 23 of 27 |
+| Pi | 1 | 6 | 30 | 123 | 520 | 2 | 2 | 18 | 86 | 374 | 1 of 7 | 7 of 13 | 11 of 17 | 17 of 23 | 21 of 27 |
+| Sigma | 1 | 6 | 26 | 101 | 471 | 2 | 2 | 18 | 86 | 374 | 1 of 10 | 5 of 14 | 13 of 22 | 17 of 26 | 25 of 34 |
+| Phi | 1 | 6 | 26 | 33 | 454 | 2 | 2 | 18 | 86 | 374 | 1 of 8 | 5 of 11 | 11 of 18 | 10 of 21 | 21 of 28 |
+| Psi | 1 | 5 | 7 | 111 | 149 | 2 | 2 | 18 | 86 | 374 | 1 of 7 | 8 of 12 | 5 of 17 | 18 of 22 | 15 of 27 |
 
 Both rankings match to at least 1 from level 4 in every type, and to at
 least 5 by span from level 5. The matched k grows with the level because
@@ -522,19 +523,19 @@ the picture gains lines without losing any, as the next table shows.
 
 Crossers per type as pair:count, then the number of corner lines:
 
-| Type | L2 | L3 | L4 | L5 | L6 | L7 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Gamma | 13:1; 7 | 02:1 35:1; 10 | 13:1; 17 | 02:1 35:1; 20 | 13:1; 27 | 02:1 35:1; 30 |
-| Delta | 04:1; 7 | 02:2 24:1; 10 | 04:1; 17 | 02:2 24:1; 20 | 04:1; 27 | 02:2 24:1; 30 |
-| Theta | 04:1; 7 | 02:2 24:2; 6 | 04:1; 17 | 02:2 24:2; 16 | 04:1; 27 | 02:2 24:2; 26 |
-| Lambda | 04:1; 7 | 02:2 24:1; 9 | 04:1; 17 | 02:2 24:1; 19 | 04:1; 27 | 02:2 24:1; 29 |
-| Xi | 14:1; 6 | 02:1 24:2; 8 | 14:1; 16 | 02:1 24:2; 18 | 14:1; 26 | 02:1 24:2; 28 |
-| Pi | 14:1; 6 | 02:1 24:1; 11 | 14:1; 16 | 02:1 24:1; 21 | 14:1; 26 | 02:1 24:1; 31 |
-| Sigma | 04:1; 9 | 02:1 24:1 25:1; 11 | 04:1; 21 | 02:1 24:1 25:1; 23 | 04:1; 33 | 02:1 24:1 25:1; 35 |
-| Phi | 04:1; 7 | 02:2 24:1; 8 | 04:1; 17 | 02:2 24:1; 18 | 04:1; 27 | 02:2 24:1; 28 |
-| Psi | 14:1; 6 | 02:1 24:1; 10 | 14:1; 16 | 02:1 24:1; 20 | 14:1; 26 | 02:1 24:1; 30 |
+| Type | L2 | L3 | L4 | L5 | L6 | L7 | L8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Gamma | 13:1; 7 | 02:1 35:1; 10 | 13:1; 17 | 02:1 35:1; 20 | 13:1; 27 | 02:1 35:1; 30 | 13:1; 37 |
+| Delta | 04:1; 7 | 02:2 24:1; 10 | 04:1; 17 | 02:2 24:1; 20 | 04:1; 27 | 02:2 24:1; 30 | 04:1; 37 |
+| Theta | 04:1; 7 | 02:2 24:2; 6 | 04:1; 17 | 02:2 24:2; 16 | 04:1; 27 | 02:2 24:2; 26 | 04:1; 37 |
+| Lambda | 04:1; 7 | 02:2 24:1; 9 | 04:1; 17 | 02:2 24:1; 19 | 04:1; 27 | 02:2 24:1; 29 | 04:1; 37 |
+| Xi | 14:1; 6 | 02:1 24:2; 8 | 14:1; 16 | 02:1 24:2; 18 | 14:1; 26 | 02:1 24:2; 28 | 14:1; 36 |
+| Pi | 14:1; 6 | 02:1 24:1; 11 | 14:1; 16 | 02:1 24:1; 21 | 14:1; 26 | 02:1 24:1; 31 | 14:1; 36 |
+| Sigma | 04:1; 9 | 02:1 24:1 25:1; 11 | 04:1; 21 | 02:1 24:1 25:1; 23 | 04:1; 33 | 02:1 24:1 25:1; 35 | 04:1; 45 |
+| Phi | 04:1; 7 | 02:2 24:1; 8 | 04:1; 17 | 02:2 24:1; 18 | 04:1; 27 | 02:2 24:1; 28 | 04:1; 37 |
+| Psi | 14:1; 6 | 02:1 24:1; 10 | 14:1; 16 | 02:1 24:1; 20 | 14:1; 26 | 02:1 24:1; 30 | 14:1; 36 |
 
-From level 4 to level 7, in every type, the crossers of level n are those
+From level 4 to level 8, in every type, the crossers of level n are those
 of level n − 2, pair for pair, and every corner that has lines has
 exactly two more (test). In widths: w(n) = w(n − 2) + 2 on corner pairs
 and w(n) = w(n − 2) on crossers. The growth is additive; the matrix is
@@ -543,8 +544,8 @@ crosser at even levels and two to four at odd levels. These are the big
 lines of the picture.
 
 Bundles in the strict sense, consecutive crossings joined to consecutive
-crossings, do not compress the metatile: at level 7 there are 320734
-bundles for 537418 lines, and the ratio is 0.60 from level 4. Their
+crossings, do not compress the metatile: at level 8 there are 1358540
+bundles for 2276523 lines, and the ratio is 0.60 from level 4. Their
 layout does not repeat.
 
 The widest through line of each type, its pieces two levels down, and
@@ -558,6 +559,7 @@ types and every type that can lie across):
 | 5 | 2479 | 360 | 30 | 10 | 37% | 31 | 31 | 1 |
 | 6 | 10131 | 559 | 22 | 7 | 36% | 30 | 30 | 1 |
 | 7 | 49321 | 1944 | 40 | 10 | 30% | 31 | 31 | 1 |
+| 8 | 201714 | 2869 | 28 | 7 | 35% | 30 | 30 | 1 |
 
 Closed marking (S*ₙ, T5) and poked metatiles:
 
@@ -571,37 +573,39 @@ Closed marking (S*ₙ, T5) and poked metatiles:
 | 5 | 29986 | 1640 | 794 | 398 | 5057 | 183 | 17906 / 29954 |
 | 6 | 145604 | 7071 | 10110 | 502 | 30654 | 476 | 75740 / 126871 |
 | 7 | 656702 | 30088 | 15089 | 580 | 100498 | 953 | 320734 / 537418 |
+| 8 | 2881050 | 127647 | 201693 | 684 | 611083 | 2401 | 1358540 / 2276523 |
 
 What the tables say:
 
 1. **Top-k match.** Yes, with period 2, from level 4, and by both
    rankings. The widest lines also keep their places: the largest move of
-   an end among the lines found again is 0.43 at level 4, then 0.05, 0.02
-   and 0.0035 at levels 5 to 7.
-2. **Self-reproduction.** No. The widest line of level 7 has 1944 pieces
-   two levels down. 40 of them join two edges, 10 are among the three
-   widest of their own metatile, and those carry 30% of its tiles. Most
+   an end among the lines found again is 0.43 at level 4, then 0.05,
+   0.02, 0.0035 and 0.0011 at levels 5 to 8.
+2. **Self-reproduction.** No. The widest line of level 8 has 2869 pieces
+   two levels down. 28 of them join two edges, 7 are among the three
+   widest of their own metatile, and those carry 35% of its tiles. Most
    of a big line's length is in short pieces. The big lines are not made
    of big lines.
 3. **Continuation.** A wide line never meets a wide line. Across each
    end, every type that can lie there answers with a U-turn of one tile
-   (test: 469 of 469 over levels 3 to 7 for the three widest through
+   (test: 564 of 564 over levels 3 to 8 for the three widest through
    lines of each type). The strand comes straight back into the same
    supertile and goes on along another of its lines.
-4. **Lengths.** The longest line grows by 18.6, 19.2 and 19.9 over two
-   levels (133 → 2479 → 49321 and 528 → 10131), close to the square of
+4. **Lengths.** The longest line grows by 18.6 and 19.9 over two levels
+   at odd levels (133 → 2479 → 49321) and by 19.2 and 19.9 at even ones
+   (528 → 10131 → 201714), close to the square of
    the growth of the crossing count (4.236 per level, 17.9 over two) and
    far from the growth of the tile count (62 over two, the square of
    λ in `CANONICAL.md`).
 5. **Closed marking.** S*ₙ is not empty from level 2 and holds lines of
-   up to 15089 tiles at level 7, but no component has a longer line at
+   up to 201693 tiles at level 8, but no component has a longer line at
    any later level (test). 27 of the 44 sparse edge kinds are never part
    of a larger edge (test). A component that lies on those has no
    crossing on any border one level up, so all its strands close inside
    the next supertile. The component with the longest line of S*₄ (507
    tiles) is of that kind (test).
 6. **Free crossings** grow by a constant, not a factor: 320, 398, 502,
-   580 over all types at levels 4 to 7, 182 more every two levels, while
+   580, 684 over all types at levels 4 to 8, 182 more every two levels, while
    crossings grow 18-fold. The poked metatile does not repeat.
 
 So the shapes match because the skeleton has period 2 exactly, apart
@@ -623,30 +627,31 @@ whole neighbourhood of short lines it is made of.
 | 5 | 14166 | 3194 | 3247 | 685 to 801 | 15 to 18 | 1 | 0 to 2 | 0 to 2 | 1 | 0.0717 |
 | 6 | 59926 | 13530 | 18782 | 2891 to 3385 | 18 to 25 | 2 to 3 | 1 to 3 | 0 to 2 | 2 to 3 | 0.0313 |
 | 7 | 253758 | 57314 | 163858 | 12241 to 14331 | 28 to 33 | 1 | 1 | 0 to 1 | 1 | 0.1387 |
+| 8 | 1074854 | 242786 | 550931 | 51843 to 60699 | 39 to 52 | 0 to 3 | 0 to 2 | 1 | 0 to 3 | 0.5845 |
 
-| Type | span, L4 | span, L5 | span, L6 | span, L7 | tiles, L4 | tiles, L5 | tiles, L6 | tiles, L7 | again, L4 | again, L5 | again, L6 | again, L7 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Gamma | 0 | 1 | 2 | 1 | 1 | 2 | 1 | 1 | 0 of 7 | 1 of 11 | 2 of 8 | 1 of 16 |
-| Delta | 0 | 1 | 2 | 1 | 2 | 0 | 3 | 1 | 0 of 8 | 1 of 10 | 2 of 9 | 1 of 15 |
-| Theta | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 8 | 1 of 11 | 3 of 15 | 1 of 18 |
-| Lambda | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 6 | 1 of 9 | 3 of 11 | 1 of 16 |
-| Xi | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 6 | 1 of 10 | 3 of 13 | 1 of 17 |
-| Pi | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 4 | 1 of 8 | 3 of 9 | 1 of 15 |
-| Sigma | 0 | 1 | 2 | 1 | 2 | 0 | 3 | 1 | 0 of 10 | 1 of 11 | 2 of 11 | 1 of 18 |
-| Phi | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 6 | 1 of 10 | 3 of 13 | 1 of 17 |
-| Psi | 0 | 1 | 3 | 1 | 2 | 0 | 2 | 1 | 0 of 4 | 1 of 9 | 3 of 11 | 1 of 16 |
+| Type | span, L4 | span, L5 | span, L6 | span, L7 | span, L8 | tiles, L4 | tiles, L5 | tiles, L6 | tiles, L7 | tiles, L8 | again, L4 | again, L5 | again, L6 | again, L7 | again, L8 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Gamma | 0 | 1 | 2 | 1 | 0 | 1 | 2 | 1 | 1 | 0 | 0 of 7 | 1 of 11 | 2 of 8 | 1 of 16 | 0 of 18 |
+| Delta | 0 | 1 | 2 | 1 | 1 | 2 | 0 | 3 | 1 | 0 | 0 of 8 | 1 of 10 | 2 of 9 | 1 of 15 | 1 of 19 |
+| Theta | 0 | 1 | 3 | 1 | 3 | 2 | 0 | 2 | 1 | 0 | 0 of 8 | 1 of 11 | 3 of 15 | 1 of 18 | 3 of 25 |
+| Lambda | 0 | 1 | 3 | 1 | 1 | 2 | 0 | 2 | 1 | 0 | 0 of 6 | 1 of 9 | 3 of 11 | 1 of 16 | 1 of 21 |
+| Xi | 0 | 1 | 3 | 1 | 0 | 2 | 0 | 2 | 1 | 0 | 0 of 6 | 1 of 10 | 3 of 13 | 1 of 17 | 0 of 23 |
+| Pi | 0 | 1 | 3 | 1 | 0 | 2 | 0 | 2 | 1 | 0 | 0 of 4 | 1 of 8 | 3 of 9 | 1 of 15 | 0 of 19 |
+| Sigma | 0 | 1 | 2 | 1 | 0 | 2 | 0 | 3 | 1 | 0 | 0 of 10 | 1 of 11 | 2 of 11 | 1 of 18 | 0 of 23 |
+| Phi | 0 | 1 | 3 | 1 | 1 | 2 | 0 | 2 | 1 | 0 | 0 of 6 | 1 of 10 | 3 of 13 | 1 of 17 | 1 of 23 |
+| Psi | 0 | 1 | 3 | 1 | 0 | 2 | 0 | 2 | 1 | 2 | 0 of 4 | 1 of 9 | 3 of 11 | 1 of 16 | 0 of 21 |
 
-| Type | L2 | L3 | L4 | L5 | L6 | L7 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Gamma | 35:1; 6 | 02:2; 9 | none; 8 | 02:1; 15 | none; 18 | 02:2 25:1 35:1; 24 |
-| Delta | 02:1 35:1; 6 | 02:1; 9 | 02:1; 8 | 02:1 24:1; 13 | 02:1; 18 | 02:3 24:1 25:1; 24 |
-| Theta | 02:1 25:1; 6 | 02:1; 10 | 02:1 24:1; 13 | 02:1 24:1; 16 | 02:1 24:1; 23 | 02:3 24:2 25:1; 27 |
-| Lambda | 02:1 35:1; 4 | 02:1; 8 | 02:1; 10 | 02:1 24:1; 14 | 02:1; 20 | 02:3 24:1 25:1; 25 |
-| Xi | 25:1; 5 | 02:1; 9 | 24:1; 12 | 02:1 24:1; 15 | 24:1; 22 | 02:2 24:2 25:1; 26 |
-| Pi | 35:1; 3 | 02:1; 7 | none; 9 | 02:1 24:1; 13 | none; 19 | 02:2 24:1 25:1; 24 |
-| Sigma | 02:1 35:1; 8 | 25:1; 10 | 02:1; 10 | 24:1 25:1; 16 | 02:1; 22 | 02:1 24:1 25:3; 28 |
-| Phi | 02:1 35:1; 4 | 02:1; 9 | 02:1; 12 | 02:1 24:1; 15 | 02:1; 22 | 02:3 24:1 25:1; 26 |
-| Psi | 35:1; 3 | 02:1; 8 | none; 11 | 02:1 24:1; 14 | none; 21 | 02:2 24:1 25:1; 25 |
+| Type | L2 | L3 | L4 | L5 | L6 | L7 | L8 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Gamma | 35:1; 6 | 02:2; 9 | none; 8 | 02:1; 15 | none; 18 | 02:2 25:1 35:1; 24 | 02:1 35:1; 40 |
+| Delta | 02:1 35:1; 6 | 02:1; 9 | 02:1; 8 | 02:1 24:1; 13 | 02:1; 18 | 02:3 24:1 25:1; 24 | 02:2 24:1; 40 |
+| Theta | 02:1 25:1; 6 | 02:1; 10 | 02:1 24:1; 13 | 02:1 24:1; 16 | 02:1 24:1; 23 | 02:3 24:2 25:1; 27 | 02:2 24:2; 43 |
+| Lambda | 02:1 35:1; 4 | 02:1; 8 | 02:1; 10 | 02:1 24:1; 14 | 02:1; 20 | 02:3 24:1 25:1; 25 | 02:2 24:1; 40 |
+| Xi | 25:1; 5 | 02:1; 9 | 24:1; 12 | 02:1 24:1; 15 | 24:1; 22 | 02:2 24:2 25:1; 26 | 02:1 24:2; 40 |
+| Pi | 35:1; 3 | 02:1; 7 | none; 9 | 02:1 24:1; 13 | none; 19 | 02:2 24:1 25:1; 24 | 02:1 24:1; 37 |
+| Sigma | 02:1 35:1; 8 | 25:1; 10 | 02:1; 10 | 24:1 25:1; 16 | 02:1; 22 | 02:1 24:1 25:3; 28 | 02:1 24:1 25:1; 49 |
+| Phi | 02:1 35:1; 4 | 02:1; 9 | 02:1; 12 | 02:1 24:1; 15 | 02:1; 22 | 02:3 24:1 25:1; 26 | 02:2 24:1; 40 |
+| Psi | 35:1; 3 | 02:1; 8 | none; 11 | 02:1 24:1; 14 | none; 21 | 02:2 24:1 25:1; 25 | 02:1 24:1; 37 |
 
 | Level | Tiles | Pieces two levels down | Pieces that join two edges | Pieces among the 3 widest of their metatile | Share of the tiles those carry | Lines met across its two ends | Of those, U-turns | Most tiles a met line passes |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -655,6 +660,7 @@ whole neighbourhood of short lines it is made of.
 | 5 | 3247 | 140 | 39 | 21 | 56% | 33 | 16 | 5 |
 | 6 | 16014 | 301 to 302 | 29 to 31 | 15 | 16% | 29 | 29 | 4 |
 | 7 | 115056 to 163858 | 891 to 1344 | 36 to 59 | 14 to 21 | 31 to 32% | 33 | 16 | 4 |
+| 8 | 414537 | 1578 | 31 | 7 | 21% | 33 | 33 | 4 |
 
 | Level n | In S*ₙ | Components | Longest line in S*ₙ | Free crossings, all types | Longest poked line (tiles) | Most pokes on one line | Bundles / lines |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -666,18 +672,22 @@ whole neighbourhood of short lines it is made of.
 | 5 | 6312 | 313 | 71 | 294 | 13467 | 93 | 6287 / 7083 |
 | 6 | 29874 | 1388 | 1488 | 378 | 76487 | 309 | 26616 / 29963 |
 | 7 | 129832 | 5957 | 1488 | 540 | 678168 | 962 | 112731 / 126879 |
+| 8 | 584522 | 25330 | 59492 | 772 | 2386134 | 2612 | 477520 / 537427 |
 
 The match is weak and does not settle. Level 6 matches level 4 to 2 or 3
-by span; level 7 matches level 5 to 1. The crossers of level n equal
-those of level n − 2 only at level 6 (and at level 3 in six types); at
-level 7 every type has gained crossers. The widest lines meet short
-lines across the edge, of at most 19 tiles, mostly U-turns (418 of 497)
+by span, level 7 matches level 5 to 1, and level 8 matches level 6 to
+between 0 and 3. The crossers of level n equal those of level n − 2 only
+at level 6 (and at level 3 in six types). The widest lines meet short
+lines across the edge, of at most 19 tiles, mostly U-turns (500 of 592)
 but not all, and never a wide line.
 
-The longest line inside S* stays at 1488 tiles from level 6 while the
-longest line of the metatile goes 740, 3247, 18782, 163858. There is no
-conflict: 1488 is the longest line that belongs to a closed marking on
-sparse edges. The wide lines are outside S*.
+The longest line inside S*ₙ is 71, 71, 71, 1488, 1488, 59492 tiles at
+levels 3 to 8, while the longest line of the metatile is 124, 740, 3247,
+18782, 163858, 550931. There is no conflict with the first part: its
+1488 was the longest line that belongs to a closed marking on sparse
+edges at levels 6 and 7, not the longest line of the metatile. S*ₙ gains
+longer lines as n grows; what the first part shows is that no component
+of S*ₙ has a longer line once carried to a later level.
 
 [`HARMONIC_PROOF.md`](../../HARMONIC_PROOF.md) already has the
 period-2 structure of this combination in the form that survives: a map
@@ -706,15 +716,14 @@ compare: every strand is a circuit of a few tiles.
   level 4: same crossers, two more lines per corner.
 - A wide line's end is always poked or meets a short line. A climb that
   follows a wide line across an edge will be sent back; the unit to
-  follow is the poked line (D14), whose free ends are few (580 in all
-  nine types at level 7, against 1074836 crossings).
+  follow is the poked line (D14), whose free ends are few (684 in all
+  nine types at level 8, against 4553046 crossings).
 - A finite description needs symbols with neighbourhoods, as in
   `HARMONIC_PROOF.md`. 01234568 · 400420040 has no certificate there yet;
   its skeleton law and one-tile pokes suggest it is a good candidate.
 
 ### Not done
 
-- Level 8 for 01234568 · 400420040 (4.5 million crossings).
 - Whether the skeleton law has a proof. I have only the computation.
 - The cache panel of the Meta Explorer does not yet highlight chosen
   lines on main; the figure is a static file written by
