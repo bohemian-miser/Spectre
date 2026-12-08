@@ -98,11 +98,15 @@ export interface DepokePair {
 
 /** One type's part of a step. */
 export interface DepokeIteration {
-  /** The metatile after the step. `chords` counts the tiles passed inside the type only. */
+  /** The metatile after the step. `chords` counts the tiles of the type's own lines joined into each line. */
   readonly state: Border;
   readonly removed: readonly DepokePair[];
-  /** Circuits closed inside the type by this step's joins alone, whatever the neighbours. */
-  readonly closed: number;
+  /**
+   * Circuits closed inside the type by this step's joins alone, whatever
+   * the neighbours: each one's lines (by lower position) and, in the same
+   * order, the edge of the pair that joins each line to the next.
+   */
+  readonly closed: readonly { readonly lines: readonly number[]; readonly edges: readonly number[] }[];
   /** By border position after the step: the position before it. */
   readonly from: Int32Array;
   /**
@@ -125,8 +129,6 @@ export interface WholeStep {
   readonly state: State;
   /** Orbits removed. */
   readonly orbits: number;
-  /** Removable orbits left alone because the orbit holds two pairs that share a crossing. */
-  readonly skipped: number;
 }
 
 const turnAt = (b: Border, o: readonly number[], edge: number, i: number): boolean => b.mate[o[edge] + i] === o[edge] + i + 1;
@@ -146,7 +148,7 @@ export function depokeStep(state: State, opts: StepOptions = {}): WholeStep | nu
   const marks = Object.fromEntries(HEX_TYPES.map((T) => [T, new Uint8Array(state[T].mate.length)])) as Record<HexType, Uint8Array>;
   const picked: Record<HexType, { edge: number; i: number }[]> = Object.fromEntries(HEX_TYPES.map((T) => [T, []])) as never;
   const nb = neighbours();
-  let orbits = 0, skipped = 0;
+  let orbits = 0;
   const limit = opts.limit ?? Infinity;
   for (const c of edgeClasses()) {
     const ref = c.edges[0], m = state[ref.type].perEdge[ref.edge];
@@ -158,12 +160,15 @@ export function depokeStep(state: State, opts: StepOptions = {}): WholeStep | nu
       if (taken[i] || taken[i + 1]) continue;
       if (c.twoWay && (taken[other] || taken[other + 1])) continue;
       if (!removable(state, offs, c, i, m)) continue;
-      if (c.twoWay && Math.abs(other - i) === 1) { skipped++; continue; }
+      // The orbit's two pairs on an edge share the middle crossing: every type has its turn at one of
+      // them (a type with neither would need a neighbour with both), and that one is removed.
+      const shared = c.twoWay && Math.abs(other - i) === 1;
       taken[i] = taken[i + 1] = 1;
       if (c.twoWay) taken[other] = taken[other + 1] = 1;
       orbits++;
       for (const e of c.edges) {
         const li = pairAt(e, i, m), p = offs[e.type][e.edge] + li;
+        if (shared && !turnAt(state[e.type], offs[e.type], e.edge, li)) continue;
         if (marks[e.type][p]) continue;
         marks[e.type][p] = marks[e.type][p + 1] = 1;
         picked[e.type].push({ edge: e.edge, i: li });
@@ -208,22 +213,26 @@ export function depokeStep(state: State, opts: StepOptions = {}): WholeStep | nu
         p = partner[q];
       }
     }
-    let closed = 0;
+    const closed: { lines: number[]; edges: number[] }[] = [];
+    const edgeAt = (p: number): number => { let j = 0; while (p >= o[j + 1]) j++; return j; };
     for (let s = 0; s < n; s++) {
       if (into[s] !== -3) continue;
       if (b.mate[s] === partner[s]) { into[s] = into[b.mate[s]] = -1; continue; }
-      closed++;
+      const lines: number[] = [], edges: number[] = [];
       let p = s;
       do {
         const q = b.mate[p];
         into[p] = into[q] = -2;
+        lines.push(Math.min(p, q));
+        edges.push(edgeAt(q));
         p = partner[q];
       } while (p !== s);
+      closed.push({ lines, edges });
     }
     next[T] = { perEdge, mate, chords };
     types[T] = { state: next[T], removed, closed, from: Int32Array.from(from), into };
   }
-  return { types, state: next, orbits, skipped };
+  return { types, state: next, orbits };
 }
 
 let nbCache: Map<string, { U: HexType; jj: number }[]> | null = null;
@@ -241,20 +250,15 @@ export function depokeAll(state: State, opts: StepOptions = {}): { steps: WholeS
   return { steps, state };
 }
 
-/** Removable orbits of a state, and those among them `depokeStep` leaves alone for good. */
-export function removableOrbits(state: State): { removable: number; skipped: number } {
+/** How many orbits of a state are removable. */
+export function removableOrbits(state: State): number {
   const offs = Object.fromEntries(HEX_TYPES.map((T) => [T, offsetsOf(state[T])])) as Record<HexType, number[]>;
-  let n = 0, skipped = 0;
+  let n = 0;
   for (const c of edgeClasses()) {
     const m = state[c.edges[0].type].perEdge[c.edges[0].edge];
-    for (let i = 0; i + 1 < m; i++) {
-      if (c.twoWay && m - 2 - i < i) continue;
-      if (!removable(state, offs, c, i, m)) continue;
-      n++;
-      if (c.twoWay && Math.abs(m - 2 - 2 * i) === 1) skipped++;
-    }
+    for (let i = 0; i + 1 < m; i++) if (!(c.twoWay && m - 2 - i < i) && removable(state, offs, c, i, m)) n++;
   }
-  return { removable: n, skipped };
+  return n;
 }
 
 /**
@@ -323,12 +327,23 @@ export function depokeSteps(rule: readonly number[], combo: string, level: numbe
  * Every type's level-`level` metatile with no removable orbit left. Built
  * from the level below: the depoked metatiles of level n + 1 are the
  * depoked `step` of the depoked metatiles of level n (DEPOKE.md, T3), so
- * the full metatiles are never made.
+ * the full metatiles are never made. `chords` here leaves out the tiles of
+ * turns given up between children at every level below, so it is less than
+ * the `chords` of `depokeSteps`, which counts every tile inside the type.
  */
 export function depokedState(rule: readonly number[], combo: string, level: number): State {
   const f = family(rule, combo);
   while (f.reduced.length <= level) f.reduced.push(depokeAll(step(f.reduced[f.reduced.length - 1]).state).state);
   return f.reduced[level];
+}
+
+/**
+ * The steps from the `step` of the depoked level below to this level's
+ * depoked metatiles: what is left to remove once the children are depoked.
+ * Empty at level 0.
+ */
+export function depokedBuild(rule: readonly number[], combo: string, level: number): WholeStep[] {
+  return level === 0 ? [] : depokeAll(step(depokedState(rule, combo, level - 1)).state).steps;
 }
 
 /** Where the lines of a full metatile go in the depoked one. */
@@ -359,4 +374,43 @@ export function depokedLines(rule: readonly number[], combo: string, level: numb
   const mate = steps.length ? steps[steps.length - 1].state.mate : rawState(f, level)[type].mate;
   for (let p = 0; p < n; p++) if (into[p] >= 0) into[p] = Math.min(into[p], mate[into[p]]);
   return { into, at };
+}
+
+/**
+ * A metatile with each bundle of parallel lines drawn as one line. Two
+ * lines are parallel when their ends are next to each other at both ends:
+ * crossings p and p + 1 of one edge joined to crossings q and q − 1 of one
+ * edge. `width[k]` is the number of lines in the bundle whose kept line has
+ * lower position k in `border`.
+ */
+export function bundles(b: Border): { border: Border; width: Int32Array } {
+  const o = offsetsOf(b), n = b.mate.length;
+  const edgeOf = new Int32Array(n);
+  for (let j = 0; j < 6; j++) for (let p = o[j]; p < o[j + 1]; p++) edgeOf[p] = j;
+  // keep[p]: the crossing is the first of its bundle's run on this side
+  const keep = new Uint8Array(n).fill(1);
+  for (let p = 0; p + 1 < n; p++) {
+    const q = b.mate[p];
+    // seen from each line's lower end only, so the kept line of a bundle is its first going round
+    if (q > p + 1 && edgeOf[p] === edgeOf[p + 1] && b.mate[p + 1] === q - 1 && edgeOf[q] === edgeOf[q - 1]) { keep[p + 1] = 0; keep[q - 1] = 0; }
+  }
+  const rank = new Int32Array(n).fill(-1);
+  let count = 0;
+  for (let p = 0; p < n; p++) if (keep[p]) rank[p] = count++;
+  const perEdge = [0, 1, 2, 3, 4, 5].map((j) => { let k = 0; for (let p = o[j]; p < o[j + 1]; p++) k += keep[p]; return k; });
+  const mate = new Int32Array(count), chords = new Float64Array(count), width = new Int32Array(count);
+  for (let p = 0; p < n; p++) {
+    if (!keep[p]) continue;
+    if (!keep[b.mate[p]]) throw new Error('a bundle kept one end of a line');
+    mate[rank[p]] = rank[b.mate[p]];
+    chords[rank[p]] = b.chords[p];
+  }
+  for (let p = 0; p < n; p++) {
+    if (b.mate[p] < p) continue;
+    let first = p;
+    while (!keep[first]) first--;
+    width[rank[first]]++;
+  }
+  for (let k = 0; k < count; k++) if (mate[k] < k) width[k] = width[mate[k]];
+  return { border: { perEdge, mate, chords }, width };
 }
