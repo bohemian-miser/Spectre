@@ -305,8 +305,8 @@ export interface Tiling<N> {
  */
 export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, t: Tiling<N>, lines: readonly { readonly level: number; readonly node: N; readonly pos: number }[]): bigint {
   const memo = new Map<string, bigint>();
-  const comps = new Map<string, Map<number, { slot: number; pos: number }[]>>();
-  const routeOf = (L: number, T: HexType, low: number): { slot: number; pos: number }[] => {
+  const comps = new Map<string, Map<number, readonly { readonly slot: number; readonly pos: number }[]>>();
+  const routeOf = (L: number, T: HexType, low: number): readonly { readonly slot: number; readonly pos: number }[] => {
     const key = `${L}|${T}`;
     let m = comps.get(key);
     if (!m) {
