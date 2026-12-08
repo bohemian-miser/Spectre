@@ -25,7 +25,7 @@ let full = baseState(R, [...combo].map(Number));
 for (let n = 0; n < level; n++) full = step(full).state;
 const after = depokedState(R, combo, level);
 
-const S = 250, GAP = 70, CELL_W = 4 * S + GAP + 90, STRIP = 260, CELL_H = 2 * S + 130 + STRIP, COLS = 3, TOP = 60;
+const S = 250, GAP = 70, CELL_W = 4 * S + GAP + 90, STRIP = 150, CELL_H = 2 * S + 150 + STRIP, COLS = 3, TOP = 60;
 /** Crossings shown in the strip under each type, and the width of one. */
 const WINDOW = 108, DX = 10;
 const HUES = ['#1f6fd0', '#1a936f', '#8e5bd0', '#b97f00', '#0f8fa8', '#6b7a1e', '#c0569a', '#55606e'];
@@ -120,7 +120,7 @@ HEX_TYPES.forEach((T: HexType, k) => {
   const edge = b.perEdge.indexOf(Math.max(...b.perEdge));
   let first = 0;
   for (let j = 0; j < edge; j++) first += b.perEdge[j];
-  const n = Math.min(WINDOW, b.perEdge[edge]), top = STRIP * 0.62, sx = x0 - S, sy = y0 + S + 50 + top;
+  const n = Math.min(WINDOW, b.perEdge[edge]), top = STRIP * 0.7, sx = x0 - S, sy = y0 + S + 50 + top;
   const xOf = (p: number): number => (p - first + 0.5) * DX;
   const inWindow = (p: number): boolean => p >= first && p < first + n;
   const arc = (a: number, c: number, up: boolean): string => {
