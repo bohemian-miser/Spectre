@@ -11,6 +11,7 @@
  * component's own effects, which make the view.
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { STABLE, type DepokeStep } from './depokeStep';
 import type { CachedMetatile } from './view/engine';
 import type { Look, Rgb } from './view/glRenderer';
 import { MetaView, type Place, type TilingPlace, type ViewState } from './view/metaView';
@@ -56,6 +57,8 @@ export interface MetaCanvasProps {
   readonly plain?: boolean;
   /** Lines as straight segments (`ZoomToggles`). */
   readonly straight?: boolean;
+  /** In the Depoked mode, how far depoking has gone (`DepokeStep`); left out, stable. */
+  readonly depokeStep?: DepokeStep;
   readonly follow: boolean;
   readonly onFollow: (on: boolean) => void;
   readonly viewRef?: MutableRefObject<MetaView | null>;
@@ -68,7 +71,7 @@ export interface MetaCanvasProps {
 
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
-export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
+export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, depokeStep = STABLE, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -147,7 +150,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
   }, [rule, combo, placeKey, lineKey]);
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
-  useEffect(() => { own.current?.setDepoke(depoke); }, [depoke]);
+  useEffect(() => { own.current?.setDepoke(depoke, depokeStep); }, [depoke, depokeStep.iteration, depokeStep.top]);
   useEffect(() => { own.current?.setPlain(plain); }, [plain]);
   useEffect(() => { own.current?.setStraight(straight); }, [straight]);
 
