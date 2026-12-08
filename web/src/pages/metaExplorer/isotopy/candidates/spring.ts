@@ -248,7 +248,6 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
   // stable step for springs of stiffness EA / seg between masses seg
   const w2 = (4 * ea) / (meanSeg * meanSeg);
   const dtMax = 0.5 / Math.sqrt(w2);
-  if (process.env.SPRING_LOG) console.error(`lmax=${lmax} c=${c} meanSeg=${meanSeg} gmin=${gmin} dhat=${dhat} dtMax=${dtMax} strs=${strs.length} pts=${strs.reduce((a, s) => a + s.n, 0)} springW2=${w2}`);
 
   const fadeAt = (s: number): number => 1 - smooth(s, 0, prm.fadeEnd);
   const live = (s: number): Str[] => (fadeAt(s) > 0 ? strs : strs.slice(0, ns));
@@ -265,7 +264,6 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
   const pull = (s: number): number => prm.attract * ea / meanSeg * smooth(s, prm.pullStart, 1);
 
   const baseScan = scanOf([], p.hex, dhat);
-  const prof = { build: 0, run: 0, chunk: 0 };
   const F = strs.map((s) => new Float64Array(2 * s.n));
   const force = (s: number, act: readonly Str[]): void => {
     for (const st of act) {
@@ -290,9 +288,7 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
         if (A > 0) for (let j = 1; j < st.n - 1; j++) { f[2 * j] += A * (st.target[2 * j] - st.x[2 * j]); f[2 * j + 1] += A * (st.target[2 * j + 1] - st.x[2 * j + 1]); }
       }
     }
-    const T0 = performance.now();
     const sc = scanOf(act, p.hex, dhat, baseScan);
-    const T1 = performance.now();
     sc.run(dhat, (si, q, g, d, u, cx, cy) => {
       const a = act[si], ia = strs.indexOf(a), fa = F[ia];
       const r = d / dhat, bp = -2 * (d - dhat) * Math.log(r) - ((d - dhat) ** 2) / d;
@@ -306,7 +302,6 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
       }
       return false;
     });
-    prof.build += T1 - T0; prof.run += performance.now() - T1;
   };
 
   const stepFor = (h: number, s0: number, act: readonly Str[]): void => {
@@ -338,10 +333,8 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
   const states: State[] = [{ s: 0, pics: pics(), fade: 1 }];
   let s = 0, h = prm.chunk, chunks = 0, rejected = 0, stuck: number | null = null, substeps = 0;
   let scale = 1;
-  let why: unknown = null;
   while (s < 1 - 1e-12) {
     const step = Math.min(h, 1 - s);
-    if (process.env.SPRING_LOG && (chunks + rejected) % Number(process.env.SPRING_LOG) === 0) console.error(`s=${s.toFixed(4)} h=${h.toExponential(2)} chunks=${chunks} rej=${rejected} nsub=${Math.ceil(step / dtMax)}`);
     const act = live(s);
     const before = snap(), P = pics();
     stepFor(step * 1, s, act);
@@ -351,13 +344,11 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
       ...strs.map((_, i) => ({ from: P[i], to: Q[i] })).filter((_, i) => i < ns || fadeAt(s) > 0),
       ...hexFixed,
     ]);
-    prof.chunk += 1;
     let near = Infinity;
-    if (!hit) { const sc = scanOf(live(s + step), p.hex, floor); sc.run(floor, (si, q, g, d) => { if (d < near) { near = d; why = { si, q, g, d }; } return d < floor; }); }
-    if (hit) why = { hit };
+    if (!hit) { const sc = scanOf(live(s + step), p.hex, floor); sc.run(floor, (_si, _q, _g, d) => { if (d < near) near = d; return d < floor; }); }
     if (hit || near < floor) {
       restore(before); rejected++; scale /= 2; h = step / 2;
-      if (h < 1e-9) { stuck = s; if (process.env.SPRING_LOG) console.error('stuck', JSON.stringify(why)); break; }
+      if (h < 1e-9) { stuck = s; break; }
       continue;
     }
     s += step; chunks++;

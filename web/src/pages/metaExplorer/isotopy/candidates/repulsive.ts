@@ -204,7 +204,6 @@ export interface Flow {
   readonly steps: number; readonly rejected: number;
   readonly radius: number;
   readonly endOk: boolean;
-  readonly why: unknown;
 }
 
 export function runRepulsive(p: Prob, prm: Params): Flow {
@@ -221,8 +220,8 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
     area = 2.598 * r * r;
   }
   const R = prm.radius * (area / total);
-  let P = p.W.map((w) => Float64Array.from(w));
-  let L = p.loops.map((l) => Float64Array.from(l.mesh));
+  let P: Float64Array[] = p.W.map((w) => Float64Array.from(w));
+  let L: Float64Array[] = p.loops.map((l) => Float64Array.from(l.mesh));
   const loopsVisible = (r: number): boolean => r < FADE_END;
   const rho: number[] = [0], pics: Float64Array[][] = [P.map((x) => Float64Array.from(x))], loopPics: Float64Array[][] = [L.map((x) => Float64Array.from(x))];
   const pt = [0, 0];
@@ -233,9 +232,7 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
     return f;
   };
   let endSteps = 0, floor = 0, nearMin = Infinity;
-  let why: unknown = null;
   for (;;) {
-    if (process.env.STOP_R && r > Number(process.env.STOP_R)) break;
     const rc = Math.min(r, 1);
     const kap = smooth(rc, 0.55, 0.95);
     const att = prm.pull0 + prm.pull1 * rc * rc;
@@ -289,20 +286,18 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
         let lo = Infinity;
         for (const a of rn) for (let j = 0; j < a.length; j++) lo = Math.min(lo, a[j]);
         if (floor === 0) floor = prm.floor * lo;
-        if (process.env.DBG && h < 1e-8) { let m2 = Infinity, md = 0, wi = -1, wj = -1; Q.forEach((q, i) => { for (let j = 2; j < q.length - 2; j++) { const dd = Math.abs(q[j] - P[i][j]); if (dd > md) md = dd; } }); const nr = repulsion(visible ? [...Q, ...QL] : Q, p.hex, R, prm.power, 0).near; nr.forEach((a, i) => a.forEach((v, j) => { if (v < m2) { m2 = v; wi = i; wj = j; } })); console.log("lo", lo, "maxmove", md, "worst", wi, wj, m2, "P near", nearMin, visible); }
         if (lo < floor && lo < nearMin) hit = { t: 0, line: -1, point: -1, onLine: -1, segment: -1 };
       }
       if (!hit) {
         P = Q; if (visible) L = QL;
         r += h; steps++;
-        if (process.env.DBG && steps % 10 === 0) console.log("step", steps, "r", r.toFixed(4), "h", h, "rss", Math.round(process.memoryUsage().rss / 1e6), "rej", rejected);
         rho.push(Math.min(r, 1)); pics.push(P.map((x) => Float64Array.from(x))); loopPics.push(L.map((x) => Float64Array.from(x)));
         h = Math.min(prm.maxStep, h * 1.4);
         break;
       }
       rejected++;
       h /= 2;
-      if (h < 1e-9) { stuck = r; why = null; break; }
+      if (h < 1e-9) { stuck = r; break; }
     }
     if (stuck !== null) break;
     if (r >= 1) {
@@ -314,7 +309,7 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
   }
   const last = P;
   const endOk = firstContact([...last.map((f, i) => ({ from: f, to: p.M[i] })), ...p.hex.map((x) => ({ from: x, to: x }))]) === null;
-  return { rho, pics, loopPics, stuck, steps, rejected, radius: R, endOk, why };
+  return { rho, pics, loopPics, stuck, steps, rejected, radius: R, endOk };
 }
 
 export const lastNote: { value: { flow: Flow | null } } = { value: { flow: null } };
@@ -376,4 +371,4 @@ export function buildWith(c: MorphCluster, prm: Params): Motion {
   return { name: 'repulsive', times, strands, loops, outline, fade };
 }
 
-export function build(c: MorphCluster): Motion { return buildWith(c, { ...DEFAULTS, ...JSON.parse(process.env.REP_PARAMS ?? "{}") }); }
+export function build(c: MorphCluster): Motion { return buildWith(c, DEFAULTS); }
