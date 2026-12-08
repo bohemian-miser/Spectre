@@ -22,18 +22,16 @@
  * (`address.ts`), so the tile count does not enter.
  */
 import { HEX_TYPES, type HexType } from '../../core';
-import { baseState, compose, sameBorder, sameState, type Composition, type State } from '../../pages/period/period';
+import { baseState, compose, sameBorder, sameState, type Border, type Composition, type State } from '../../pages/period/period';
 import { findMatch, linesAt, lineKey } from '../../pages/strongHarmonics/lines';
-import { chainNode, chainOf, childOf, linkOf, nodeKey, parentOf, type Chain, type ChainSpec, type Node } from '../../pages/metaExplorer/address';
+import { across, chainNode, chainOf, childOf, linkOf, nodeKey, parentOf, type Chain, type ChainSpec, type Node } from '../../pages/metaExplorer/address';
 import { chainThrough, canonicalSim, hexagonInCluster, internal, linksAbove, simAfter } from '../../pages/metaExplorer/canonical';
-import { cycleFrom } from '../../pages/metaExplorer/view/circuitName';
 import { next, type Line, type StrandSource } from '../../pages/metaExplorer/follow';
 import { IDENTITY, SQRT3_2, compose as composeMotion, crossingOn, edgeEnds, fx, fy, inwardNormal, mod6, type Motion } from '../../pages/metaExplorer/lattice';
 import { clusterShape, handAt, simInverse, type Sim } from '../../pages/metaExplorer/shape';
 import { lineShape, sidesApart } from '../../pages/metaExplorer/curves';
-import { depokedLevels, depokedLines, type DepokedLevels } from './depoke';
-import { depokedTiles, NeighbourDependent } from './tileCount';
-import { Depoked } from './depokedLevels';
+import { depokeAll, depokedLevels, depokedLines, type DepokedLevels, type WholeStep } from './depoke';
+import { circuitTilesInTiling, type Tiling } from './tileCount';
 import { Borders } from './borders';
 import { up } from './climb';
 
@@ -63,37 +61,55 @@ export function nodeFromSlots(chain: Chain, level: number, slots: readonly numbe
   return n;
 }
 
-/** One picture of the circuit: its lines of one level, in order round it. */
+/** One picture of the circuit: its pieces at one level, in order round it. */
 export interface Depth {
-  /** The level of the lines; −1 for the tiles' own lines (whose `Line.level` is 0). */
+  /** The level of its depoked lines; −1 for the tiles' own lines. */
   readonly level: number;
-  readonly lines: readonly Line[];
-  /** By line: the line of the depth above it is part of (0 at the first depth). */
+  readonly pieces: readonly Piece[];
+  /** By piece: the piece of the depth above it is part of (0 at the first depth). */
   readonly parent: Int32Array;
 }
 
-/** A line of the circuit at its own level: −1 for a tile's own line (whose `Line.level` is 0). */
-export interface Piece { readonly line: Line; readonly level: number }
+/**
+ * A line of the circuit at its own level: −1 for a tile's own line (whose
+ * `Line.level` is 0). `composed`: a line of the composed metatile of its
+ * level (border positions of `step` of the level below), which the
+ * depoked metatile gave up; the walk puts it back where two neighbours gave
+ * up turns that share a crossing.
+ */
+export interface Piece { readonly line: Line; readonly level: number; readonly composed?: boolean; readonly put?: Put }
 
-/** The level-(l − 1) line a depoked level-l line starts with, walked the same way. */
-function firstChild(d: Depoked, line: Line, chain: Chain, comp: Composition): Line {
-  const L = line.level - 1;
-  const at = d.above(L, line.node.type).at[line.a];
-  const state = d.state(L);
-  for (const r of comp.routes) {
-    if (r.from !== at && r.to !== at) continue;
-    const e = r.from === at ? r.enters[0] : r.enters[r.enters.length - 1];
-    const node = childOf(chain, line.level, line.node, e.slot)!;
-    const mate = state[node.type].mate[e.pos];
-    return r.from === at ? { level: L, node, a: e.pos, b: mate } : { level: L, node, a: mate, b: e.pos };
-  }
-  throw new Error(`no route of the composed ${line.node.type} at level ${line.level} ends at ${at}`);
+/**
+ * A run of pieces a step put back between two depoked lines of `level`, and
+ * their children. The library counts each given-up turn in the depoked line
+ * through the crossing kept beside it (`tileCount.ts`): the first turn of
+ * the run in the line before it (`side` −1), the last in the line after
+ * (+1). While that line is drawn, the turn's tiles are already in its count.
+ */
+export interface Put { readonly level: number; readonly id: number; readonly side: -1 | 0 | 1 }
+
+/** How a type's composed metatile of a level becomes its depoked one: positions each way, and which composed crossings were taken off. */
+interface Above {
+  readonly composed: Border;
+  /** By depoked position: the composed one. */
+  readonly at: Int32Array;
+  /** By composed position: the depoked one, −1 for a crossing taken off. */
+  readonly rank: Int32Array;
+}
+
+function aboveOf(composed: Border, steps: readonly WholeStep[], type: HexType): Above {
+  let at = Int32Array.from({ length: composed.mate.length }, (_, p) => p);
+  for (const s of steps) at = s.types[type].from.map((q) => at[q]);
+  const rank = new Int32Array(composed.mate.length).fill(-1);
+  at.forEach((c, d) => { rank[c] = d; });
+  return { composed, at, rank };
 }
 
 const sameLine = (x: Line, y: Line): boolean => x.a === y.a && x.b === y.b && x.node.up.length === y.node.up.length && nodeKey(x.node) === nodeKey(y.node);
 const reversed = (l: Line): Line => ({ level: l.level, node: l.node, a: l.b, b: l.a });
+const offsetsOf = (perEdge: readonly number[]): number[] => { const o = [0]; for (const m of perEdge) o.push(o[o.length - 1] + m); return o; };
 
-/** Lines walked between checks for a cancel. */
+/** Pieces walked between checks for a cancel. */
 const SLICE = 4096;
 
 /**
@@ -105,12 +121,13 @@ const SLICE = 4096;
 export class CircuitExpansion {
   readonly chain: Chain;
   readonly stack: DepokedLevels;
-  readonly depoked: Depoked;
   /** The level the first depth is at: one below the level the circuit closes at. */
   readonly top: number;
   readonly first: Depth;
   private readonly comps = new Map<string, Composition>();
+  private readonly aboves = new Map<string, Above>();
   private readonly base: State;
+  private readonly baseSteps: readonly WholeStep[];
   private readonly placer: Placer;
   private readonly full = new Map<HexType, Int32Array>();
 
@@ -119,29 +136,36 @@ export class CircuitExpansion {
     const start = nodeFromSlots(chain0, ref.level, ref.node);
     this.chain = chainThrough(chain0, ref.level, start);
     this.stack = depokedLevels(ref.rule, ref.combo);
-    this.depoked = new Depoked(ref.rule, ref.combo);
     this.base = baseState([...ref.rule], [...ref.combo].map(Number));
+    this.baseSteps = depokeAll(this.base).steps;
     this.top = ref.level;
-    const state = this.stack.state(ref.level);
     const node = chainNode(this.chain, ref.level);
-    const mate = state[node.type].mate[ref.a];
+    const mate = this.stack.state(ref.level)[node.type].mate[ref.a];
     if (mate === undefined) throw new Error(`a ${node.type} at level ${ref.level} has no border position ${ref.a}`);
-    const lines = cycleFrom(this.source(), { level: ref.level, node, a: ref.a, b: mate }, Infinity);
-    if (!lines) throw new Error('the line does not close');
-    this.first = { level: ref.level, lines, parent: new Int32Array(lines.length) };
+    const first: Line = { level: ref.level, node, a: ref.a, b: mate };
+    const pieces: Piece[] = [];
+    for (let line = first; ;) {
+      pieces.push({ line, level: ref.level });
+      const s = this.stepTagged(line);
+      pieces.push(...s.put);
+      line = s.next;
+      if (sameLine(line, first)) break;
+    }
+    this.first = { level: ref.level, pieces, parent: new Int32Array(pieces.length) };
     this.placer = new Placer(this.chain, ref.level);
   }
 
-  /** The first depth's lines as pieces. */
-  firstPieces(): Piece[] { return this.first.lines.map((line) => ({ line, level: this.top })); }
+  /** The first depth's pieces. */
+  firstPieces(): Piece[] { return [...this.first.pieces]; }
 
-  /** What `next` walks: the depoked borders, or the tiles' own (`raw`, whose lines are of level 0). */
-  private source(raw = false): StrandSource {
-    return {
-      chain: this.chain,
-      borders: { state: (l: number) => (raw ? this.base : this.stack.state(l)), composition: () => { throw new Error('not read'); } } as unknown as StrandSource['borders'],
-      lines: () => { throw new Error('not read'); },
-    };
+  /** The composed metatiles of a level: `step` of the depoked level below; at level 0 the tiles. */
+  composedState(q: number): State { return q === 0 ? this.base : this.stack.composed(q - 1).state; }
+
+  private above(q: number, T: HexType): Above {
+    const k = `${q}.${T}`;
+    let a = this.aboves.get(k);
+    if (!a) this.aboves.set(k, (a = aboveOf(this.composedState(q)[T], q === 0 ? this.baseSteps : this.stack.build(q), T)));
+    return a;
   }
 
   private composition(L: number, T: HexType): Composition {
@@ -151,84 +175,154 @@ export class CircuitExpansion {
     return c;
   }
 
-  /** The line one level down that a piece's line starts with, walked the same way: a depoked line, or below level 0 a tile's own. */
+  /**
+   * From the end of a depoked line, across the edge to the depoked line the
+   * strand goes on in. Where the crossing it meets was taken off on the far
+   * side (an edge class that meets itself, both types giving up the turns
+   * beside a shared crossing), the strand runs through those turns first:
+   * they are `put` back as composed pieces, tiles' own lines at level 0.
+   */
+  private stepRaw(line: Line): { put: Piece[]; next: Line } {
+    const q = line.level, put: Piece[] = [];
+    let X = line.node, c = this.above(q, X.type).at[line.b];
+    for (let guard = 0; guard < 1_000_000; guard++) {
+      const ax = this.above(q, X.type), o = offsetsOf(ax.composed.perEdge);
+      let j = 0;
+      while (c >= o[j + 1]) j++;
+      const nb = across(this.chain, q, X, j);
+      if (!nb) throw new Error('the walk left the tiling');
+      const ay = this.above(q, nb.node.type);
+      const cy = offsetsOf(ay.composed.perEdge)[nb.edge] + (ax.composed.perEdge[j] - 1 - (c - o[j]));
+      const d = ay.rank[cy];
+      if (d >= 0) return { put, next: { level: q, node: nb.node, a: d, b: this.stack.state(q)[nb.node.type].mate[d] } };
+      const e = ay.composed.mate[cy], l: Line = { level: q, node: nb.node, a: cy, b: e };
+      put.push(q === 0 ? { line: l, level: -1 } : { line: l, level: q, composed: true });
+      X = nb.node;
+      c = e;
+    }
+    throw new Error('the strand does not come back to a crossing kept');
+  }
+
+  private puts = 0;
+
+  /** `stepRaw`, with the pieces put back tagged by the line that counts them. */
+  private stepTagged(line: Line): { put: Piece[]; next: Line } {
+    const s = this.stepRaw(line), id = ++this.puts, n = s.put.length;
+    return { next: s.next, put: s.put.map((p, k) => ({ ...p, put: { level: line.level, id, side: k === 0 ? -1 : k === n - 1 ? 1 : 0 } })) };
+  }
+
+  /** The line one level down that a piece starts with, walked the same way. */
   private firstBelow(p: Piece): Line {
     const l = p.line;
-    if (p.level > 0) return firstChild(this.depoked, l, this.chain, this.composition(l.level - 1, l.node.type));
-    let at = this.full.get(l.node.type);
-    if (!at) this.full.set(l.node.type, (at = depokedLines(this.ref.rule, this.ref.combo, 0, l.node.type).at));
-    const a = at[l.a];
-    return { level: 0, node: l.node, a, b: this.base[l.node.type].mate[a] };
+    if (p.level === 0) {
+      let at = this.full.get(l.node.type);
+      if (!at) this.full.set(l.node.type, (at = depokedLines(this.ref.rule, this.ref.combo, 0, l.node.type).at));
+      const a = at[l.a];
+      return { level: 0, node: l.node, a, b: this.base[l.node.type].mate[a] };
+    }
+    const L = p.level - 1, T = l.node.type;
+    const at = p.composed ? l.a : this.above(p.level, T).at[l.a];
+    const state = this.stack.state(L);
+    for (const r of this.composition(L, T).routes) {
+      if (r.from !== at && r.to !== at) continue;
+      const e = r.from === at ? r.enters[0] : r.enters[r.enters.length - 1];
+      const node = childOf(this.chain, p.level, l.node, e.slot)!;
+      const mate = state[node.type].mate[e.pos];
+      return r.from === at ? { level: L, node, a: e.pos, b: mate } : { level: L, node, a: mate, b: e.pos };
+    }
+    throw new Error(`no route of the composed ${T} at level ${p.level} ends at ${at}`);
   }
 
   /**
-   * The lines one level down that a piece is made of, in order: the walk
+   * The pieces one level down that a piece is made of, in order: the walk
    * from the line it starts with to the line it ends with (the first of it
    * walked backwards). Where it was joined through a pair taken off, the
    * walk goes through the neighbour's lines that held the turn.
    */
   children(p: Piece): Piece[] {
     if (p.level < 0) throw new Error('a tile line has no lines below');
-    const raw = p.level === 0, level = p.level - 1;
-    const first = this.firstBelow(p), last = reversed(this.firstBelow({ line: reversed(p.line), level: p.level }));
-    const src = this.source(raw);
+    const level = p.level - 1;
+    const first = this.firstBelow(p), last = reversed(this.firstBelow({ ...p, line: reversed(p.line) }));
     const out: Piece[] = [{ line: first, level }];
+    const done = (): Piece[] => (p.put ? out.map((c) => ({ ...c, put: c.put ?? p.put })) : out);
+    if (level < 0) {
+      // the tiles' own lines: nothing is taken off between tiles
+      const src = { chain: this.chain, borders: { state: () => this.base }, lines: () => { throw new Error('not read'); } } as unknown as StrandSource;
+      for (let line = first; !sameLine(line, last);) {
+        const n = next(src, line);
+        if (!n) throw new Error('the walk left the tiling');
+        line = n;
+        out.push({ line, level });
+      }
+      return done();
+    }
     for (let line = first; !sameLine(line, last);) {
-      const n = next(src, line);
-      if (!n) throw new Error('the walk left the tiling');
-      line = n;
+      const s = this.stepTagged(line);
+      out.push(...s.put);
+      line = s.next;
       out.push({ line, level });
     }
-    return out;
+    return done();
   }
 
   /**
-   * Every line of a depth taken one level down, each line's run in turn.
-   * `stop` is asked every few thousand lines with the count so far; true
+   * Every piece of a depth taken one level down, each one's run in turn.
+   * `stop` is asked every few thousand pieces with the count so far; true
    * abandons the walk (null).
    */
   async expand(depth: Depth, stop: (walked: number) => boolean | Promise<boolean> = () => false): Promise<Depth | null> {
     if (depth.level < 0) throw new Error('the tiles have no lines below');
-    const lines: Line[] = [], parent: number[] = [];
+    const pieces: Piece[] = [], parent: number[] = [];
     let mark = SLICE;
-    for (let i = 0; i < depth.lines.length; i++) {
-      for (const c of this.children({ line: depth.lines[i], level: depth.level })) { lines.push(c.line); parent.push(i); }
-      if (lines.length >= mark) { mark += SLICE; if (await stop(lines.length)) return null; }
+    for (let i = 0; i < depth.pieces.length; i++) {
+      const p = depth.pieces[i];
+      // a tile's own line put back at level 0 stays as it is
+      for (const c of p.level < 0 ? [p] : this.children(p)) { pieces.push(c); parent.push(i); }
+      if (pieces.length >= mark) { mark += SLICE; if (await stop(pieces.length)) return null; }
     }
-    return { level: depth.level - 1, lines, parent: Int32Array.from(parent) };
+    return { level: depth.level - 1, pieces, parent: Int32Array.from(parent) };
   }
 
   /**
-   * The circuit's tiles, exact: each line's count at the first depth
-   * (`depokedTiles`), summed once round. Null where the counts depend on
-   * what lies across a pair.
+   * The circuit's tiles, exact: its first depth's pieces once round, counted
+   * in this tiling (`circuitTilesInTiling`), so a turn a line takes in is
+   * counted in the supertile that lies across here.
    */
-  tiles(): bigint | null {
-    const t = this.lineTiles(this.first);
-    return t && t.reduce((s, x) => s + x, 0n);
+  tiles(): bigint { return this.tilesOf(this.first.pieces); }
+
+  /**
+   * The tiles of each piece of the circuit, in order round it, counted in
+   * this tiling: a tile's own line is one, a depoked line its count with
+   * the real neighbours (`circuitTilesInTiling`), a composed piece its
+   * children's; a piece put back is none while the line that counts it is
+   * drawn (`Put`).
+   */
+  pieceCounts(pieces: readonly Piece[]): bigint[] {
+    const chain = this.chain, n = pieces.length;
+    const tiling: Tiling<Node> = {
+      key: nodeKey,
+      type: (m) => m.type,
+      across: (level, m, j) => across(chain, level, m, j),
+      child: (level, m, slot) => childOf(chain, level, m, slot)!,
+    };
+    const absorbed = (k: number): boolean => {
+      const put = pieces[k].put;
+      if (!put || put.side === 0) return false;
+      let i = k;
+      do i = (i + put.side + n) % n; while (pieces[i].put?.id === put.id && i !== k);
+      const by = pieces[i];
+      return !by.composed && by.level === put.level;
+    };
+    return pieces.map((p, k) => {
+      if (absorbed(k)) return 0n;
+      if (p.level < 0) return 1n;
+      if (p.composed) return this.pieceCounts(this.children(p).map((c) => ({ ...c, put: undefined }))).reduce((x, y) => x + y, 0n);
+      return circuitTilesInTiling(this.ref.rule, this.ref.combo, tiling, [{ level: p.level, node: p.line.node, pos: p.line.a }]);
+    });
   }
 
-  /** The tile count of a piece: `depokedTiles` of its level, 1 for a tile's own line; null where the counts depend on a neighbour. */
-  pieceTiles(p: Piece): bigint | null {
-    if (p.level < 0) return 1n;
-    try {
-      return depokedTiles(this.ref.rule, this.ref.combo, p.level)[p.line.node.type][p.line.a];
-    } catch (e) {
-      if (e instanceof NeighbourDependent) return null;
-      throw e;
-    }
-  }
-
-  /** The tile count of each line of a depth. */
-  lineTiles(depth: Depth): bigint[] | null {
-    const out: bigint[] = [];
-    for (const line of depth.lines) {
-      const t = this.pieceTiles({ line, level: depth.level });
-      if (t === null) return null;
-      out.push(t);
-    }
-    return out;
-  }
+  /** The tiles of the whole circuit drawn as these pieces. */
+  tilesOf(pieces: readonly Piece[]): bigint { return this.pieceCounts(pieces).reduce((x, y) => x + y, 0n); }
 
   /** The border state a level's lines are lines of; −1: the tiles' own. */
   state(level: number): State { return level < 0 ? this.base : this.stack.state(level); }
@@ -245,9 +339,9 @@ export class CircuitExpansion {
     const P = [0, 0], Q = [0, 0];
     const offs = new Map<string, number[]>();
     pieces.forEach((p, k) => {
-      const l = p.line, level = Math.max(0, p.level), hand = handAt(level), state = this.state(p.level);
+      const l = p.line, level = Math.max(0, p.level), hand = handAt(level), state = p.composed ? this.composedState(p.level) : this.state(p.level);
       const toWorld = this.placer.frame(level);
-      const ok = `${p.level}.${l.node.type}`;
+      const ok = `${p.level}.${p.composed ? 1 : 0}.${l.node.type}`;
       let o = offs.get(ok);
       if (!o) { o = [0]; for (const m of state[l.node.type].perEdge) o.push(o[o.length - 1] + m); offs.set(ok, o); }
       const at = this.placer.at(level, l.node), perEdge = state[l.node.type].perEdge;
@@ -274,8 +368,10 @@ export class CircuitExpansion {
     const n = pieces.length;
     for (let k = 0; k < n; k++) {
       const m = (k + 1) % n;
-      if (pieces[k].level === pieces[m].level) continue;
-      const [coarse, end, fine, fend] = pieces[k].level > pieces[m].level ? [k, 6, m, 0] : [m, 0, k, 6];
+      // a composed piece is finer than a depoked one of its level
+      const rank = (p: Piece): number => 2 * p.level + (p.composed ? 0 : 1);
+      if (rank(pieces[k]) === rank(pieces[m])) continue;
+      const [coarse, end, fine, fend] = rank(pieces[k]) > rank(pieces[m]) ? [k, 6, m, 0] : [m, 0, k, 6];
       const dx = out[8 * fine + fend] - out[8 * coarse + end], dy = out[8 * fine + fend + 1] - out[8 * coarse + end + 1];
       const ctl = end === 6 ? 4 : 2;
       out[8 * coarse + end] += dx; out[8 * coarse + end + 1] += dy;
@@ -284,8 +380,8 @@ export class CircuitExpansion {
     return out;
   }
 
-  /** The lines of a depth as cubics (`pieceCurves`). */
-  curves(depth: Depth): Float64Array { return this.pieceCurves(depth.lines.map((line) => ({ line, level: depth.level }))); }
+  /** The pieces of a depth as cubics (`pieceCurves`). */
+  curves(depth: Depth): Float64Array { return this.pieceCurves(depth.pieces); }
 
   /** The hexagon of a level-`level` node in the first depth's frame: six corners, x, y each. */
   hexagon(level: number, node: Node): number[] {
@@ -376,12 +472,13 @@ export function strongAt(states: (level: number) => State, k: number, used: Iter
   return findMatch(arr, k, lines, [], undefined, 400, identity) !== null;
 }
 
-/** The lines of a depth, each once: its supertile's type and the line's lower border position. */
-export function linesUsed(depth: Depth): { type: HexType; low: number }[] {
+/** The depoked lines of some pieces, each once: its supertile's type and the line's lower border position. Composed pieces are left out. */
+export function linesUsed(pieces: readonly Piece[]): { type: HexType; low: number }[] {
   const seen = new Map<string, { type: HexType; low: number }>();
-  for (const l of depth.lines) {
-    const low = Math.min(l.a, l.b), key = `${l.node.type}|${low}`;
-    if (!seen.has(key)) seen.set(key, { type: l.node.type, low });
+  for (const p of pieces) {
+    if (p.composed) continue;
+    const low = Math.min(p.line.a, p.line.b), key = `${p.line.node.type}|${low}`;
+    if (!seen.has(key)) seen.set(key, { type: p.line.node.type, low });
   }
   return [...seen.values()];
 }
@@ -396,9 +493,9 @@ export function fullLinesUsed(x: CircuitExpansion, tiles: Depth): { readonly bor
   if (tiles.level !== -1) throw new Error('climbed from the tiles only');
   const borders = new Borders(x.ref.rule, x.ref.combo);
   const levels: { type: HexType; low: number }[][] = [];
-  let lines: Line[] = tiles.lines.map((l) => ({ ...l }));
+  let lines: Line[] = tiles.pieces.map((p) => ({ ...p.line }));
   for (let level = 0; ; level++) {
-    levels.push(linesUsed({ level, lines, parent: new Int32Array(0) }));
+    levels.push(linesUsed(lines.map((line) => ({ line, level }))));
     const above: Line[] = [];
     for (const l of lines) {
       const u = up(borders, level, l.node.type, l.a, linkOf(x.chain, level, l.node));

@@ -72,7 +72,7 @@ function Thumb({ shape }: { shape: Float32Array }): JSX.Element {
 export default function CircuitPage(): JSX.Element {
   const ref = useMemo(() => readCircuit(window.location.search), []);
   const [steps, setSteps] = useState<StepView[]>([]);
-  const [tiles, setTiles] = useState<string | null | undefined>(undefined);
+  const [tiles, setTiles] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState<{ id: number; walked: number } | null>(null);
   const [auto, setAuto] = useState(false);
   const [status, setStatus] = useState<string>('');
@@ -351,8 +351,8 @@ export default function CircuitPage(): JSX.Element {
       <dl className="cv-stats">
         <div><dt>Level</dt><dd data-testid="cv-level" data-level={last?.low ?? ''} data-high={last?.high ?? ''}>{last ? levelsName(last) : '…'}</dd></div>
         <div><dt>Segments</dt><dd data-testid="cv-segments" data-n={last?.lines ?? ''}>{last ? num(last.lines) : '…'}</dd></div>
-        <div><dt>Tiles</dt><dd data-testid="cv-tiles" data-n={tiles ?? ''}>{tiles === undefined ? '…' : tiles === null ? 'depends on neighbour' : BigInt(tiles).toLocaleString('en-US')}</dd></div>
-        <div><dt>Resolved to L0</dt><dd data-testid="cv-resolved" data-share={last?.resolved ?? ''}>{!last ? '…' : last.resolved === null ? 'depends on neighbour' : `${+(last.resolved * 100).toPrecision(4)}%`}</dd></div>
+        <div><dt>Tiles</dt><dd data-testid="cv-tiles" data-n={tiles ?? ''}>{tiles === undefined ? '…' : BigInt(tiles).toLocaleString('en-US')}</dd></div>
+        <div><dt>Resolved to L0</dt><dd data-testid="cv-resolved" data-share={last?.resolved ?? ''}>{!last ? '…' : `${+(last.resolved * 100).toPrecision(4)}%`}</dd></div>
       </dl>
       <section className="cv-harmonic">
         <p data-testid="cv-exact" data-from={from ?? ''}>
