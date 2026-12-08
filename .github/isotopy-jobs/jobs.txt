@@ -1,12 +1,13 @@
-# One job per line; see .github/workflows/isotopy-jobs.yml (run 3)
-flow-128 runner flow 128 010100000 1 2
-flow-258-2 runner flow 258 001010110 2 2
-flow-258-3-Gamma runner flow 258 001010110 3 3 Gamma
-flow-258-3-Psi runner flow 258 001010110 3 3 Psi
-anim-128-L1-Psi anim 128 010100000 1 Psi page,flow
-anim-128-L1-Theta anim 128 010100000 1 Theta page,flow
-anim-128-L2-Gamma anim 128 010100000 2 Gamma page,flow
-anim-128-L2-Pi anim 128 010100000 2 Pi page,flow
-anim-258-L2-Gamma anim 258 001010110 2 Gamma page,flow
-anim-258-L2-Delta anim 258 001010110 2 Delta page,flow
-anim-258-L3-Gamma anim 258 001010110 3 Gamma page,flow
+# One job per line; see .github/workflows/isotopy-jobs.yml (run 4: gallery, earlier motion)
+weights-128-L1-Psi anim 128 010100000 1 Psi page,weights
+weights-128-L2-Gamma anim 128 010100000 2 Gamma page,weights
+weights-258-L2-Gamma anim 258 001010110 2 Gamma page,weights
+weights-rows-a runner weights 128 010100000 1 1 Psi
+weights-rows-b runner weights 128 010100000 2 2 Gamma
+weights-rows-c runner weights 258 001010110 2 2 Gamma
+rematch-128-L1-Psi anim 128 010100000 1 Psi page,rematch
+rematch-128-L2-Gamma anim 128 010100000 2 Gamma page,rematch
+rematch-258-L2-Gamma anim 258 001010110 2 Gamma page,rematch
+rematch-rows-a runner rematch 128 010100000 1 1 Psi
+rematch-rows-b runner rematch 128 010100000 2 2 Gamma
+rematch-rows-c runner rematch 258 001010110 2 2 Gamma
