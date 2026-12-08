@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { HEX_TYPES, comboDigitsFromIndex, comboOptionCounts, edgeClass, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
 import { adjacencies } from '../../../pages/harmonicProof/adjacency';
-import { baseState, sameState, step, type State } from '../../../pages/period/period';
+import { sameState, step, type State } from '../../../pages/period/period';
 import { bundles, certainPokes, depokeAll, depokeStep, depokedLines, depokedState, depokeSteps, edgeClasses, removableOrbits } from '../depoke';
 import { crossings, depokeRow, type DepokeRow } from '../depokeReport';
 import { digits, fullStates, patch, tilesOf } from './patches';

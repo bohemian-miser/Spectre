@@ -1,7 +1,14 @@
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { HEX_TYPES, locateChildEdge, neighbourOf, type Address, type HexType } from '../../../core';
 import { adjacencies } from '../../../pages/harmonicProof/adjacency';
-import { sameState, step, type State } from '../../../pages/period/period';
+import { compose, sameState, step, type State } from '../../../pages/period/period';
+import { Borders } from '../borders';
+import { catalogue, verify } from '../catalogue';
+import { cornersRow, type CornersRow } from '../cornersReport';
+import { depokedCircuits } from '../tileCount';
 import { configName, cornerArcs, leastTurn, cornerClasses, cornerStep, inspectCorner, isCornerStep, rings, vertexAtlas, type CornerStep } from '../corners';
 import { depokeAll, depokeStep, depokedLevels, depokedLines, depokedState, depokeSteps, reduceAll, removableOrbits, type ReduceOptions, type WholeStep } from '../depoke';
 import { crossings } from '../depokeReport';
@@ -77,10 +84,11 @@ describe('the vertex atlas', () => {
     expect(new Set(atlas.flatMap((g) => g.map((c) => `${c.type}.${c.corner}`))).size).toBe(54);
   });
 
-  it('is the vertices of built supertiles at every level: three tiles at each, all 45 at levels 0 to 2 of a level-5 supertile, a subset above', () => {
+  it('is the vertices of built supertiles at every level: three tiles at each, all 45 at levels 0 and 1 of a level-5 supertile, 44 at level 2, a subset above', () => {
     const built = verticesBuilt(5);
     for (let k = 0; k < 5; k++) for (const g of built[k]) expect(names.has(g), `level ${k}: ${g}`).toBe(true);
-    for (let k = 0; k <= 2; k++) expect(built[k].size, `level ${k}`).toBe(45);
+    // the patch is too small to show every configuration at the higher levels
+    expect(built.map((b) => b.size).slice(0, 3)).toEqual([45, 45, 44]);
     expect(built[3].size).toBeGreaterThan(20);
     expect(built[4].size).toBeGreaterThan(0);
   });
@@ -176,26 +184,34 @@ describe('a corner step', () => {
     }
   });
 
-  it('ends in the same metatiles one ring at a time, and with corner steps before depoking', () => {
-    for (const opts of MODES) for (const [rule, combo, top] of CASES) for (const full of fullStates(rule, combo, top)) {
-      if (crossings(full) > 4000) continue;
-      const joins = opts.corners === 'rings';
-      const want = reduceAll(full, opts).state;
-      // one ring, then depoke, and again
-      let a = depokeAll(full).state;
-      for (let c = cornerStep(a, { joins, limit: 1 }); c; c = cornerStep(a, { joins, limit: 1 })) a = depokeAll(c.state).state;
-      expect(sameState(a, want), `${rule} ${combo} one ring at a time`).toBe(true);
-      // every ring first, then one depoke step, and again
-      let b = full;
-      for (;;) {
-        let moved = false;
-        for (let c = cornerStep(b, { joins }); c; c = cornerStep(b, { joins })) { b = c.state; moved = true; }
-        const d = depokeStep(b);
-        if (d) { b = d.state; moved = true; }
-        if (!moved) break;
-      }
-      expect(sameState(b, want), `${rule} ${combo} corners first`).toBe(true);
+  /** Every ring first, then one depoke step, and again, until neither moves. */
+  const cornersFirst = (full: State, joins: boolean): State => {
+    let b = full;
+    for (;;) {
+      let moved = false;
+      for (let c = cornerStep(b, { joins }); c; c = cornerStep(b, { joins })) { b = c.state; moved = true; }
+      const d = depokeStep(b);
+      if (d) { b = d.state; moved = true; }
+      if (!moved) return b;
     }
+  };
+
+  it('with circles only, ends in the same metatiles one ring at a time, with corner steps before depoking, and depoking from the other end', () => {
+    for (const [rule, combo, top] of CASES) for (const full of fullStates(rule, combo, top)) {
+      if (crossings(full) > 4000) continue;
+      const want = reduceAll(full, { corners: 'circles' }).state;
+      let a = depokeAll(full).state;
+      for (let c = cornerStep(a, { limit: 1 }); c; c = cornerStep(a, { limit: 1 })) a = depokeAll(c.state).state;
+      expect(sameState(a, want), `${rule} ${combo} one ring at a time`).toBe(true);
+      expect(sameState(cornersFirst(full, false), want), `${rule} ${combo} corners first`).toBe(true);
+      expect(sameState(reduceAll(full, { corners: 'circles', order: 'down' }).state, want)).toBe(true);
+    }
+  });
+
+  it('with joins the order matters: 023468 · 110000001 ends with 46 crossings depoking first and 38, 54 and 50 at levels 2 to 4 with corner steps first', () => {
+    const full = fullStates('023468', '110000001', 4);
+    expect([2, 3, 4].map((n) => crossings(reduceAll(full[n], { corners: 'rings' }).state))).toEqual([46, 46, 46]);
+    expect([2, 3, 4].map((n) => crossings(cornersFirst(full[n], true)))).toEqual([38, 54, 50]);
   });
 
   it('commutes with substitution: the reduced step of the reduced level below is the reduced level, after any number of steps', () => {
@@ -292,5 +308,144 @@ describe('the interface', () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('numbers of CORNERS.md', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const rows = readFileSync(resolve(here, 'corners.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as CornersRow);
+  const deep = !!process.env.CORNERS_DEEP;
+  const row = (rule: string, combo: string): CornersRow => rows.find((r) => r.rule === rule && r.combo === combo)!;
+
+  it('recomputes the saved rows (levels 0 to 4, full metatiles to 3; every level with CORNERS_DEEP=1)', () => {
+    for (const r of rows) {
+      const top = deep ? r.levels.length - 1 : 4;
+      const fullTop = deep ? r.levels.filter((l) => l.full !== null).length - 1 : 3;
+      const again = cornersRow(r.rule, r.combo, top, fullTop);
+      again.levels.forEach((l, n) => {
+        const saved = r.levels[n];
+        expect({ ...l, full: null, circles: { ...l.circles, fromFull: null }, rings: { ...l.rings, fromFull: null } }, `${r.rule} ${r.combo} level ${n}`)
+          .toEqual({ ...saved, full: null, circles: { ...saved.circles, fromFull: null }, rings: { ...saved.rings, fromFull: null } });
+        if (n <= fullTop) { expect(l.full).toBe(saved.full); expect(l.circles.fromFull).toBe(true); expect(l.rings.fromFull).toBe(true); }
+      });
+      if (deep) expect(again.repeat).toEqual(r.repeat);
+    }
+  });
+
+  it('every saved level is the same built from below and from its full metatiles', () => {
+    for (const r of rows) for (const l of r.levels) { expect(l.circles.fromFull).not.toBe(false); expect(l.rings.fromFull).not.toBe(false); }
+    expect(Math.max(...rows.map((r) => r.levels.filter((l) => l.full !== null).length - 1))).toBe(7);
+  });
+
+  it('023468 · 110000001 and 01234568 · 400420040 repeat with period 2 once circles are removed, to level 30', () => {
+    for (const [rule, combo, start, odd, even] of [['023468', '110000001', 3, 52, 60], ['01234568', '400420040', 2, 34, 20]] as const) {
+      const r = row(rule, combo);
+      expect(r.levels.length).toBe(31);
+      expect(r.repeat.depoked).toBeNull();
+      expect(r.repeat.circles).toEqual({ start, length: 2 });
+      for (const l of r.levels) {
+        if (l.level < start) continue;
+        expect(l.circles.crossings).toBe(l.level % 2 ? odd : even);
+        expect(l.circles.same2).toBe(l.level >= start + 2);
+        expect(l.circles.same1).toBe(false);
+      }
+      // depoked only, the crossings keep growing
+      expect(r.levels[30].depoked).toBeGreaterThan(r.levels[28].depoked);
+    }
+    expect(row('023468', '110000001').repeat.rings).toEqual({ start: 3, length: 2 });
+    for (const l of row('023468', '110000001').levels) if (l.level >= 2) expect(l.rings.crossings).toBe(46);
+    // in 01234568 no ring needs a join above the tiles
+    for (const l of row('01234568', '400420040').levels) if (l.level >= 1) { expect(l.rings.joins).toBe(0); expect(l.rings.crossings).toBe(l.circles.crossings); }
+  });
+
+  it('023468 · 110000001: the circles removed are 6 every second level, two sizes, both growing', () => {
+    const r = row('023468', '110000001');
+    for (const l of r.levels) {
+      if (l.level < 2) { expect(l.circles.circles).toBe(0); continue; }
+      expect(l.circles.circles).toBe(l.level % 2 ? 0 : 6);
+      if (l.level % 2) continue;
+      const sizes = [...new Set(l.circles.tiles!)].map(BigInt).sort((a, b) => (a < b ? -1 : 1));
+      expect(sizes.length).toBe(2);
+      if (l.level >= 4) for (const n of r.levels[l.level - 2].circles.tiles!) expect(sizes[0] > BigInt(n)).toBe(true);
+    }
+    expect(r.levels[2].circles.tiles).toEqual(['57', '57', '60', '60', '57', '60']);
+    // 01234568 · 400420040 has no counts: a turn taken in while depoking depends on the neighbour (tileCount.ts)
+    expect(row('01234568', '400420040').levels[1].circles.tiles).toBeNull();
+  });
+
+  it('128 · 010100000 and 15 · 000000000 have no ring at any level', () => {
+    for (const [rule, combo] of [['128', '010100000'], ['15', '000000000']] as const) for (const l of row(rule, combo).levels) {
+      expect(l.circles.rings).toBe(0);
+      expect(l.rings.rings).toBe(0);
+      expect(l.circles.crossings).toBe(l.depoked);
+    }
+  });
+
+  it('all 64 combinations of rule 258 still repeat with circles removed; 53 of them have no crossing left from level 3 at the latest', () => {
+    const all = rows.filter((r) => r.rule === '258');
+    expect(all.length).toBe(64);
+    const table = new Map<string, number>();
+    for (const r of all) {
+      expect(r.repeat.circles).not.toBeNull();
+      expect(r.repeat.circles!.start + r.repeat.circles!.length).toBeLessThanOrEqual(4);
+      const key = `${r.levels[11].depoked},${r.levels[12].depoked} -> ${r.levels[11].circles.crossings},${r.levels[12].circles.crossings} period ${r.repeat.circles!.length}`;
+      table.set(key, (table.get(key) ?? 0) + 1);
+    }
+    expect(Object.fromEntries(table)).toEqual({
+      '38,38 -> 0,0 period 1': 32,
+      '48,48 -> 28,28 period 1': 4,
+      '48,48 -> 28,28 period 2': 6,
+      '56,66 -> 36,46 period 2': 1,
+      '70,70 -> 0,0 period 1': 5,
+      '78,78 -> 0,0 period 1': 16,
+    });
+    const empty = all.filter((r) => r.levels[12].circles.crossings === 0);
+    expect(empty.length).toBe(53);
+    for (const r of empty) for (const l of r.levels) if (l.level >= 3) expect(l.circles.crossings).toBe(0);
+  });
+
+  it('a combination left with no crossing has only short strands: no line of the full metatiles of 258 · 000000000 passes more than 2 tiles, of 258 · 000010010 more than 7', () => {
+    for (const [combo, longest] of [['000000000', 2], ['000010010', 7]] as const) {
+      expect(row('258', combo).levels[12].circles.crossings).toBe(0);
+      const full = fullStates('258', combo, 6);
+      for (const n of [4, 5, 6]) expect(Math.max(...HEX_TYPES.map((T) => Math.max(...full[n][T].chords)))).toBe(longest);
+    }
+  });
+});
+
+describe('tile counts and the catalogue with circles removed', () => {
+  const R = [0, 2, 3, 4, 6, 8], combo = '110000001', opts: ReduceOptions = { corners: 'circles' };
+
+  it('every circle removed is a circuit of the full supertiles, of the same tile count', () => {
+    const sizes = new Set<bigint>();
+    let raw = fullStates('023468', combo, 0)[0];
+    for (let level = 1; level <= 6; level++) {
+      for (const T of HEX_TYPES) {
+        const c = compose(raw, T), typeOf = new Map(c.kids.map((k) => [k.slot, k.type]));
+        for (const w of c.circuits) sizes.add(w.reduce((a, e) => a + BigInt(raw[typeOf.get(e.slot)!].chords[e.pos]), 0n));
+      }
+      raw = step(raw).state;
+    }
+    let circles = 0;
+    for (let level = 0; level <= 4; level++) for (const c of depokedCircuits(R, combo, level, opts)) {
+      if (c.kind !== 'corners') continue;
+      circles++;
+      expect(c.round!.map((y) => y.type)).toContain(c.type);
+      expect(sizes, `level ${level}: ${c.tiles}`).toContain(c.tiles);
+    }
+    expect(circles).toBe(12);
+  });
+
+  it('023468 · 110000001 has a catalogue: the recurrence gives every circuit at every level, the circles round corners among them, checked six periods on', () => {
+    const borders = new Borders(R, combo, { depoked: true, corners: 'circles' });
+    for (let l = 1; !borders.repeat(); l++) borders.state(l);
+    const cat = catalogue(borders)!;
+    expect(cat.start).toBe(3);
+    expect(cat.period).toBe(2);
+    expect(cat.classes.filter((c) => c.kind === 'corners').length).toBe(6);
+    for (const c of cat.classes) if (c.kind === 'corners') expect(c.round).toBeDefined();
+    const top = cat.start + 6 * cat.period + 1;
+    borders.state(top);
+    expect(verify(borders, cat, top)).toBeNull();
   });
 });

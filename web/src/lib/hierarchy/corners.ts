@@ -12,25 +12,29 @@
  * the same list at every level.
  *
  * An **edge end** is one end of one edge of a type. Two edge ends that can
- * lie on each other where edges meet are of one **end class**; a crossing
- * at depth d of an end class is the (d + 1)-th crossing from that end, on
- * every edge of the class. A **corner class** is the corners joined through
- * configurations; it owns the end classes of its corners' edges.
+ * lie on each other where edges meet are of one **end class**. A **corner
+ * class** is the corners joined through configurations; it owns the end
+ * classes of its corners' edges, and every vertex of the tiling has the
+ * three corners of one configuration of one class.
  *
  * A **corner arc** of (T, c) is a line of T's metatile from edge c to edge
- * c + 1. A **ring** of a corner class is one crossing of each of its end
- * classes, such that in every configuration of the class at least two of
- * the three types have the corner arc between the ring's two crossings at
- * their corner. Where all three have it the three arcs are a closed
- * **circle** round the vertex. Where two have it, the strand goes round the
- * vertex through those two and comes back into the third: a poke round a
- * corner, and the third type's two lines there are joined when the ring is
- * taken off. With `joins: false` a ring needs all three arcs in every
- * configuration, so every vertex of the class has a circle.
+ * c + 1; the **innermost** one joins the last crossing of edge c to the
+ * first of edge c + 1. The **ring** of a corner class is the crossing
+ * nearest the vertex on every edge end of the class. It is a **circle
+ * ring** when every corner of the class has the innermost arc: then at
+ * every vertex of the class the three arcs are a closed circle, and taking
+ * the ring off removes those circles and nothing else. Once it is off, the
+ * next arcs in are innermost, so nested circles go one layer a step.
  *
- * `cornerStep` takes off every ring it finds, skipping one that shares a
- * crossing with one already chosen. `reduceAll` alternates depoking
- * (`depokeAll`) with corner steps until neither changes anything.
+ * With `joins` a ring is also taken off when, in every configuration, two
+ * of the three types have the arc: the strand goes round the vertex through
+ * those two and back into the third, whose two lines there are joined (a
+ * poke round a corner). That keeps every strand too, but the metatiles left
+ * then depend on the order of steps (CORNERS.md, T4), so it is not the
+ * default.
+ *
+ * `cornerStep` takes off every ring there is. `reduceWith` alternates
+ * depoking (`depokeAll`) with corner steps until neither changes anything.
  */
 import { HEX_TYPES, childType, edgeParts, gluedPairs, type HexType } from '../../core';
 import { adjacencies } from '../../pages/harmonicProof/adjacency';
@@ -155,22 +159,13 @@ export interface EdgeEnd { readonly type: HexType; readonly edge: number; readon
 export interface CornerClass {
   readonly corners: readonly Corner[];
   readonly configs: readonly VertexConfig[];
-  /** The class's end classes, each as its edge ends. A ring has one depth for each. */
+  /** The class's end classes, each as its edge ends. The ring is the crossing nearest the vertex on each. */
   readonly ends: readonly (readonly EdgeEnd[])[];
 }
 
-/** A class as the step uses it: everything by index. */
-interface Prepared {
-  readonly cls: CornerClass;
-  /** Per configuration: the three types and corners, and `X[i]`, the end class of the edge between tile i and tile i + 1. */
-  readonly cfg: readonly { readonly T: readonly HexType[]; readonly c: readonly number[]; readonly X: readonly number[] }[];
-  /** Per corner: the end class of the end of its edge c, and of the start of its edge c + 1. */
-  readonly corners: readonly { readonly T: HexType; readonly c: number; readonly inEnd: number; readonly outEnd: number }[];
-}
+let prepared: CornerClass[] | null = null;
 
-let prepared: Prepared[] | null = null;
-
-function prepare(): Prepared[] {
+function prepare(): CornerClass[] {
   if (prepared) return prepared;
   // end classes: the start of edge j of T lies on the end of edge jj of U when the two edges meet
   const endId = (T: HexType, j: number, end: 0 | 1): number => (HEX_TYPES.indexOf(T) * 6 + j) * 2 + end;
@@ -185,7 +180,7 @@ function prepare(): Prepared[] {
   const cfind = (x: number): number => { while (cup[x] !== x) x = cup[x] = cup[cup[x]]; return x; };
   const configs = vertexAtlas();
   for (const g of configs) { cup[cfind(cornerId(g[0]))] = cfind(cornerId(g[1])); cup[cfind(cornerId(g[1]))] = cfind(cornerId(g[2])); }
-  const out: Prepared[] = [];
+  const out: CornerClass[] = [];
   const roots = [...new Set(Array.from({ length: 54 }, (_, i) => cfind(i)))];
   for (const root of roots) {
     const corners = Array.from({ length: 54 }, (_, i) => i).filter((i) => cfind(i) === root).map(cornerOf);
@@ -198,21 +193,21 @@ function prepare(): Prepared[] {
       if (k === undefined) { k = ends.length; local.set(r, k); ends.push([]); }
       return k;
     };
-    const cs = corners.map((c) => ({ T: c.type, c: c.corner, inEnd: idx(c.type, c.corner, 1), outEnd: idx(c.type, (c.corner + 1) % 6, 0) }));
+    for (const c of corners) { idx(c.type, c.corner, 1); idx(c.type, (c.corner + 1) % 6, 0); }
     for (let e = 0; e < 108; e++) {
       const k = local.get(find(e));
       if (k !== undefined) ends[k].push({ type: HEX_TYPES[Math.floor(e / 12)], edge: Math.floor(e / 2) % 6, end: e % 2 ? 'end' : 'start' });
     }
-    const cfg = mine.map((g) => {
-      const X = g.map((c) => idx(c.type, (c.corner + 1) % 6, 0));
-      g.forEach((c, i) => { if (idx(g[(i + 1) % 3].type, g[(i + 1) % 3].corner, 1) !== X[i]) throw new Error(`${configName(g)}: the edges of a configuration do not meet`); });
-      return { T: g.map((c) => c.type), c: g.map((c) => c.corner), X };
+    // the start of edge c + 1 of each tile of a configuration lies on the end of edge c of the next
+    for (const g of mine) g.forEach((c, i) => {
+      const d = g[(i + 1) % 3];
+      if (idx(d.type, d.corner, 1) !== idx(c.type, (c.corner + 1) % 6, 0)) throw new Error(`${configName(g)}: the edges of a configuration do not meet`);
     });
-    out.push({ cls: { corners, configs: mine, ends }, cfg, corners: cs });
+    out.push({ corners, configs: mine, ends });
   }
   // an end class belongs to one corner class: every edge end is at a corner, and ends that meet are at one vertex
   const owner = new Map<number, number>();
-  out.forEach((p, k) => p.cls.ends.forEach((es) => es.forEach((e) => {
+  out.forEach((p, k) => p.ends.forEach((es) => es.forEach((e) => {
     const r = find(endId(e.type, e.edge, e.end === 'end' ? 1 : 0));
     if (owner.has(r) && owner.get(r) !== k) throw new Error('an end class in two corner classes');
     owner.set(r, k);
@@ -222,7 +217,7 @@ function prepare(): Prepared[] {
 
 /** The corner classes of the tiling. */
 export function cornerClasses(): readonly CornerClass[] {
-  return prepare().map((p) => p.cls);
+  return prepare();
 }
 
 const offsetsOf = (b: Border): number[] => {
@@ -232,9 +227,9 @@ const offsetsOf = (b: Border): number[] => {
 };
 
 /**
- * The corner arcs of corner c of a metatile, innermost first: each as its
- * crossing on edge c and on edge c + 1 (border positions) and how far each
- * is from the corner (0 for the crossing next to it).
+ * The corner arcs of corner c of a metatile, from the corner outwards: each
+ * as its crossing on edge c and on edge c + 1 (border positions) and how
+ * far each is from the corner (0 for the crossing next to it).
  */
 export function cornerArcs(b: Border, c: number): { readonly p: number; readonly q: number; readonly depth: readonly [number, number] }[] {
   const o = offsetsOf(b), c1 = (c + 1) % 6;
@@ -260,10 +255,8 @@ export interface CornerCase {
 /** A ring's two crossings taken off one corner of one type. Positions and lines are those of the metatile before the step. */
 export interface CornerRemoval {
   readonly corner: number;
-  /** The crossing on edge `corner` and the one on edge `corner + 1`. */
+  /** The last crossing of edge `corner` and the first of edge `corner + 1`. */
   readonly at: readonly [number, number];
-  /** How far each is from the corner. */
-  readonly depth: readonly [number, number];
   /** `arc`: the type's own corner arc is removed. `join`: its two lines there become one. */
   readonly kind: 'arc' | 'join';
   /** The lines ending at the two crossings, each by its lower border position; equal for an arc. */
@@ -294,7 +287,7 @@ export interface CornerStep extends WholeStep {
 }
 
 export interface CornerOptions {
-  /** Take a ring off where one of the three types has no arc and joins its two lines instead. Default true; false removes whole circles only. */
+  /** Also take a ring off where, in some configuration, one of the three types has no arc and joins its two lines instead. */
   readonly joins?: boolean;
   /** Remove at most this many rings. */
   readonly limit?: number;
@@ -302,96 +295,50 @@ export interface CornerOptions {
 
 type Offsets = Readonly<Record<HexType, number[]>>;
 
-/** The depth of every end class of the ring through one crossing, or null if the arcs do not lead round every configuration. */
-function ringThrough(state: State, offs: Offsets, k: Prepared, end: number, d: number): Int32Array | null {
-  const depth = new Int32Array(k.cls.ends.length).fill(-1);
-  depth[end] = d;
-  const queue = [end];
-  let left = depth.length - 1;
-  const set = (x: number, v: number): void => { if (depth[x] < 0) { depth[x] = v; left--; queue.push(x); } };
-  while (queue.length) {
-    const X = queue.pop()!;
-    for (const g of k.cfg) for (let i = 0; i < 3; i++) {
-      if (g.X[i] !== X) continue;
-      // tile i has the crossing at the start of its edge c + 1; an arc from it ends on its edge c
-      {
-        const b = state[g.T[i]], o = offs[g.T[i]], c = g.c[i], c1 = (c + 1) % 6;
-        if (depth[X] >= b.perEdge[c1]) return null;
-        const r = b.mate[o[c1] + depth[X]];
-        if (r >= o[c] && r < o[c + 1]) set(g.X[(i + 2) % 3], o[c + 1] - 1 - r);
-      }
-      // tile i + 1 has it at the end of its edge c; an arc from it ends on its edge c + 1
-      {
-        const j = (i + 1) % 3, b = state[g.T[j]], o = offs[g.T[j]], c = g.c[j], c1 = (c + 1) % 6;
-        if (depth[X] >= b.perEdge[c]) return null;
-        const r = b.mate[o[c + 1] - 1 - depth[X]];
-        if (r >= o[c1] && r < o[c1 + 1]) set(g.X[j], r - o[c1]);
-      }
-    }
-  }
-  return left === 0 ? depth : null;
-}
-
-/** The two crossings of a ring at one corner: on edge c, and on edge c + 1. Null when an edge has too few. */
-function ringAt(state: State, offs: Offsets, T: HexType, c: number, dIn: number, dOut: number): [number, number] | null {
+/** The ring's two crossings at one corner: the last of edge c and the first of edge c + 1. Null when either edge has none. */
+function ringAt(state: State, offs: Offsets, T: HexType, c: number): [number, number] | null {
   const b = state[T], o = offs[T], c1 = (c + 1) % 6;
-  if (dIn >= b.perEdge[c] || dOut >= b.perEdge[c1]) return null;
-  return [o[c + 1] - 1 - dIn, o[c1] + dOut];
+  if (!b.perEdge[c] || !b.perEdge[c1]) return null;
+  return [o[c + 1] - 1, o[c1]];
 }
 
-function casesOf(state: State, offs: Offsets, k: Prepared, depth: Int32Array): CornerCase[] | null {
+function casesOf(state: State, offs: Offsets, k: CornerClass): CornerCase[] | null {
   const out: CornerCase[] = [];
-  for (let n = 0; n < k.cfg.length; n++) {
-    const g = k.cfg[n];
+  for (const config of k.configs) {
     const at: [number, number][] = [];
     const arcs: boolean[] = [];
-    for (let i = 0; i < 3; i++) {
-      const x = ringAt(state, offs, g.T[i], g.c[i], depth[g.X[(i + 2) % 3]], depth[g.X[i]]);
+    for (const y of config) {
+      const x = ringAt(state, offs, y.type, y.corner);
       if (!x) return null;
       at.push(x);
-      arcs.push(state[g.T[i]].mate[x[0]] === x[1]);
+      arcs.push(state[y.type].mate[x[0]] === x[1]);
     }
-    out.push({ config: k.cls.configs[n], at, arcs, circle: arcs.every(Boolean) });
+    out.push({ config, at, arcs, circle: arcs.every(Boolean) });
   }
   return out;
 }
 
-/** A ring of a state: its corner class, the depth of each of the class's end classes, and what each configuration has there. */
+/** A ring that can be taken off: its corner class, and what each configuration of the class has there. */
 export interface Ring {
   readonly cls: number;
-  readonly depth: readonly number[];
   readonly cases: readonly CornerCase[];
 }
 
-/** Every ring of a state. With `joins: false`, those that are a circle in every configuration. */
+/** The rings of a state that can be taken off: the circle rings, and with `joins` those with two arcs or three in every configuration. */
 export function rings(state: State, opts: CornerOptions = {}): Ring[] {
   const offs = Object.fromEntries(HEX_TYPES.map((T) => [T, offsetsOf(state[T])])) as Record<HexType, number[]>;
-  const need = opts.joins === false ? 3 : 2;
+  const need = opts.joins ? 2 : 3;
   const out: Ring[] = [];
   prepare().forEach((k, cls) => {
-    const seen = new Set<string>();
-    k.cls.ends.forEach((es, end) => {
-      const m = state[es[0].type].perEdge[es[0].edge];
-      for (const e of es) if (state[e.type].perEdge[e.edge] !== m) throw new Error('edges that meet differ in crossings');
-      for (let d = 0; d < m; d++) {
-        const depth = ringThrough(state, offs, k, end, d);
-        if (!depth) continue;
-        if (process.env.CORNERS_INNERMOST && depth.some((x) => x !== 0)) continue;
-        const key = depth.join(',');
-        if (seen.has(key)) continue;
-        seen.add(key);
-        const cases = casesOf(state, offs, k, depth);
-        if (!cases || !cases.every((c) => c.arcs.filter(Boolean).length >= need)) continue;
-        // no crossing twice: an edge short enough that the rings of its two ends share a crossing is left alone
-        const used = new Set<string>();
-        let clash = false;
-        for (const c of k.corners) {
-          const x = ringAt(state, offs, c.T, c.c, depth[c.inEnd], depth[c.outEnd])!;
-          for (const p of x) { if (used.has(`${c.T}.${p}`)) clash = true; used.add(`${c.T}.${p}`); }
-        }
-        if (!clash) out.push({ cls, depth: Array.from(depth), cases });
-      }
-    });
+    const cases = casesOf(state, offs, k);
+    if (!cases || !cases.every((c) => c.arcs.filter(Boolean).length >= need)) return;
+    // an edge with one crossing and both its ends in the class would lose it twice
+    const used = new Set<string>();
+    for (const c of k.corners) for (const p of ringAt(state, offs, c.type, c.corner)!) {
+      if (used.has(`${c.type}.${p}`)) return;
+      used.add(`${c.type}.${p}`);
+    }
+    out.push({ cls, cases });
   });
   return out;
 }
@@ -407,18 +354,16 @@ export function cornerStep(state: State, opts: CornerOptions = {}): CornerStep |
   for (const ring of rings(state, opts)) {
     if (count >= (opts.limit ?? Infinity)) break;
     const k = ks[ring.cls];
-    const at = k.corners.map((c) => ringAt(state, offs, c.T, c.c, ring.depth[c.inEnd], ring.depth[c.outEnd])!);
-    if (k.corners.some((c, i) => partner[c.T][at[i][0]] >= 0 || partner[c.T][at[i][1]] >= 0)) continue;
+    const at = k.corners.map((c) => ringAt(state, offs, c.type, c.corner)!);
+    // two rings of different classes on an edge with one crossing: the first found is taken
+    if (k.corners.some((c, i) => partner[c.type][at[i][0]] >= 0 || partner[c.type][at[i][1]] >= 0)) continue;
     count++;
     k.corners.forEach((c, i) => {
-      const [p, q] = at[i], b = state[c.T];
-      partner[c.T][p] = q;
-      partner[c.T][q] = p;
-      const cases = ring.cases.flatMap((x) => x.config.flatMap((y, me) => (y.type === c.T && y.corner === c.c ? [{ ...x, me }] : [])));
-      removed[c.T].push({
-        corner: c.c, at: [p, q], depth: [ring.depth[c.inEnd], ring.depth[c.outEnd]],
-        kind: b.mate[p] === q ? 'arc' : 'join', lines: [Math.min(p, b.mate[p]), Math.min(q, b.mate[q])], cases,
-      });
+      const [p, q] = at[i], b = state[c.type];
+      partner[c.type][p] = q;
+      partner[c.type][q] = p;
+      const cases = ring.cases.flatMap((x) => x.config.flatMap((y, me) => (y.type === c.type && y.corner === c.corner ? [{ ...x, me }] : [])));
+      removed[c.type].push({ corner: c.corner, at: [p, q], kind: b.mate[p] === q ? 'arc' : 'join', lines: [Math.min(p, b.mate[p]), Math.min(q, b.mate[q])], cases });
     });
     for (const x of ring.cases) {
       if (x.circle) circles.push({ config: x.config, at: x.at, chords: x.config.reduce((a, y, i) => a + state[y.type].chords[x.at[i][0]], 0) });
@@ -430,7 +375,7 @@ export function cornerStep(state: State, opts: CornerOptions = {}): CornerStep |
   for (const T of HEX_TYPES) {
     const t = takeOff(state[T], offs[T], partner[T]);
     next[T] = t.state;
-    types[T] = { state: t.state, removed: [], corners: removed[T].sort((x, y) => x.corner - y.corner || x.depth[0] - y.depth[0]), closed: t.closed, from: t.from, into: t.into };
+    types[T] = { state: t.state, removed: [], corners: removed[T].sort((x, y) => x.corner - y.corner), closed: t.closed, from: t.from, into: t.into };
   }
   return { kind: 'corner', types, state: next, orbits: 0, rings: count, circles };
 }
@@ -475,9 +420,9 @@ export interface CornerView {
  */
 export function inspectCorner(state: State, type: HexType, corner: number, opts: CornerOptions = {}): { readonly views: readonly CornerView[]; readonly rings: readonly Ring[] } {
   const ks = prepare();
-  const cls = ks.findIndex((k) => k.corners.some((c) => c.T === type && c.c === corner));
+  const cls = ks.findIndex((k) => k.corners.some((c) => c.type === type && c.corner === corner));
   const views: CornerView[] = [];
-  for (const g of ks[cls].cls.configs) g.forEach((y, me) => {
+  for (const g of ks[cls].configs) g.forEach((y, me) => {
     if (y.type !== type || y.corner !== corner) return;
     const arcs = g.map((x) => cornerArcs(state[x.type], x.corner));
     const circles: [number, number, number][] = [];
