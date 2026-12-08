@@ -2,7 +2,7 @@ import type { MorphCluster } from '../../cluster';
 import { firstContact, type Moving } from '../certificate';
 import { certify, meshThenWeights, pictureAt, type Motion } from '../motion';
 import { build as flow } from './flow';
-import { buildSheet, carry, childSide, enclosed, foldedCount, locate, setFixed, type Sheet, type Spots } from './sheet';
+import { buildSheet, carry, childSide, densify, enclosed, foldedCount, locate, setFixed, type Sheet, type Spots } from './sheet';
 
 export const about = 'The strands tighten as flow does; the space between them is a sheet that follows each strand (every point sits at the weighted mean of its neighbours), and the circuits are drawn on the sheet, so they are carried along by the strands next to them and fade out.';
 
@@ -33,6 +33,8 @@ export interface RideReport {
   tracked: Float64Array[];
   /** Per knot: the iterations the solve took. */
   iterations: number[];
+  /** New sheets that could not be triangulated, so the previous one was kept for that step. */
+  skipped: number;
 }
 
 export const lastReport: { value: RideReport | null } = { value: null };
@@ -110,51 +112,60 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
   const nl = c.loops.length;
   const refStrands = driven.strands.map((f) => f[0]), refOutline = driven.outline.map((f) => f[0]);
   const base = buildSheet(refStrands, refOutline, spacing);
-  const loopsFrom = c.loops.map((l) => Float64Array.from(l.from));
+  // circuits get points along their segments so that each segment stays inside a few triangles
+  const loopsFrom = c.loops.map((l) => densify(l.from, 0.05 * childSide(c)));
   // tracked points go through the same steps as a last, closed circuit
   if (opt.track) loopsFrom.push(Float64Array.from([...opt.track, opt.track[0], opt.track[1]]));
   const tol = 1e-9 * spacing;
+  const foldLimit = Math.max(3, 0.002 * (base.tris.length / 3));
+
+  interface State { sheet: Sheet; rows: Rows; spots: Spots[]; xy: Float64Array; step: number; skipped: number }
+  const closeLoop = (l: Float64Array): Float64Array => { l[l.length - 2] = l[0]; l[l.length - 1] = l[1]; return l; };
+
+  /** Follow the sheet from the picture at time ta to the one at tb in n steps. */
+  const advance = (s0: State, ta: number, tb: number, n: number, final: boolean): { s: State; worst: number; sweeps: number; here: Float64Array[] } => {
+    const s: State = { ...s0, xy: Float64Array.from(s0.xy) };
+    let worst = 0, sweeps = 0, here: Float64Array[] = [];
+    for (let j = 1; j <= n; j++) {
+      const now = pictureAt(driven, j === n ? tb : ta + ((tb - ta) * j) / n);
+      setFixed(s.sheet, now.strands, now.outline, s.xy);
+      sweeps += relax(s.rows, s.sheet.nFixed, s.xy, tol);
+      worst = Math.max(worst, foldedCount(s.xy, s.sheet.tris));
+      here = s.spots.map((p) => closeLoop(carry(p, s.sheet.tris, s.xy)));
+      s.step++;
+      if (every > 0 && s.step % every === 0 && !(final && j === n)) {
+        // a new sheet at this picture, with new Steiner points; if it cannot be made the sheet goes on as it was
+        try {
+          const made = buildSheet(now.strands, now.outline, spacing, 1 + s.step);
+          const madeRows = meanValueRows(made);
+          const madeSpots = here.map((l) => locate(made.xy, made.tris, l));
+          s.sheet = made; s.rows = madeRows; s.spots = madeSpots; s.xy = Float64Array.from(made.xy);
+        } catch { s.skipped++; }
+      }
+    }
+    return { s, worst, sweeps, here };
+  };
 
   /** Everything at the given increasing times; knots after the first start from the previous one. */
-  const run = (times: readonly number[]): Motion & { folded: number[]; iterations: number[]; tracked: Float64Array[] } => {
-    let sheet = base;
-    let rows = meanValueRows(sheet);
-    let spots: Spots[] = loopsFrom.map((l) => locate(sheet.xy, sheet.tris, l));
-    let xy = Float64Array.from(sheet.xy);
-    const strands: Float64Array[][] = driven.strands.map(() => []);
-    const sides: Float64Array[][] = driven.outline.map(() => []);
-    const loops: Float64Array[][] = loopsFrom.map(() => []);
-    const folded: number[] = [], iterations: number[] = [];
-    let step = 0;
-    times.forEach((t, k) => {
-      const pic = pictureAt(driven, t);
-      let worst = 0, sweeps = 0, here: Float64Array[] = loopsFrom;
-      // between two knots the sheet is followed in `sub` smaller steps
-      for (let j = k === 0 ? sub : 1; j <= sub; j++) {
-        const tau = k === 0 ? t : times[k - 1] + ((t - times[k - 1]) * j) / sub;
-        const now = j === sub ? pic : pictureAt(driven, tau);
-        if (k > 0) {
-          setFixed(sheet, now.strands, now.outline, xy);
-          sweeps += relax(rows, sheet.nFixed, xy, tol);
-          worst = Math.max(worst, foldedCount(xy, sheet.tris));
-        }
-        here = spots.map((s) => carry(s, sheet.tris, xy));
-        here.forEach((l) => { l[l.length - 2] = l[0]; l[l.length - 1] = l[1]; });
-        step++;
-        if (every > 0 && step % every === 0 && !(k === times.length - 1 && j === sub)) {
-          // a new sheet at this picture, with new Steiner points
-          sheet = buildSheet(now.strands, now.outline, spacing, 1 + step);
-          xy = Float64Array.from(sheet.xy);
-          rows = meanValueRows(sheet);
-          spots = here.map((l) => locate(sheet.xy, sheet.tris, l));
-        }
-      }
-      folded.push(worst); iterations.push(sweeps);
-      if (k === 0) { strands.forEach((f, i) => f.push(pic.strands[i])); sides.forEach((f, i) => f.push(pic.outline[i])); loops.forEach((f, i) => f.push(loopsFrom[i])); return; }
+  const run = (times: readonly number[]): Motion & { folded: number[]; iterations: number[]; skipped: number; tracked: Float64Array[] } => {
+    const sheet0 = base;
+    let state: State = { sheet: sheet0, rows: meanValueRows(sheet0), spots: loopsFrom.map((l) => locate(sheet0.xy, sheet0.tris, l)), xy: Float64Array.from(sheet0.xy), step: 0, skipped: 0 };
+    const strands: Float64Array[][] = driven.strands.map((f) => [f[0]]);
+    const sides: Float64Array[][] = driven.outline.map((f) => [f[0]]);
+    const loops: Float64Array[][] = loopsFrom.map((l) => [l]);
+    const folded: number[] = [0], iterations: number[] = [0];
+    for (let k = 1; k < times.length; k++) {
+      // between two knots the sheet is followed in `sub` smaller steps, more if triangles fold
+      let n = sub, r = advance(state, times[k - 1], times[k], n, k === times.length - 1);
+      while (r.worst > foldLimit && n < 16 * sub) { n *= 2; r = advance(state, times[k - 1], times[k], n, k === times.length - 1); }
+      state = r.s;
+      folded.push(r.worst); iterations.push(r.sweeps);
+      const pic = pictureAt(driven, times[k]);
       strands.forEach((f, i) => f.push(pic.strands[i]));
       sides.forEach((f, i) => f.push(pic.outline[i]));
-      here.forEach((l, i) => loops[i].push(l));
-    });
+      r.here.forEach((l, i) => loops[i].push(l));
+    }
+    const skipped = state.skipped;
     const area0 = loopsFrom.slice(0, nl).reduce((s, l) => s + enclosed(l), 0);
     const fade = times.map((t, k) => {
       if (k === times.length - 1) return 0;
@@ -162,7 +173,7 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
       const a = loops.slice(0, nl).reduce((s, f) => s + enclosed(f[k]), 0);
       return Math.max(0, Math.min(1 - t, a / area0));
     });
-    return { name: 'ride', times, strands, loops: loops.slice(0, nl), outline: sides, fade, folded, iterations, tracked: opt.track ? loops[nl].map((l) => l.slice(0, opt.track!.length)) : [] };
+    return { name: 'ride', times, strands, loops: loops.slice(0, nl), outline: sides, fade, folded, iterations, skipped, tracked: opt.track ? loops[nl].map((l) => l.slice(0, opt.track!.length)) : [] };
   };
 
   let times = [...driven.times];
@@ -179,7 +190,7 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
   }
   lastReport.value = {
     driver: driven.name, vertices: base.xy.length / 2, triangles: base.tris.length / 3,
-    folded: out.folded, iterations: out.iterations, tracked: out.tracked,
+    folded: out.folded, iterations: out.iterations, skipped: out.skipped, tracked: out.tracked,
   };
   return out;
 }
@@ -187,5 +198,5 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
 export function build(c: MorphCluster): Motion {
   let driven = flow(c);
   if (certify(driven).contact !== null) driven = meshThenWeights(c);
-  return rideOn(c, driven, { fade: 'linear', every: 1, sub: 2 });
+  return rideOn(c, driven, { fade: 'linear' });
 }

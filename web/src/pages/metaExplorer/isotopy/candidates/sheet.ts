@@ -68,14 +68,17 @@ const inside = (xy: Float64Array, ring: Int32Array, x: number, y: number): boole
 
 /** Triangulate the vertices at xy with the sheet's constraints; triangles outside the outline ring are dropped. */
 function mesh(xy: Float64Array, segs: Int32Array, ring: Int32Array): Int32Array {
-  let all: Int32Array;
+  let all: Int32Array | null = null;
   try { all = triangulate(xy, segs).tris; } catch {
     // points that are collinear up to rounding can defeat the constraint recovery: connect them from a slightly shaken copy
-    const rand = rng(7);
     let w = 0;
     for (let i = 0; i < xy.length; i += 2) w = Math.max(w, Math.abs(xy[i]));
-    const shaken = Float64Array.from(xy, (v) => v + (rand() - 0.5) * 2e-9 * (w || 1));
-    all = triangulate(shaken, segs).tris;
+    for (const amp of [2e-9, 1e-7, 1e-6, 1e-5]) {
+      const rand = rng(7);
+      const shaken = Float64Array.from(xy, (v) => v + (rand() - 0.5) * amp * (w || 1));
+      try { all = triangulate(shaken, segs).tris; break; } catch { /* try a larger shake */ }
+    }
+    if (!all) throw new Error('sheet: the constraints could not be triangulated');
   }
   const keep: number[] = [];
   for (let i = 0; i < all.length; i += 3) {
@@ -278,4 +281,16 @@ export function enclosed(xy: Float64Array): number {
   let s = 0;
   for (let i = 0; i + 3 < xy.length; i += 2) s += xy[i] * xy[i + 3] - xy[i + 2] * xy[i + 1];
   return Math.abs(s) / 2;
+}
+
+/** A closed line with points added so that no segment is longer than `step`. */
+export function densify(xy: Float64Array, step: number): Float64Array {
+  const out: number[] = [xy[0], xy[1]];
+  for (let i = 0; i + 3 < xy.length; i += 2) {
+    const dx = xy[i + 2] - xy[i], dy = xy[i + 3] - xy[i + 1];
+    const parts = Math.max(1, Math.ceil(Math.hypot(dx, dy) / step));
+    for (let k = 1; k < parts; k++) out.push(xy[i] + (dx * k) / parts, xy[i + 1] + (dy * k) / parts);
+    out.push(xy[i + 2], xy[i + 3]);
+  }
+  return Float64Array.from(out);
 }

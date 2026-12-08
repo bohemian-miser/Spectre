@@ -1,6 +1,6 @@
 import type { MorphCluster } from '../../cluster';
 import { build as flow } from './flow';
-import { buildSheet, carry, childSide, foldedCount, lineAt, strandAt, locate, retriangulate, setFixed, type Sheet } from './sheet';
+import { buildSheet, carry, childSide, densify, foldedCount, lineAt, strandAt, locate, retriangulate, setFixed, type Sheet } from './sheet';
 import { lastReport, rideOn } from './ride';
 import type { Motion } from '../motion';
 
@@ -211,7 +211,7 @@ export function arapFrom(c: MorphCluster, driven: Motion): Motion {
   const nv = sheet0.xy.length / 2;
   // carry every Steiner point of the reference sheet along the ride
   const track = sheet0.xy.slice(2 * sheet0.nFixed);
-  const ride = rideOn(c, driven, { every: 1, sub: 2, track });
+  const ride = rideOn(c, driven, { track });
   const rep = lastReport.value!;
   const K = ride.times.length;
   const picture = (k: number): Float64Array => {
@@ -239,7 +239,7 @@ export function arapFrom(c: MorphCluster, driven: Motion): Motion {
   const times = Array.from({ length: KNOTS }, (_, i) => i / (KNOTS - 1));
   const strands: Float64Array[][] = c.strands.map((_, j) => [driven.strands[j][0]]);
   const sides: Float64Array[][] = driven.outline.map((f) => [f[0]]);
-  const loopsFrom = c.loops.map((l) => Float64Array.from(l.from));
+  const loopsFrom = c.loops.map((l) => densify(l.from, 0.05 * childSide(c)));
   const loops: Float64Array[][] = loopsFrom.map((l) => [l]);
   const folded: number[] = [0];
   let carried: Float64Array[] = loopsFrom;

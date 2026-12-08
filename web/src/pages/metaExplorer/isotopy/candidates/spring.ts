@@ -64,7 +64,7 @@ export interface SpringParams {
 }
 
 export const DEFAULTS: SpringParams = {
-  wave: 0.3, zeta: 1.5, bend: 0.002, dhat: 0.5, floor: 0.2, gain: 30, attract: 1, reel: 0, from: 'ends', split: 1, chunk: 0.01,
+  wave: 0.3, zeta: 1.5, bend: 0.01, dhat: 0.5, floor: 0.2, gain: 30, attract: 1, reel: 0, from: 'ends', split: 1, chunk: 0.01,
   restEnd: 0.75, pullStart: 0.5, fadeEnd: 0.7, maxKnots: 48,
 };
 
@@ -186,7 +186,7 @@ class Scan {
                 let d = Math.abs(p - g.a);
                 if (s.closed) d = Math.min(d, s.n - d, Math.abs(p - g.b), s.n - Math.abs(p - g.b));
                 else d = Math.min(d, Math.abs(p - g.b));
-                if (d <= 2) continue;
+                if (d <= 1) continue;
               }
               const xy = g.s < n ? this.strs[g.s].x : this.hex[g.s - n];
               const ax = xy[2 * g.a], ay = xy[2 * g.a + 1], bx = xy[2 * g.b], by = xy[2 * g.b + 1];

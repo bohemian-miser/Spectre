@@ -295,6 +295,7 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
       if (!hit) {
         P = Q; if (visible) L = QL;
         r += h; steps++;
+        if (process.env.DBG && steps % 10 === 0) console.log("step", steps, "r", r.toFixed(4), "h", h, "rss", Math.round(process.memoryUsage().rss / 1e6), "rej", rejected);
         rho.push(Math.min(r, 1)); pics.push(P.map((x) => Float64Array.from(x))); loopPics.push(L.map((x) => Float64Array.from(x)));
         h = Math.min(prm.maxStep, h * 1.4);
         break;
