@@ -144,7 +144,7 @@ function repulsion(lines: readonly Float64Array[], hex: readonly Float64Array[],
           if (own) {
             const c = cums[li], a = Math.abs(c[s] + (c[s + 1] - c[s]) * u - cum[p]), arc = closed ? Math.min(a, tot - a) : a;
             weight = smooth(arc / d, 1.2, 2);
-          } else if (g.li >= lines.length) weight = smooth(endArc, 0, R);
+          } else weight = smooth(endArc, 0, R);
           if (weight === 0) continue;
           nearest = Math.min(nearest, d / weight);
           const f = (k * weight * ((R / d) ** pw - 1)) / d;

@@ -394,12 +394,6 @@ function displacement(a: Float64Array[], b: Float64Array[]): number {
   return d;
 }
 
-const lerp = (a: ArrayLike<number>, b: ArrayLike<number>, t: number): Float64Array => {
-  const o = new Float64Array(a.length);
-  for (let i = 0; i < o.length; i++) o[i] = (1 - t) * a[i] + t * b[i];
-  return o;
-};
-
 /** What `buildTwoStage` and `build` leave behind for the debugging scripts. */
 export interface Note { stuck: number | null; steps: number; rejected: number; floor: number; recorded: number; lastToMOk: boolean; uncertified?: number[] }
 export const lastPair = { a: -1, b: -1, p: -1, s: -1, d: 0 };
