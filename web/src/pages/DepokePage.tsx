@@ -540,7 +540,7 @@ export default function DepokePage(): JSX.Element {
                   <div className="dp-cases__list">
                     {pair.cases.map((c) => {
                       const st = stateAt(focusRun, iter, c.type), o = offsetsOf(st.perEdge), p = o[c.edge] + c.i;
-                      const lit = linesThrough(st, [{ edge: c.edge, i: c.i, kind: c.turn ? 'turn' : 'join', lines: [Math.min(p, st.mate[p]), Math.min(p + 1, st.mate[p + 1])], cases: [] }]);
+                      const lit = linesThrough(st, [{ lines: [Math.min(p, st.mate[p]), Math.min(p + 1, st.mate[p + 1])] }]);
                       return (
                         <figure key={`${c.type}.${c.edge}`} className="dp-case" data-testid="dp-case" data-type={c.type} data-side={c.edge} data-turn={c.turn ? 'yes' : 'no'}>
                           <TileSvg tile={drawnOf(st)} lit={lit} label={`${c.type}, side ${c.edge}`}>

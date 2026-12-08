@@ -1011,6 +1011,7 @@ export class MetaView {
       get plain() { return view.plain; },
       get straight() { return view.straight; },
       get depoke() { return view.depoke; },
+      get corners() { return view.corners; },
       get depokeStep() { return view.depokeStep; },
       get stepPhases() { return view.stepPhases; },
       get camera() { return view.camera; },
