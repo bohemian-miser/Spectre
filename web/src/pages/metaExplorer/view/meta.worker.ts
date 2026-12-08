@@ -70,6 +70,8 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   if (remoded) held.clear();
   const restyled = [e.setSize(v.unit), e.setStraight(v.straight), remoded].some(Boolean);
   if (restyled) meshes.clear();
+  // in the Depoked mode a supertile's mesh is named for where its turns end, which another size or line style moves: every supertile is sent again with its new mesh
+  if (restyled && e.depokeMode) held.clear();
   // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
   const here = e.camera(v.level, v.offset, v.unit);
   if (Math.hypot(here.x, here.y) > REROOT_AT && e.reroot(L, here)) {

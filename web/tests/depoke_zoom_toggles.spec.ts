@@ -85,6 +85,7 @@ for (const mode of ['Depoked', 'Raw'] as const) {
     console.log(`${mode}: curved ${curved.vertexCount} vertices, ${JSON.stringify(curvedPieces)}; straight ${straight.vertexCount} vertices, ${JSON.stringify(straightPieces)}`);
     expect(straight.straight).toBe(true);
     expect(straightPieces.count).toBeGreaterThan(50);
+    expect(straightPieces.most).toBe(1);
     expect(straightPieces.bend).toBeLessThan(0.01);
     expect(straight.level + straight.t).toBeCloseTo(curved.level + curved.t, 6);
     expect((await shot(page)).equals(curvedShot)).toBe(false);
