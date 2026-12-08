@@ -17,5 +17,8 @@
     "src/stats-main.tsx",
     "src/map-main.tsx",
     "src/widgets-main.tsx"
-  ]
+  ],
+  // Gallery prototypes under docs/research/isotopy: loaded by name by the
+  // runner and the renderer, never by the site, and typechecked by hand.
+  "exclude": ["src/pages/metaExplorer/isotopy/candidates"]
 }
