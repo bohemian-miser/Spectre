@@ -16,7 +16,7 @@ import '../../styles/levelGrid.css';
 const nf = (n: number | bigint): string => n.toLocaleString('en-US');
 /** A count of up to 15 digits in full, longer ones as a power of ten. */
 const big = (n: bigint): string => { const s = n.toString(); return s.length > 15 ? `${s.slice(0, 4)}…e${s.length - 1}` : nf(n); };
-const KIND: Record<SizeGroup['kind'], string> = { inside: 'inside a supertile', joins: 'closed by joins while depoking', turns: 'two turns across an edge' };
+const KIND: Record<SizeGroup['kind'], string> = { inside: 'inside a supertile', joins: 'closed by joins while depoking', turns: 'two turns across an edge', corners: 'three arcs round a corner' };
 const levelName = (l: number): string => (l === 0 ? 'Tiles' : `Level ${l}`);
 
 type CatalogueMsg = Extract<FromDepoked, { type: 'catalogue' }>;
