@@ -128,6 +128,18 @@ describe('line families', () => {
     expect(growing).toBeLessThan(all);
   });
 
+  it('`longerOver` counts the infinite line and not the families that are the same pieces', () => {
+    const line = new Substructures(LINE_RULE, LINE_COMBO).longerOver(6);
+    expect(line.longer).toBeGreaterThan(0);
+    expect(line.longer).toBe(line.same);
+    const still = new Substructures([1, 2, 8], '000000001').longerOver(6);
+    expect(still.same).toBeGreaterThan(0);
+    expect(still.longer).toBe(0);
+    const tangled = new Substructures([0, 2, 3, 4, 6, 8], '000000000').longerOver(5);
+    expect(tangled.same).toBeGreaterThan(0);
+    expect(tangled.longer).toBe(0);
+  }, 60_000);
+
   it('`proves` says no for a tile that does not come back', () => {
     const s = new Substructures([0, 2, 3, 4, 6, 8], '000000000');
     expect(proves(s.state(2), 1).recurs).toBe(false);

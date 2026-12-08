@@ -13,10 +13,15 @@ export interface RecurringData {
   readonly firstLevel: number;
   /** Per level of one period from `firstLevel`, per type: lines of the family. */
   readonly sizes: readonly (readonly number[])[];
-  /** Per level of one period from `firstLevel`, per type: the family's lines alone, crossings counted again along each edge; each line's ends as edge, crossing, edge, crossing. */
-  readonly tiles: readonly (readonly { readonly perEdge: readonly number[]; readonly lines: readonly (readonly number[])[] }[])[];
-  /** Per type: the border positions, in the level-`firstLevel` metatile, of one family with this tile. */
-  readonly where: readonly (readonly number[])[];
+  /**
+   * Per level of one period from `firstLevel`, per type: the family's lines
+   * alone, crossings counted again along each edge; each line's ends as edge,
+   * crossing, edge, crossing. In the file only for families whose lines get
+   * longer; `Substructures` rebuilds the others.
+   */
+  readonly tiles?: readonly (readonly { readonly perEdge: readonly number[]; readonly lines: readonly (readonly number[])[] }[])[];
+  /** Per type: the border positions, in the level-`firstLevel` metatile, of one family with this tile. In the file only where `tiles` is. */
+  readonly where?: readonly (readonly number[])[];
   /** By level from `firstLevel` to `top`: families of that level with the cycle's tile for it. */
   readonly count: readonly number[];
   /** A period up, the family's lines make its copy and nothing else. */
@@ -39,6 +44,13 @@ export interface SubstructureRow {
   readonly families: readonly number[];
   readonly lines: readonly number[];
   readonly largest: readonly number[];
+  /**
+   * With no tiles compared (`Substructures.longerOver`): pairs of a family
+   * and a family it lies over with the same number of lines on every type,
+   * and those of them where the upper family's longest line is longer. No
+   * `longer` pair: no family that keeps its line counts has lines that grow.
+   */
+  readonly over: { readonly same: number; readonly longer: number };
   /** The families that recur, by first level, then period, then size. Empty: none in the levels built. */
   readonly recurring: readonly RecurringData[];
 }
@@ -83,5 +95,17 @@ export function substructureRow(subset: readonly number[], combo: string, top: n
     interleaved: r.interleaved,
     partial: r.partial,
   }));
-  return { combo, families, lines, largest, recurring };
+  return { combo, families, lines, largest, over: s.longerOver(top), recurring };
+}
+
+/** The row as the file keeps it: tiles and positions only for the families whose lines get longer. */
+export function slimRow(row: SubstructureRow): SubstructureRow {
+  return {
+    ...row,
+    recurring: row.recurring.map((x) => {
+      if (x.growth > 1) return x;
+      const { tiles: _tiles, where: _where, ...rest } = x;
+      return rest;
+    }),
+  };
 }

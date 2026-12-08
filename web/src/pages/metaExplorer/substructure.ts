@@ -398,6 +398,48 @@ export class Substructures {
   }
 
   /**
+   * A looser look than `recurring`, with no tiles compared. `same` counts
+   * the pairs of a family of a level up to `top` and a family it lies over,
+   * any number of levels down, with the same number of lines on every type;
+   * `longer` counts those where the upper family's longest line passes more
+   * tiles than the lower one's. A line that is one line of the family below
+   * is no longer than that family's longest, so a family whose lines stay
+   * the same pieces is never counted in `longer`; one that recurs with lines
+   * that get longer is, whatever the period and whether or not its tile
+   * comes back exactly. A pair can also be counted in the first levels,
+   * before a combination's lines stop growing (128 · 011010000 has one).
+   */
+  longerOver(top: number): { same: number; longer: number } {
+    const counts: string[][] = [], longest: Float64Array[] = [];
+    for (let L = 0; L <= top; L++) {
+      const f = this.families(L), state = this.state(L);
+      const perType = new Int32Array(f.count * HEX_TYPES.length), most = new Float64Array(f.count);
+      HEX_TYPES.forEach((T, t) => {
+        const ids = f.of[T], passes = state[T].chords;
+        for (let p = 0; p < ids.length; p++) {
+          perType[ids[p] * HEX_TYPES.length + t]++;
+          if (passes[p] > most[ids[p]]) most[ids[p]] = passes[p];
+        }
+      });
+      counts.push(Array.from({ length: f.count }, (_, c) => perType.subarray(c * HEX_TYPES.length, (c + 1) * HEX_TYPES.length).join()));
+      longest.push(most);
+    }
+    let same = 0, longer = 0;
+    for (let hi = 1; hi <= top; hi++) {
+      for (let c = 0; c < counts[hi].length; c++) {
+        let under = c;
+        for (let p = 1; p <= hi; p++) {
+          under = this.below(hi - p + 1)[under];
+          if (counts[hi][c] !== counts[hi - p][under]) continue;
+          same++;
+          if (longest[hi][c] > longest[hi - p][under]) longer++;
+        }
+      }
+    }
+    return { same, longer };
+  }
+
+  /**
    * Every recurring family in levels 0 to `top`, with periods up to
    * `maxPeriod` (every period that fits, unless given): a family of level n + p made of the lines of a family of
    * level n with the same tile. Families that are one cycle at different
