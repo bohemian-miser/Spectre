@@ -11,7 +11,7 @@
  * component's own effects, which make the view.
  */
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
-import type { CachedMetatile } from './view/engine';
+import { MORPHS, type CachedMetatile, type Morph } from './view/engine';
 import type { Look, Rgb } from './view/glRenderer';
 import { MetaView, type Place, type TilingPlace, type ViewState } from './view/metaView';
 import type { ChainLine } from './view/protocol';
@@ -62,6 +62,13 @@ export interface MetaCanvasProps {
   readonly className?: string;
 }
 
+/** The morph the address asks for (`?morph=flowReel`); the select shows when it, or `?debug`, is there. */
+function readMorph(): { morph: Morph; shown: boolean } {
+  const q = new URLSearchParams(window.location.search), m = q.get('morph');
+  const morph = MORPHS.find((x) => x === m) ?? 'page';
+  return { morph, shown: q.has('debug') || q.has('morph') };
+}
+
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
 export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
@@ -70,6 +77,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
   const readoutRef = useRef<HTMLSpanElement>(null);
   const own = useRef<MetaView | null>(null);
   const [state, setState] = useState<ViewState | null>(null);
+  const [morph, setMorph] = useState(() => readMorph());
   /** The tiling and the lit line the view was last given. */
   const shown = useRef({ tiling: '', line: '' });
   const listeners = useRef({ onState, onCache, onPlace });
@@ -103,7 +111,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
         readoutRef.current.dataset.level = String(s.level);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null) || last.trail?.circuit !== s.trail?.circuit) {
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null) || last.trail?.circuit !== s.trail?.circuit || last.morph !== s.morph || last.morphBuilt !== s.morphBuilt || last.morphRefused !== s.morphRefused) {
         setState(s);
         listeners.current.onState?.(s);
       }
@@ -143,6 +151,13 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
   useEffect(() => { own.current?.setDepoke(depoke); }, [depoke]);
+  useEffect(() => { own.current?.setMorph(morph.morph); }, [morph.morph]);
+  const chooseMorph = (next: Morph): void => {
+    setMorph({ morph: next, shown: true });
+    const q = new URLSearchParams(window.location.search);
+    q.set('morph', next);
+    window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
+  };
 
   return (
     <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo} data-depoke={depoke ? 'yes' : 'no'}>
@@ -157,6 +172,19 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
           Follow
         </label>
         <button type="button" className="mx-full" data-testid="mx-full" aria-pressed={full} title={full ? 'Leave full screen' : 'Full screen'} aria-label={full ? 'Leave full screen' : 'Full screen'} onClick={toggleFull}>{full ? '⤡' : '⤢'}</button>
+        {morph.shown ? (
+          <label className="mx-check" title="Debug: how each supertile's strands and circuits move while zooming out">
+            Morph
+            <select data-testid="mx-morph" value={morph.morph} onChange={(e) => chooseMorph(e.target.value as Morph)}>
+              {MORPHS.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+        ) : null}
+        {morph.shown && state && state.morph !== 'page' ? (
+          <span className="mx-note" data-testid="mx-morph-note" data-built={state.morphBuilt} data-refused={state.morphRefused} title={state.morphWhy ?? undefined}>
+            {depoke ? 'the depoked view keeps the page\'s morph' : `${state.morphBuilt} built`}{!depoke && state.morphRefused > 0 ? `, ${state.morphRefused} on the page's morph${state.morphWhy ? ` (${state.morphWhy})` : ''}` : ''}
+          </span>
+        ) : null}
         {full ? <span className="mx-note" data-testid="mx-full-hint">Esc to leave</span> : null}
         {fullFailed ? <span className="mx-note is-warn" data-testid="mx-full-failed">Full screen is not available here.</span> : null}
       </div>

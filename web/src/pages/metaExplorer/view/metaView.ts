@@ -23,7 +23,7 @@ import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type CircuitStat, type Focus, type Track } from './engine';
+import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type CircuitStat, type Focus, type Morph, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
 import type { CacheLit, ChainLine, FromWorker, ToWorker, TrailMessage } from './protocol';
@@ -100,6 +100,11 @@ export interface ViewState {
   readonly working: number;
   readonly error: string | null;
   readonly trail: TrailView | null;
+  /** The morph asked for, the meshes drawn with it and those that stay on the page's own with the first reason. */
+  readonly morph: Morph;
+  readonly morphBuilt: number;
+  readonly morphRefused: number;
+  readonly morphWhy: string | null;
 }
 
 export interface BuildNote { mesh: number; segments: number; meshes: number; instances: number; placed: number }
@@ -181,7 +186,7 @@ export interface TilingPlace { readonly chain: ChainSpec; readonly focus: Focus 
 /** A line under a tap: the supertile, which of its strands or closed circuits, and the point index along it. */
 export interface Picked { readonly key: string; readonly loop: boolean; readonly index: number; readonly f: number; readonly distance: number }
 
-const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, openAt: 0, open: false, closed: false, unknown: false, working: 0, error: null, trail: null };
+const CLEAR: ViewState = { webgl: true, level: 0, L: 0, t: 0, busy: true, building: null, plain: false, drawing: null, many: false, openAt: 0, open: false, closed: false, unknown: false, working: 0, error: null, trail: null, morph: 'page', morphBuilt: 0, morphRefused: 0, morphWhy: null };
 
 export class MetaView {
   private readonly renderer: MetaRenderer | null;
@@ -195,6 +200,9 @@ export class MetaView {
   private plain = false;
   private straight = false;
   private depoke = false;
+  private morph: Morph = 'page';
+  /** Per mesh (`level|key`) of the morph asked for: null if it is drawn with the candidate, else why not. */
+  private knotted = new Map<string, string | null>();
   /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
   private zoom = 1;
   private zoomWant = 1;
@@ -338,7 +346,7 @@ export class MetaView {
     this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null;
     this.drops = 0; this.droppedAt.clear();
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
-    this.builds = {}; this.cached = []; this.camera = null;
+    this.builds = {}; this.cached = []; this.camera = null; this.knotted.clear();
     this.trail = null; this.walkSeq = 0; this.walkDone = 0; this.owed = 0; this.chasing = false; this.offscreen = false;
     this.placeKey = ''; this.placeAsked = null;
     this.onPlace?.(null);
@@ -351,6 +359,7 @@ export class MetaView {
     this.worker = w;
     this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
     if (this.line) this.send({ type: 'light', line: this.line });
+    if (this.morph !== 'page') this.send({ type: 'morph', morph: this.morph });
     this.invalidate();
   }
 
@@ -379,6 +388,23 @@ export class MetaView {
   setDepoke(on: boolean): void {
     this.depoke = on;
     this.sent = null;
+    this.invalidate();
+  }
+
+  /**
+   * Draw the raw meshes' strands and circuits with a candidate morph
+   * (`knots.ts`) instead of the page's. The candidate is built in the worker
+   * after each level is drawn, so the picture changes mesh by mesh. A tap
+   * starts no trail on a mesh drawn with a candidate.
+   */
+  setMorph(morph: Morph): void {
+    if (morph === this.morph) return;
+    this.morph = morph;
+    this.knotted.clear();
+    for (const [level, store] of this.renderer?.levels ?? []) for (const key of store.meshes.keys()) this.renderer?.setKnots(level, key, null);
+    this.send({ type: 'morph', morph });
+    this.sent = null;
+    this.emit();
     this.invalidate();
   }
 
@@ -488,13 +514,18 @@ export class MetaView {
       if (m.trail) this.takeTrail(m.trail);
       this.sent = null;
       this.roots++;
-    } else if ((m.type === 'mesh' || m.type === 'instances' || m.type === 'ready') && m.drops < (this.droppedAt.get(m.level) ?? 0)) {
+    } else if ((m.type === 'mesh' || m.type === 'knots' || m.type === 'instances' || m.type === 'ready') && m.drops < (this.droppedAt.get(m.level) ?? 0)) {
       // about a level dropped since: the worker has been told, and sends the level whole when it is wanted
       return;
     } else if (m.type === 'mesh') {
       r.setMesh(m.level, m.mesh);
       const b = (this.builds[m.level] ??= { mesh: 0, segments: 0, meshes: 0, instances: 0, placed: 0 });
       b.mesh += m.mesh.buildMs; b.segments += m.mesh.index.length / 6; b.meshes++;
+    } else if (m.type === 'knots') {
+      if (m.morph !== this.morph) return;
+      r.setKnots(m.level, m.key, m.knots);
+      this.knotted.set(`${m.level}|${m.key}`, m.why);
+      this.emit();
     } else if (m.type === 'instances') {
       r.setInstances(m.level, m.keep, m.add);
       const b = (this.builds[m.level] ??= { mesh: 0, segments: 0, meshes: 0, instances: 0, placed: 0 });
@@ -697,8 +728,10 @@ export class MetaView {
     const cx = this.camera.x, cy = this.camera.y;
     let best: { key: string; kind: Kind; seg: number; u: number; d: number; start: number } | null = null;
     for (const inst of store.instances.values()) {
-      const mesh = store.meshes.get(inst.mesh)?.mesh;
-      if (!mesh) continue;
+      const drawn = store.meshes.get(inst.mesh);
+      // a candidate morph moves the lines otherwise than the page's two positions, which taps and the trail read
+      if (!drawn || drawn.knots) continue;
+      const mesh = drawn.mesh;
       const [fr, fi, fx, fy] = inst.from, [tr, ti, tx, ty] = inst.to;
       for (const kind of (t < 1 ? ['strand', 'loop'] : ['strand']) as Kind[]) {
         const r = rangeOf(mesh, kind), v = mesh.verts;
@@ -921,11 +954,20 @@ export class MetaView {
       working: this.working,
       error: this.error,
       trail: this.trailView(),
+      ...this.morphView(),
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen && a.trail?.circuit === next.trail?.circuit) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen && a.trail?.circuit === next.trail?.circuit && a.morph === next.morph && a.morphBuilt === next.morphBuilt && a.morphRefused === next.morphRefused) return;
     this.state = next;
     this.onState(next);
+  }
+
+  private morphView(): Pick<ViewState, 'morph' | 'morphBuilt' | 'morphRefused' | 'morphWhy'> {
+    let built = 0, refused = 0, why: string | null = null;
+    for (const w of this.knotted.values()) {
+      if (w === null) built++; else { refused++; why ??= w; }
+    }
+    return { morph: this.morph, morphBuilt: built, morphRefused: refused, morphWhy: why };
   }
 
   private trailView(): TrailView | null {

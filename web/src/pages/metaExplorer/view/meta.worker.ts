@@ -38,9 +38,11 @@ let stale = false;
 /** What the page holds, per level: mesh keys and supertile keys. */
 const meshes = new Map<number, Set<string>>();
 const held = new Map<number, Set<string>>();
+/** The meshes the page has been told the candidate morph of (or that it is refused), per level. */
+const knotted = new Map<number, Set<string>>();
 
 function forget(L: number): void {
-  for (const m of [meshes, held, viewed]) for (const k of [...m.keys()]) if (k < L - 1 || k > L + 1) m.delete(k);
+  for (const m of [meshes, held, viewed, knotted]) for (const k of [...m.keys()]) if (k < L - 1 || k > L + 1) m.delete(k);
 }
 
 /** The trail over what the page holds, for the given levels (all held if none are given). */
@@ -58,6 +60,28 @@ function postTrail(levels?: readonly number[]): void {
   scope.postMessage(m, m.levels.map((l) => l.verts.buffer));
 }
 
+/**
+ * The candidate morph of each mesh of a level the page holds, one at a time
+ * after the level is drawn with the page's own morph. False if a newer view
+ * or another combination has come meanwhile.
+ */
+async function sendKnots(e: MetaEngine, l: number, placed: readonly Placed[]): Promise<boolean> {
+  const done = knotted.get(l) ?? new Set<string>();
+  knotted.set(l, done);
+  for (const T of HEX_TYPES) {
+    const key = e.meshKey(l, T);
+    if (!placed.some((p) => p.node.type === T) || done.has(key) || !meshes.get(l)?.has(key)) continue;
+    const r = await e.knots(l, T);
+    if (engine !== e || next || stale) return false;
+    if (!r) continue;
+    done.add(key);
+    post({ type: 'knots', level: l, key, morph: e.morph(), knots: r.ok ? r.knots : null, why: r.ok ? null : r.why, drops });
+    await pause();
+    if (engine !== e || next || stale) return false;
+  }
+  return true;
+}
+
 async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Promise<void> {
   const L = Math.floor(v.level);
   e.setLevel(L);
@@ -70,7 +94,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   // and colours other lines: every supertile is sent again
   if (remoded) held.clear();
   const restyled = [e.setSize(v.unit), e.setStraight(v.straight), remoded].some(Boolean);
-  if (restyled) meshes.clear();
+  if (restyled) { meshes.clear(); knotted.clear(); }
   // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
   const here = e.camera(v.level, v.offset, v.unit);
   if (Math.hypot(here.x, here.y) > REROOT_AT && e.reroot(L, here)) {
@@ -143,6 +167,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
     viewed.set(l, placed);
     if (follower?.has()) postTrail([l]);
     post({ type: 'ready', level: l, seq: v.seq, drops });
+    if (!(await sendKnots(e, l, placed))) return;
     if (e.takeCacheChange()) post({ type: 'cache', items: e.cached() });
     await pause();
     if (engine !== e || stale) return;
@@ -213,13 +238,13 @@ scope.onmessage = (event) => {
       void walkStrands(engine);
       void climbCircuits(engine);
       follower = new Follower(engine);
-      meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0; drops = 0; stale = false;
+      meshes.clear(); held.clear(); viewed.clear(); knotted.clear(); next = null; anchor = 0; walked = 0; drops = 0; stale = false;
       post({ type: 'tracks', anchor, ok: true, tracks: engine.tracks() });
     } else if (!engine) {
       return;
     } else if (m.type === 'dropped') {
       drops = m.n;
-      for (const l of m.levels) { meshes.delete(l); held.delete(l); viewed.delete(l); }
+      for (const l of m.levels) { meshes.delete(l); held.delete(l); viewed.delete(l); knotted.delete(l); }
       if (running) stale = true;
     } else if (m.type === 'anchor') {
       const ok = engine.reanchor(m.level, m.offset, m.next, m.unit);
@@ -235,6 +260,8 @@ scope.onmessage = (event) => {
       follower?.walk(m.level, m.amount, m.hold);
       walked = m.seq;
       postTrail();
+    } else if (m.type === 'morph') {
+      if (engine.setMorph(m.morph)) knotted.clear();
     } else if (m.type === 'raw') {
       engine?.borders.adopt(m.states);
     } else if (m.type === 'held') {

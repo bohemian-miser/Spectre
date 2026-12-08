@@ -4,7 +4,8 @@ import type { HexType, WorldChain } from '../../../core';
 import type { State } from '../../period/period';
 import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
-import type { CachedMetatile, CircuitStat, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
+import type { CachedMetatile, CircuitStat, Focus, Instance, Morph, PackedMesh, Recoloured, Tracks } from './engine';
+import type { KnotMesh } from './knots';
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
@@ -23,6 +24,8 @@ export type ToWorker =
   /** Walk the trail's head on by `amount` lines of a level, keeping `hold` lines behind it (null: all). Answered with `trail`. */
   | { readonly type: 'walk'; readonly seq: number; readonly level: number; readonly amount: number; readonly hold: number | null }
   | { readonly type: 'clearTrail' }
+  /** Draw the raw meshes' strands and circuits with a candidate morph (`knots.ts`); answered, after the view, with `knots` for each mesh. */
+  | { readonly type: 'morph'; readonly morph: Morph }
   /** Where the view is, for a link to the Explorer: the camera as in `view`. Answered with `where`. */
   | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt; readonly unit: number }
   /** What the worker holds of the borders. Answered with `held`. */
@@ -50,6 +53,8 @@ export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
   | { readonly type: 'tracks'; readonly anchor: number; readonly ok: boolean; readonly tracks: Tracks }
   | { readonly type: 'mesh'; readonly level: number; readonly mesh: PackedMesh; readonly drops: number }
+  /** The candidate morph of a mesh the page holds, or why the page's own morph stays. */
+  | { readonly type: 'knots'; readonly level: number; readonly key: string; readonly morph: Morph; readonly knots: KnotMesh | null; readonly why: string | null; readonly drops: number }
   /**
    * Supertiles of a level, sent a few hundred at a time, nearest the view's
    * centre first. `keep`, on the first message for a view, is every key to

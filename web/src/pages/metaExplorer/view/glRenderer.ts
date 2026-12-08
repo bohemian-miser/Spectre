@@ -13,6 +13,7 @@
  * `mark` is drawn twice as wide.
  */
 import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range, type Recoloured } from './engine';
+import { KNOT_ROW, fadeAt, knotAt, type KnotMesh } from './knots';
 
 const VS = `#version 300 es
 precision highp float;
@@ -37,6 +38,12 @@ uniform highp sampler2D uColours;
 uniform vec2 uTau;
 uniform vec4 uSolid;
 uniform vec2 uMark;
+uniform int uKnot;
+uniform highp sampler2D uKnotTex;
+uniform int uKnots;
+uniform int uKnotAt;
+uniform float uU;
+uniform vec2 uS;
 out vec2 vAt;
 out float vLen;
 out float vHalf;
@@ -50,8 +57,18 @@ vec3 hsl(float h, float s, float l) {
 }
 vec2 screen(vec2 p) { vec2 v = (p - uCam) * uScale; return vec2(uTurn.x * v.x - uTurn.y * v.y, uTurn.y * v.x + uTurn.x * v.y); }
 void main() {
-  vec2 a = screen(mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT));
-  vec2 b = screen(mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT));
+  vec2 a, b;
+  if (uKnot == 1) {
+    // a candidate morph: the picture mixed between two knots, placed by the first map, and the hexagon's shift taken up as t goes
+    int i = (gl_VertexID >> 2) * uKnots + uKnotAt;
+    vec4 m = mix(texelFetch(uKnotTex, ivec2(i % ${KNOT_ROW}, i / ${KNOT_ROW}), 0), texelFetch(uKnotTex, ivec2((i + 1) % ${KNOT_ROW}, (i + 1) / ${KNOT_ROW}), 0), uU);
+    vec2 shift = uT * (iTo.zw - place(iFrom, uS));
+    a = screen(place(iFrom, m.xy) + shift);
+    b = screen(place(iFrom, m.zw) + shift);
+  } else {
+    a = screen(mix(place(iFrom, aFrom.xy), place(iTo, aTo.xy), uT));
+    b = screen(mix(place(iFrom, aFrom.zw), place(iTo, aTo.zw), uT));
+  }
   float w = uWidth;
   vec3 colour = uColour.rgb;
   float dotted = 0.0;
@@ -138,7 +155,9 @@ export interface DrawArgs {
   readonly trail?: { readonly tau: readonly [number, number]; readonly closed: boolean; readonly mark?: readonly [number, number] | null } | null;
 }
 
-interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number }
+/** A candidate morph's segments (`knots.ts`) on the GPU, drawn with the mesh's instances. */
+interface GlKnots { readonly knots: KnotMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly tex: WebGLTexture }
+interface GlMesh { readonly mesh: PackedMesh; readonly vao: WebGLVertexArrayObject; readonly vbo: WebGLBuffer; readonly ibo: WebGLBuffer; readonly inst: WebGLBuffer; count: number; knots: GlKnots | null }
 
 export interface LevelStore {
   readonly meshes: Map<string, GlMesh>;
@@ -154,6 +173,10 @@ export interface LevelStore {
 export interface MetaRenderer {
   readonly levels: Map<number, LevelStore>;
   setMesh(level: number, mesh: PackedMesh): void;
+  /** Draw a mesh's strands and circuits with a candidate morph; null goes back to the page's. */
+  setKnots(level: number, key: string, knots: KnotMesh | null): void;
+  /** The meshes of a level that have a candidate morph. */
+  knotted(level: number): number;
   /** `keep`: the keys to go on drawing, or null for all there are. */
   setInstances(level: number, keep: readonly string[] | null, add: readonly Instance[]): void;
   /** New colours for supertiles the level has. */
@@ -197,6 +220,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     t: U('uT'), cam: U('uCam'), turn: U('uTurn'), scale: U('uScale'), half: U('uHalf'), width: U('uWidth'), openWidth: U('uOpenWidth'),
     lines: U('uLines'), colour: U('uColour'), open: U('uOpen'), unknown: U('uUnknown'), colours: U('uColours'), back: U('uBack'), opacity: U('uOpacity'),
     tau: U('uTau'), solid: U('uSolid'), mark: U('uMark'),
+    knot: U('uKnot'), knotTex: U('uKnotTex'), knotCount: U('uKnots'), at: U('uKnotAt'), mix: U('uU'), home: U('uS'),
   };
   /** One instance that leaves the trail's points where they are. */
   const still = gl.createBuffer()!;
@@ -214,6 +238,12 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
 
   const freeMesh = (m: GlMesh): void => {
     gl.deleteVertexArray(m.vao); gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ibo); gl.deleteBuffer(m.inst);
+    freeKnots(m);
+  };
+  const freeKnots = (m: GlMesh): void => {
+    if (!m.knots) return;
+    gl.deleteVertexArray(m.knots.vao); gl.deleteBuffer(m.knots.vbo); gl.deleteBuffer(m.knots.ibo); gl.deleteTexture(m.knots.tex);
+    m.knots = null;
   };
   const freeTrail = (s: LevelStore): void => {
     if (!s.trail) return;
@@ -245,8 +275,37 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
       gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(loc, 1);
     }
     gl.bindVertexArray(null);
-    s.meshes.set(mesh.key, { mesh, vao, vbo, ibo, inst, count: 0 });
+    s.meshes.set(mesh.key, { mesh, vao, vbo, ibo, inst, count: 0, knots: null });
     s.dirty = true;
+  }
+
+  function setKnots(level: number, key: string, knots: KnotMesh | null): void {
+    const m = levels.get(level)?.meshes.get(key);
+    if (!m) return;
+    freeKnots(m);
+    if (!knots) return;
+    const vao = gl.createVertexArray()!, vbo = gl.createBuffer()!, ibo = gl.createBuffer()!, tex = gl.createTexture()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, knots.verts, gl.STATIC_DRAW);
+    const stride = VERTEX_FLOATS * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 4, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 4, gl.FLOAT, false, stride, 16);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 32);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, knots.index, gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.inst);
+    for (const [loc, size, at] of [[3, 4, 0], [4, 4, 16], [5, 1, 32]]) {
+      gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 36, at); gl.vertexAttribDivisor(loc, 1);
+    }
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, KNOT_ROW, knots.rows, 0, gl.RGBA, gl.FLOAT, knots.texels);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    m.knots = { knots, vao, vbo, ibo, tex };
   }
 
   function setInstances(level: number, keep: readonly string[] | null, add: readonly Instance[]): void {
@@ -345,14 +404,40 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, s.texture);
     gl.uniform1i(u.colours, 0);
+    gl.uniform1i(u.knotTex, 1);
+    gl.uniform1i(u.knot, 0);
     const fade = 1 - a.t;
     let vertices = 0;
-    const pass = (range: (m: PackedMesh) => Range, lines: boolean, width: number, opacity: number): void => {
+    /** A mesh with a candidate morph: its circuits or its strands from the knots, through the mesh's instances. */
+    const drawKnots = (m: GlMesh, g: GlKnots, loops: boolean, opacity: number): void => {
+      const kn = g.knots, r = loops ? kn.loops : kn.strands, { k, u: along } = knotAt(kn.times, a.t);
+      const shown = loops ? fadeAt(kn.times, kn.fade, a.t) : opacity;
+      if (r.count === 0 || shown <= 0) return;
+      gl.uniform1i(u.knot, 1);
+      gl.uniform1i(u.knotCount, kn.times.length);
+      gl.uniform1i(u.at, k);
+      gl.uniform1f(u.mix, along);
+      gl.uniform2f(u.home, kn.s[0], kn.s[1]);
+      gl.uniform1f(u.opacity, shown);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, g.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindVertexArray(g.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, r.count * 6, gl.UNSIGNED_INT, r.start * 6 * 4, m.count);
+      vertices += r.count * 4 * m.count;
+      gl.uniform1i(u.knot, 0);
+      gl.uniform1f(u.opacity, opacity);
+    };
+    const pass = (range: (m: PackedMesh) => Range, lines: boolean, width: number, opacity: number, knots: 'loops' | 'strands' | null = null): void => {
       if (opacity <= 0) return;
       gl.uniform1i(u.lines, lines ? 1 : 0);
       gl.uniform1f(u.width, width * a.dpr);
       gl.uniform1f(u.opacity, opacity);
       for (const m of s.meshes.values()) {
+        if (knots && m.knots) {
+          if (m.count > 0) drawKnots(m, m.knots, knots === 'loops', opacity);
+          continue;
+        }
         const r = range(m.mesh);
         if (m.count === 0 || r.count === 0) continue;
         gl.bindVertexArray(m.vao);
@@ -361,9 +446,9 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
       }
     };
     if (a.edges) pass((m) => m.inner, false, k.edgeWidth, fade * k.edgeStrength);
-    pass((m) => m.loops, true, k.lineWidth, fade);
+    pass((m) => m.loops, true, k.lineWidth, fade, 'loops');
     if (a.edges) pass((m) => m.outline, false, k.edgeWidth, k.edgeStrength);
-    pass((m) => m.strands, true, k.lineWidth, 1);
+    pass((m) => m.strands, true, k.lineWidth, 1, 'strands');
     if (a.trail && s.trail) {
       gl.uniform1i(u.lines, 2);
       gl.uniform1f(u.width, k.trailWidth * a.dpr);
@@ -382,6 +467,8 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
   return {
     levels,
     setMesh,
+    setKnots,
+    knotted(level) { let n = 0; for (const m of levels.get(level)?.meshes.values() ?? []) if (m.knots) n++; return n; },
     setInstances,
     setColours(list) {
       for (const c of list) {

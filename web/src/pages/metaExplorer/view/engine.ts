@@ -38,6 +38,9 @@ import { down, next as nextLine, lineKey, seat, up, type Line, type Pos, type St
 import { strandId, type StrandId } from '../strandId';
 import { MetaTiling, metatile, type Geometry } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
+import { packKnots, refusal, type KnotMesh, type KnotResult } from './knots';
+import { ownCluster, ownSim } from '../isotopy/own';
+import type { Motion } from '../isotopy/motion';
 import { likeness } from './metaSame';
 import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
 import { Depoked } from '../../../lib/hierarchy/depokedLevels';
@@ -109,6 +112,16 @@ export function curveUnit(base: number, unit: number): number {
 export const CLIMB = 6;
 /** The root moves under the camera once the view's centre is this far from it, in units of the level shown. */
 export const REROOT_AT = 40;
+
+/** The morphs a mesh can be drawn with: the page's own, or the candidate of that name in `isotopy/candidates/`. */
+export type Morph = 'page' | 'flowReel' | 'arap';
+export const MORPHS: readonly Morph[] = ['page', 'flowReel', 'arap'];
+/** Segments per child line of the cluster a candidate is built on, as the candidates' own runs use. */
+const KNOT_SAMPLES = 8;
+/** A candidate is built only for supertiles with at most this many crossings on a side. */
+const KNOT_BUDGET = 400;
+/** Candidates kept. */
+const KNOT_CACHE = 40;
 
 /** Segments kept in the mesh cache; past this the levels furthest from the view are dropped. */
 export const CACHE_SEGMENTS = 1_500_000;
@@ -374,6 +387,8 @@ export class MetaEngine {
   private turns = new Map<number, number>();
   private samples: Samples;
   private straight: boolean;
+  private candidate: Morph = 'page';
+  private readonly knotted = new Map<string, KnotResult>();
   private depoke: boolean;
   /** Drawn from the depoked metatiles. */
   get depokeMode(): boolean { return this.depoke; }
@@ -525,6 +540,53 @@ export class MetaEngine {
     this.locals.clear();
     this.cacheChanged = true;
     return true;
+  }
+
+  /**
+   * Which morph the strands and circuits of the raw meshes take: the page's
+   * own, or a candidate of `isotopy/candidates/` drawn from knots. True if it
+   * changed.
+   */
+  morph(): Morph { return this.candidate; }
+
+  setMorph(morph: Morph): boolean {
+    if (morph === this.candidate) return false;
+    this.candidate = morph;
+    return true;
+  }
+
+  /**
+   * The candidate's knots for the mesh of (L, type), built on first asking
+   * and kept, with the reason when it is refused. Null with the page's morph
+   * and in the Depoked mode, whose lines are other objects.
+   */
+  async knots(L: number, type: HexType): Promise<KnotResult | null> {
+    const morph = this.candidate;
+    if (morph === 'page' || this.depoke) return null;
+    if (this.straight) return { ok: false, why: 'lines are straight' };
+    const key = `${morph}|${this.meshKey(L, type)}`;
+    let r = this.knotted.get(key);
+    if (!r) {
+      r = await this.buildKnots(morph, L, type);
+      if (this.knotted.size >= KNOT_CACHE) this.knotted.delete(this.knotted.keys().next().value!);
+      this.knotted.set(key, r);
+    }
+    return r;
+  }
+
+  private async buildKnots(morph: Exclude<Morph, 'page'>, L: number, type: HexType): Promise<KnotResult> {
+    if (this.crossings(L + 1) > KNOT_BUDGET) return { ok: false, why: `${this.crossings(L + 1)} crossings on a side, over ${KNOT_BUDGET}` };
+    try {
+      const build = morph === 'flowReel' ? (await import('../isotopy/candidates/flowReel')).build : (await import('../isotopy/candidates/arap')).build;
+      const c = ownCluster(this.borders, L, type, KNOT_SAMPLES);
+      const m: Motion = build(c);
+      const why = refusal(c, m);
+      if (why) return { ok: false, why };
+      const packed = packKnots(this.meshKey(L, type), m, ownSim(L, type));
+      return typeof packed === 'string' ? { ok: false, why: packed } : { ok: true, knots: packed };
+    } catch (e) {
+      return { ok: false, why: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   /** Drawn from the stable metatiles, or the raw ones. True if the meshes have to be built again. */
