@@ -7,8 +7,8 @@ measures where lines cross during that morph, gives a motion in which they
 never do, proves it, and says what it costs.
 
 Result in one paragraph. In the page's morph no two strands were found to
-cross each other, on 128 · 010100000 or on 258 · 001010110 at levels 0 to
-2. What does
+cross each other, on 128 · 010100000 at levels 0 to 2 or on
+258 · 001010110 at levels 0 to 3. What does
 happen: a strand crosses itself (128 from level 1, 258 from level 2), and a
 circuit that is fading crosses a strand (258 from level 2). A motion with no
 crossings exists whenever the two end pictures have none and the cluster's
@@ -31,8 +31,8 @@ recomputed in part, or all of them with `ISOTOPY_DEEP=1`). Saved numbers:
     node_modules/.bin/vite-node src/pages/metaExplorer/isotopy/report.ts -- out.jsonl current 128 010100000 0 2
     node_modules/.bin/vite-node src/pages/metaExplorer/isotopy/report.ts -- out.jsonl isotopy 128 010100000 0 2
 
-and the same for 258 001010110, with the isotopy rows to level 1. Every
-number below is a row of that file
+and the same for 258 001010110, with the current rows to level 3 and the
+isotopy rows to level 1. Every number below is a row of that file
 or asserted in a test; the test is named where the number is not a table
 entry.
 
@@ -78,6 +78,7 @@ Raw (test: `current.test.ts`, "raw: no two strands cross…"):
 | 258 · 0 | 0 | | 0 | 0 | 0 |
 | 258 · 1 | 0 | | 0 | 0 | 0 |
 | 258 · 2 | 9 | 0.5666 | 12 | 9 | 12 |
+| 258 · 3 | 9 | 0.22 | 58 | 9 | 56 |
 
 128 has no circuits closed inside a supertile at these levels, and 258 has
 none below level 2.
@@ -95,6 +96,7 @@ inside:
 | 258 · 0 | 4 | 4 | 0 | 0 |
 | 258 · 1 | 2 | 4 | 3 | 1 |
 | 258 · 2 | 2 | 2 | 0 | 0 |
+| 258 · 3 | 2 | 4 | 3 | 1 |
 
 In no row does a strand cross a different strand, or a fading line a fading
 line. The cause of the self-crossings is the rule that sends the point a
