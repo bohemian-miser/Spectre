@@ -44,10 +44,16 @@ export interface Rule {
   readonly each: number;
 }
 
-/** The rule for level `s` with a line `width` tile edges wide. */
-export function ruleAt(s: number, width = DEFAULT_LINE_WIDTH): Rule {
+/**
+ * The rule for level `s` with a line `width` tile edges wide, and never
+ * narrower than a stroke of half-width `least` pixels when that is given.
+ * With `least`, every level strokes: the line is a fixed number of pixels
+ * wide wherever `width` would be thinner, as the Explorer's trail is.
+ */
+export function ruleAt(s: number, width = DEFAULT_LINE_WIDTH, least?: Radius): Rule {
   const p = 2 ** s;
   const px = width / p;
+  if (least && least.num > 0 && px / 2 < least.num / least.den) return strokeRule(least);
   if (px >= 1) return { mode: 'stroke', radius: { num: Math.round((px / 2) * 1000), den: 1000 }, each: 0 };
   return { mode: 'coverage', radius: { num: 0, den: 1 }, each: width / (p * p) };
 }
@@ -219,11 +225,13 @@ export function segmentPixels(
   const ay = (aj * SQRT3) / 4;
   const bx = bi / 4;
   const by = (bj * SQRT3) / 4;
-  // Centres within rw of the segment, plus a pixel of slack for rounding.
-  const mLo = Math.max(clip.mLo, Math.floor((Math.min(ax, bx) - rw) / p - 0.5) - 1);
-  const mHi = Math.min(clip.mHi, Math.ceil((Math.max(ax, bx) + rw) / p - 0.5) + 1);
-  const nLo = Math.max(clip.nLo, Math.floor((Math.min(ay, by) - rw) / p - 0.5) - 1);
-  const nHi = Math.min(clip.nHi, Math.ceil((Math.max(ay, by) + rw) / p - 0.5) + 1);
+  // Centres within rw of the segment, widened by far more than the rounding
+  // in these few operations (a few ulps of the largest term) so none is lost.
+  const slack = 2 ** -30 * (1 + (Math.abs(ax) + Math.abs(bx) + Math.abs(ay) + Math.abs(by) + rw) / p);
+  const mLo = Math.max(clip.mLo, Math.ceil((Math.min(ax, bx) - rw) / p - 0.5 - slack));
+  const mHi = Math.min(clip.mHi, Math.floor((Math.max(ax, bx) + rw) / p - 0.5 + slack));
+  const nLo = Math.max(clip.nLo, Math.ceil((Math.min(ay, by) - rw) / p - 0.5 - slack));
+  const nHi = Math.min(clip.nHi, Math.floor((Math.max(ay, by) + rw) / p - 0.5 + slack));
   if (mLo > mHi || nLo > nHi) return;
   const ex = bx - ax;
   const ey = by - ay;
@@ -234,10 +242,21 @@ export function segmentPixels(
   // value, and the differences below within 4 EPS * M of theirs.
   const M = Math.abs(ax) + Math.abs(ay) + Math.abs(bx) + Math.abs(by) + p * (Math.abs(mLo) + Math.abs(mHi) + Math.abs(nLo) + Math.abs(nHi) + 2);
   const delta = 8 * EPS * M;
+  const x0 = Math.min(ax, bx);
+  const x1 = Math.max(ax, bx);
+  const y0 = Math.min(ay, by);
+  const y1 = Math.max(ay, by);
   for (let n = nLo; n <= nHi; n++) {
     const cy = (n + 0.5) * p;
     const dy = cy - ay;
-    for (let m = mLo; m <= mHi; m++) {
+    // A centre the stroke holds is within rw of the segment's box, so on
+    // this row within `reach` of its columns (with the same slack as above).
+    const out = Math.max(0, (cy < y0 ? y0 - cy : cy > y1 ? cy - y1 : 0) - slack * p);
+    if (out > rw) continue;
+    const reach = Math.sqrt(r2 - out * out) + slack * p;
+    const rowLo = Math.max(mLo, Math.ceil((x0 - reach) / p - 0.5 - slack));
+    const rowHi = Math.min(mHi, Math.floor((x1 + reach) / p - 0.5 + slack));
+    for (let m = rowLo; m <= rowHi; m++) {
       const cx = (m + 0.5) * p;
       const dx = cx - ax;
       const t = dx * ex + dy * ey;
@@ -262,6 +281,122 @@ export function segmentPixels(
       }
       if (hit) visit(m, n);
     }
+  }
+}
+
+/**
+ * Whether the stroke of segment `A -> B` holds the centre `(cx, cy)` of pixel
+ * `(m, n)`: the test `segmentPixels` makes, in doubles where they clear
+ * `delta`, a bound on the rounding of the inputs, and exactly otherwise.
+ */
+function strokeHolds(
+  ai: number, aj: number, bi: number, bj: number,
+  m: number, n: number, cx: number, cy: number,
+  s: number, r: Radius, r2: number, delta: number, stats?: RasterStats,
+): boolean {
+  const ax = ai / 4;
+  const ay = (aj * SQRT3) / 4;
+  const ex = bi / 4 - ax;
+  const ey = (bj * SQRT3) / 4 - ay;
+  const L = ex * ex + ey * ey;
+  const dx = cx - ax;
+  const dy = cy - ay;
+  const t = dx * ex + dy * ey;
+  const h = t <= 0 ? 0 : t >= L ? 1 : t / L;
+  const qx = dx - ex * h;
+  const qy = dy - ey * h;
+  const d2 = qx * qx + qy * qy;
+  const diff = d2 - r2;
+  if (stats) stats.tested++;
+  const dl = Math.sqrt(dx * dx + dy * dy);
+  const qe = 4 * delta * (2 + dl / Math.sqrt(L));
+  const bound = 2 * Math.sqrt(d2) * qe + qe * qe + 16 * EPS * (d2 + r2);
+  if (diff > bound) return false;
+  if (diff < -bound) return true;
+  if (stats) stats.exact++;
+  return coversExact(ai, aj, bi, bj, m, n, s, r);
+}
+
+/** The most segments drawn together as one run by {@link strokeSegments}. */
+const RUN_MAX = 64;
+
+/**
+ * Visit every pixel of a stroke level lit by segments `0 .. count - 1` of
+ * `pts` (points `k` and `k + 1`, numbered from `k0`), once each, with the
+ * highest segment whose stroke holds its centre: what drawing them one by
+ * one, each over the ones before, leaves.
+ *
+ * Consecutive segments whose box is under half a pixel across are drawn as
+ * one run: each pixel within reach of the run's box is tested against the
+ * run's segments from the last back, stopping at the first that holds it.
+ * Far out, where a pixel is many tile edges, a run is dozens of segments
+ * and most pixels are settled by the first test.
+ */
+export function strokeSegments(
+  pts: Float64Array,
+  count: number,
+  k0: number,
+  g: PixelGrid,
+  clip: { mLo: number; mHi: number; nLo: number; nHi: number },
+  visit: (m: number, n: number, k: number) => void,
+  stats?: RasterStats,
+): void {
+  if (g.rule.mode !== 'stroke') throw new Error('strokeSegments draws a stroke level');
+  const s = g.s;
+  const r = g.rule.radius;
+  const p = 2 ** s;
+  const rw = (r.num / r.den) * p;
+  const r2 = rw * rw;
+  const half = p / 2;
+  let a = 0;
+  while (a < count) {
+    // The run a .. b - 1: as many segments as fit in half a pixel.
+    let x0 = pts[2 * a] / 4, x1 = x0;
+    let y0 = (pts[2 * a + 1] * SQRT3) / 4, y1 = y0;
+    let b = a;
+    while (b < count && b - a < RUN_MAX) {
+      const x = pts[2 * b + 2] / 4;
+      const y = (pts[2 * b + 3] * SQRT3) / 4;
+      const nx0 = Math.min(x0, x), nx1 = Math.max(x1, x), ny0 = Math.min(y0, y), ny1 = Math.max(y1, y);
+      if (b > a && (nx1 - nx0 > half || ny1 - ny0 > half)) break;
+      x0 = nx0; x1 = nx1; y0 = ny0; y1 = ny1;
+      b++;
+    }
+    if (b - a === 1) {
+      const k = k0 + a;
+      segmentPixels(pts[2 * a], pts[2 * a + 1], pts[2 * a + 2], pts[2 * a + 3], g, clip, (m, n) => visit(m, n, k), stats);
+      a = b;
+      continue;
+    }
+    // Centres within rw of the run's box, with the slack `segmentPixels` takes.
+    const slack = 2 ** -30 * (1 + (Math.abs(x0) + Math.abs(x1) + Math.abs(y0) + Math.abs(y1) + rw) / p);
+    const mLo = Math.max(clip.mLo, Math.ceil((x0 - rw) / p - 0.5 - slack));
+    const mHi = Math.min(clip.mHi, Math.floor((x1 + rw) / p - 0.5 + slack));
+    const nLo = Math.max(clip.nLo, Math.ceil((y0 - rw) / p - 0.5 - slack));
+    const nHi = Math.min(clip.nHi, Math.floor((y1 + rw) / p - 0.5 + slack));
+    if (mLo <= mHi && nLo <= nHi) {
+      // The rounding bound of `segmentPixels` for a box holding every segment and centre here.
+      const M = 2 * (Math.abs(x0) + Math.abs(x1) + Math.abs(y0) + Math.abs(y1)) + p * (Math.abs(mLo) + Math.abs(mHi) + Math.abs(nLo) + Math.abs(nHi) + 2);
+      const delta = 8 * EPS * M;
+      for (let n = nLo; n <= nHi; n++) {
+        const cy = (n + 0.5) * p;
+        const out = Math.max(0, (cy < y0 ? y0 - cy : cy > y1 ? cy - y1 : 0) - slack * p);
+        if (out > rw) continue;
+        const reach = Math.sqrt(r2 - out * out) + slack * p;
+        const rowLo = Math.max(mLo, Math.ceil((x0 - reach) / p - 0.5 - slack));
+        const rowHi = Math.min(mHi, Math.floor((x1 + reach) / p - 0.5 + slack));
+        for (let m = rowLo; m <= rowHi; m++) {
+          const cx = (m + 0.5) * p;
+          for (let k = b - 1; k >= a; k--) {
+            if (strokeHolds(pts[2 * k], pts[2 * k + 1], pts[2 * k + 2], pts[2 * k + 3], m, n, cx, cy, s, r, r2, delta, stats)) {
+              visit(m, n, k0 + k);
+              break;
+            }
+          }
+        }
+      }
+    }
+    a = b;
   }
 }
 
