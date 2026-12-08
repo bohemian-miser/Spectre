@@ -588,6 +588,7 @@ export class MetaEngine {
     this.locals.clear();
     this.variants.clear();
     this.meshKeys.clear();
+    this.restyled();
     this.cacheChanged = true;
     return true;
   }
@@ -613,6 +614,11 @@ export class MetaEngine {
     return true;
   }
 
+  /** In the Depoked mode a supertile's instance names its mesh, and the mesh's name says where its turns end, which the line style and the size move: the instances are made again. */
+  private restyled(): void {
+    if (this.depoke) this.placed.clear();
+  }
+
   setSize(unit: number): boolean {
     const size = curveUnit(this.options.unit, unit);
     if (size === this.drawnFor) return false;
@@ -621,6 +627,7 @@ export class MetaEngine {
     this.locals.clear();
     this.variants.clear();
     this.meshKeys.clear();
+    this.restyled();
     this.cacheChanged = true;
     return true;
   }
