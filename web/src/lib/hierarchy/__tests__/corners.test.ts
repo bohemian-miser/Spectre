@@ -262,9 +262,13 @@ describe('a corner step', () => {
         if (isCornerStep(s)) for (const T of HEX_TYPES) for (const r of s.types[T].corners) if (r.kind === 'arc' && r.cases.every((c) => c.circle)) onCircle[T].add(at[T][r.at[0]]);
         for (const T of HEX_TYPES) at[T] = s.types[T].from.map((q) => at[T][q]);
       }
-      // the tile counts recorded for the circles of this level; none where counts depend on the neighbour (01234568)
+      // the tile counts recorded for circles up to this level (a vertex of this level is one of every level below, so
+      // from below its circle was taken off at the first level that had it); none where counts depend on the neighbour
       let sizes: Set<bigint> | null = null;
-      if (rule !== '01234568') sizes = new Set(depokedCircuits(digits(rule), combo, level, opts).filter((c) => c.kind === 'corners').map((c) => c.tiles));
+      if (rule !== '01234568') {
+        sizes = new Set();
+        for (let n = 0; n <= level; n++) for (const c of depokedCircuits(digits(rule), combo, n, opts)) if (c.kind === 'corners') sizes.add(c.tiles);
+      }
       for (const root of ['Gamma', 'Psi'] as const) {
         const pt = patch(states, level, root, depth, steps.length);
         // tiles of each strand of the patch: its lines' tile passes, each line once

@@ -364,6 +364,7 @@ export function createMetaRenderer(canvas: HTMLCanvasElement): MetaRenderer | nu
     pass((m) => m.loops, true, k.lineWidth, fade);
     if (a.edges) pass((m) => m.outline, false, k.edgeWidth, k.edgeStrength);
     pass((m) => m.strands, true, k.lineWidth, 1);
+    pass((m) => m.turns, true, k.lineWidth, 1);
     if (a.trail && s.trail) {
       gl.uniform1i(u.lines, 2);
       gl.uniform1f(u.width, k.trailWidth * a.dpr);

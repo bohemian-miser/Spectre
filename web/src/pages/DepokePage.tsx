@@ -24,10 +24,11 @@ import type { FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
 import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
 import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
 import type { Border, State } from './period/period';
-import { MetaCanvas } from './metaExplorer/MetaCanvas';
+import { MetaCanvas, ZoomToggles } from './metaExplorer/MetaCanvas';
 import type { MetaView, Place, ViewState } from './metaExplorer/view/metaView';
 import type { CircuitStat } from './metaExplorer/view/engine';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
+import { circuitHref } from './circuit/circuitUrl';
 import '../styles/climb.css';
 import '../styles/depoke.css';
 
@@ -49,10 +50,10 @@ const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly nu
   return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
 };
 
-function readUrl(search: string): { choice: Choice; depoked: boolean } {
+function readUrl(search: string): { choice: Choice; depoked: boolean; plain: boolean; straight: boolean } {
   const q = new URLSearchParams(search);
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
-  return { choice: /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START, depoked: q.get('view') !== 'raw' };
+  return { choice: /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START, depoked: q.get('view') !== 'raw', plain: q.get('zoom') === 'plain', straight: q.get('lines') === 'straight' };
 }
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
@@ -149,14 +150,14 @@ function explorerHref(choice: Choice, place: Place | null): string | null {
 }
 
 /** The circuit tapped on the board: its tiles fully expanded and the level it closes at. */
-function CircuitLine({ stat, href }: { stat: CircuitStat; href: string | null }): JSX.Element {
+function CircuitLine({ stat, href, rule, combo }: { stat: CircuitStat; href: string | null; rule: readonly number[]; combo: string }): JSX.Element {
   const text = stat.kind === 'climbing' ? `Tapped line: not closed below ${levelName(stat.above)} yet, climbing.`
     : stat.kind === 'open' ? 'Tapped line: open, no total.'
-    : stat.kind === 'neighbour' ? `Tapped circuit: closes at ${levelName(stat.closesAt)}; tiles: depends on neighbour.`
       : `Tapped circuit: ${BigInt(stat.tiles).toLocaleString('en-US')} tiles fully expanded; closes at ${levelName(stat.closesAt)}.`;
   return (
-    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'closed' || stat.kind === 'neighbour' ? stat.closesAt : ''}>
+    <p className="dp-circuit" data-testid="dp-circuit" data-kind={stat.kind} data-tiles={stat.kind === 'closed' ? stat.tiles : ''} data-closes={stat.kind === 'closed' ? stat.closesAt : ''}>
       <span data-testid="dp-circuit-text">{text}</span>
+      {stat.kind === 'closed' ? <a className="mx-open" data-testid="dp-view-circuit" href={circuitHref(import.meta.env.BASE_URL, { rule, combo, ...stat.at })} title="Draws the circuit at the level below the one it closes at and takes it apart one level at a time.">View circuit</a> : null}
       {href ? <a className="mx-open" data-testid="dp-open-explorer" href={href} title="Opens on a tile of this strand and traces it from there.">Open in Explorer</a> : null}
     </p>
   );
@@ -178,6 +179,8 @@ export default function DepokePage(): JSX.Element {
   /** The side of the opened metatile inspected, or none. */
   const [side, setSide] = useState<number | null>(null);
   const [depoked, setDepoked] = useState(first.depoked);
+  const [plain, setPlain] = useState(first.plain);
+  const [straight, setStraight] = useState(first.straight);
   const [follow, setFollow] = useState(false);
   /** The board's trail, for the circuit tapped, and where the view is, for the Explorer link. */
   const [boardTrail, setBoardTrail] = useState<ViewState['trail']>(null);
@@ -249,8 +252,10 @@ export default function DepokePage(): JSX.Element {
     const q = new URLSearchParams(window.location.search);
     q.set('rule', choice.rule); q.set('combo', choice.combo);
     if (depoked) q.delete('view'); else q.set('view', 'raw');
+    if (plain) q.set('zoom', 'plain'); else q.delete('zoom');
+    if (straight) q.set('lines', 'straight'); else q.delete('lines');
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
-  }, [choice, depoked]);
+  }, [choice, depoked, plain, straight]);
 
   // the morph's clock, from its first frame: drawing the new step can hold up the first frame for a while
   useEffect(() => {
@@ -513,6 +518,7 @@ export default function DepokePage(): JSX.Element {
             <button type="button" data-testid="dp-view-raw" aria-pressed={!depoked} disabled={rawBuild !== null} onClick={() => { void toRaw(); }}>Raw</button>
             <button type="button" data-testid="dp-view-depoked" aria-pressed={depoked} onClick={() => setDepoked(true)}>Depoked</button>
           </span>
+          <ZoomToggles plain={plain} straight={straight} onPlain={setPlain} onStraight={setStraight} />
           <button type="button" data-testid="dp-board-reset" onClick={() => viewRef.current?.reset()}>Reset view</button>
           {rawBuild ? (
             <span className="dp-progress" data-testid="dp-raw-progress" data-level={rawBuild.level} data-done={rawBuild.done}>
@@ -523,9 +529,9 @@ export default function DepokePage(): JSX.Element {
           ) : null}
           {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
-        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
+        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
       </section>
-      {depoked && boardTrail?.circuit ? <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} /> : null}
+      {depoked && boardTrail?.circuit ? <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} rule={[...choice.rule].map(Number)} combo={choice.combo} /> : null}
     </div>
   );
 }

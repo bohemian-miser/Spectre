@@ -12,7 +12,7 @@ import { PATH_POINTS, type CachedMetatile } from './metaExplorer/view/engine';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { drawMetatile } from './metaExplorer/view/metaDraw';
 import { DEFAULT_PACE, MIN_PACE, type MetaView, type Place, type ViewState } from './metaExplorer/view/metaView';
-import { MetaCanvas, readout } from './metaExplorer/MetaCanvas';
+import { MetaCanvas, ZoomToggles, readout } from './metaExplorer/MetaCanvas';
 import { firstRepeat, shownLevel } from './metaExplorer/view/repeats';
 import type { CacheLit } from './metaExplorer/view/protocol';
 import '../styles/meta.css';
@@ -217,8 +217,6 @@ export default function MetaExplorerPage(): JSX.Element {
   useEffect(() => { viewRef.current?.setPace(pace); }, [pace]);
   useEffect(() => { viewRef.current?.setHold(hold); }, [hold]);
   useEffect(() => { viewRef.current?.setDamping(damping); }, [damping]);
-  useEffect(() => { viewRef.current?.setPlain(plain); }, [plain]);
-  useEffect(() => { viewRef.current?.setStraight(straight); }, [straight]);
 
   const pickedRule = picker.subset.join('');
   const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
@@ -260,19 +258,12 @@ export default function MetaExplorerPage(): JSX.Element {
         />
       </div>
 
-      <MetaCanvas rule={choice.rule} combo={choice.combo} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={setState} onCache={setCached} onPlace={setPlace} />
+      <MetaCanvas rule={choice.rule} combo={choice.combo} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={setState} onCache={setCached} onPlace={setPlace} />
 
       {/* under the canvas: everything else */}
       <div className="mx-controls" data-testid="mx-controls">
         <button type="button" data-testid="mx-reset" onClick={() => viewRef.current?.reset()}>Reset</button>
-        <span className="mx-pair" role="group" aria-label="Zoom">
-          <button type="button" data-testid="mx-zoom-simplify" aria-pressed={!plain} title="Zooming out turns each cluster of hexagons into one hexagon" onClick={() => setPlain(false)}>Simplify</button>
-          <button type="button" data-testid="mx-zoom-plain" aria-pressed={plain} title="Zooming only makes this picture larger or smaller" onClick={() => setPlain(true)}>Plain zoom</button>
-        </span>
-        <span className="mx-pair" role="group" aria-label="Lines">
-          <button type="button" data-testid="mx-lines-curved" aria-pressed={!straight} onClick={() => setStraight(false)}>Curved</button>
-          <button type="button" data-testid="mx-lines-straight" aria-pressed={straight} onClick={() => setStraight(true)}>Straight</button>
-        </span>
+        <ZoomToggles plain={plain} straight={straight} onPlain={setPlain} onStraight={setStraight} />
         <label className="mx-check">
           <input type="checkbox" data-testid="mx-edges" checked={edges} onChange={(e) => setEdges(e.target.checked)} />
           Hexagon edges

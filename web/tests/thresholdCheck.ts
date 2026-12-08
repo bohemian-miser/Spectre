@@ -35,7 +35,8 @@ export const capture = (page: Page): Promise<Side> => page.evaluate((scaleBase) 
   const lines: any[] = [];
   // just under a whole level a line is a whole strand; just over, it is one child line: `samples` segments of its strand or circuit
   const whole = h.t > 0.5;
-  for (const kind of ['strand', 'loop']) {
+  // in the Depoked mode a turn given up is a child line just over a whole level, and a point (no line) just under it
+  for (const kind of ['strand', 'loop', 'turn']) {
     const by = new Map<string, any[]>();
     for (const g of h.sample(Infinity, kind)) {
       if (g.opacity < 0.5) continue;
@@ -53,6 +54,9 @@ export const capture = (page: Page): Promise<Side> => page.evaluate((scaleBase) 
         const xy: number[] = [...put(part[0].at[0], part[0].at[1])];
         for (const g of part) xy.push(...put(g.at[2], g.at[3]));
         if (!near(xy[0], xy[1]) && !near(xy[xy.length - 2], xy[xy.length - 1])) continue;
+        let reach = 0;
+        for (let i = 2; i < xy.length; i += 2) reach = Math.max(reach, Math.hypot(xy[i] - xy[0], xy[i + 1] - xy[1]));
+        if (reach < 0.5) continue;
         lines.push({ xy, open: part[0].open, colour: part[0].colour ? part[0].colour.join(',') : part[0].open ? 'open' : '?' });
       }
     }
