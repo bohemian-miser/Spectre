@@ -64,7 +64,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   forget(L);
   // drawn at another size: every mesh is sent again and replaces the one the page has
   // another size or line style: the meshes are sent again and replace the ones the page has, and the trail, drawn from them, follows
-  const restyled = [e.setSize(v.unit), e.setStraight(v.straight)].some(Boolean);
+  const restyled = [e.setSize(v.unit), e.setStraight(v.straight), e.setDepoke(v.depoke)].some(Boolean);
   if (restyled) meshes.clear();
   // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
   const here = e.camera(v.level, v.offset, v.unit);

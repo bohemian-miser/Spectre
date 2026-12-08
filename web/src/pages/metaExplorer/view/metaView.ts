@@ -111,6 +111,8 @@ export interface MetaHook {
   readonly plain: boolean;
   /** Lines are drawn as straight segments. */
   readonly straight: boolean;
+  /** Each supertile is drawn from the stable metatiles. */
+  readonly depoke: boolean;
   readonly camera: Camera | null;
   /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
   readonly turn: number;
@@ -187,6 +189,7 @@ export class MetaView {
 
   private plain = false;
   private straight = false;
+  private depoke = false;
   /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
   private zoom = 1;
   private zoomWant = 1;
@@ -350,6 +353,13 @@ export class MetaView {
   /** Lines as straight segments, or as curves. The meshes are built again; the camera stays. */
   setStraight(on: boolean): void {
     this.straight = on;
+    this.sent = null;
+    this.invalidate();
+  }
+
+  /** Each supertile drawn from the stable metatiles (`depoked.ts`), or the raw ones. The meshes are built again; the camera stays. */
+  setDepoke(on: boolean): void {
+    this.depoke = on;
     this.sent = null;
     this.invalidate();
   }
@@ -553,7 +563,7 @@ export class MetaView {
     if (now && !next) {
       if (inc.asked !== L) {
         inc.asked = L;
-        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight });
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
       }
       return;
     }
@@ -687,6 +697,10 @@ export class MetaView {
     }
     if (!best) return null;
     const mesh = store.meshes.get(store.instances.get(best.key)!.mesh)!.mesh;
+    if (mesh.picks) {
+      const p = mesh.picks, o = 4 * best.seg;
+      return { key: best.key, loop: p[o] === 1, index: p[o + 1], f: p[o + 2] + (p[o + 3] - p[o + 2]) * best.u, distance: best.d };
+    }
     const line = mesh.verts[best.seg * 4 * VERTEX_FLOATS + 10];
     // the line's segments are packed in order: its first is its point 0
     let first = best.seg;
@@ -856,7 +870,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
   }
 
   private emit(waiting = false): void {
@@ -914,6 +928,7 @@ export class MetaView {
       get curveUnit() { return curveUnit(view.unit, view.size); },
       get plain() { return view.plain; },
       get straight() { return view.straight; },
+      get depoke() { return view.depoke; },
       get camera() { return view.camera; },
       get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
       get level() { return Math.floor(view.level); },

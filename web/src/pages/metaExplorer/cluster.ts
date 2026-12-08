@@ -28,7 +28,7 @@ import { offsets, edgeOfPos } from '../harmonicProof/simulation';
 import type { Node } from './address';
 import type { Borders } from './borders';
 import { lineShape, linePoint, sidesApart, type LineShape } from './curves';
-import { compose, crossingOn, edgeEnds, fineKey, fx, fy, inGap, inwardNormal, type Fine, type Motion } from './lattice';
+import { betweenOn, compose, crossingOn, edgeEnds, fineKey, fx, fy, inGap, inwardNormal, shareOn, type Fine, type Motion } from './lattice';
 import { clusterShape, simApply, type Sim } from './shape';
 
 /**
@@ -122,6 +122,17 @@ function solve(A: number[][], bx: number[], by: number[]): void {
   }
 }
 
+/**
+ * Where the crossings of one side of the supertile sit at t = 1, when not
+ * spread evenly: crossing k (from the side's start) `num[k]`/`den` of the
+ * way along. Child corners on the side sit evenly between the crossings
+ * either side of them.
+ */
+export interface Spacing { readonly den: number; readonly num: readonly number[] }
+
+/** What a cluster is built from: the borders of its children's level and the one above, and how the children make the supertile. */
+export type ClusterSource = Pick<Borders, 'state' | 'composition'>;
+
 export interface ClusterInput {
   readonly key: string;
   readonly node: Node;
@@ -139,9 +150,11 @@ export interface ClusterInput {
   readonly samples: Samples;
   /** Every line a straight segment between its two ends, instead of a curve. */
   readonly straight?: boolean;
+  /** Per side of the supertile, where its crossings sit at t = 1; left out, evenly. */
+  readonly spacing?: (side: number) => Spacing;
 }
 
-export function buildCluster(borders: Borders, input: ClusterInput): MorphCluster {
+export function buildCluster(borders: ClusterSource, input: ClusterInput): MorphCluster {
   const { type, level, at, hand, sim, samples } = input;
   const h = -hand; // the children's hand
   const lo: State = borders.state(level);
@@ -189,11 +202,13 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
     const parts = edgeParts(type, J);
     const side = edgeEnds(at, hand, J);
     const n = hi[type].perEdge[J];
+    const sp = input.spacing?.(J);
     const cross: number[] = [];
     for (let k = 0; k < n; k++) {
       const v = newVertex();
       fixed[v] = true;
-      crossingOn(side.start, side.end, k, n, to, 2 * v);
+      if (sp) shareOn(side.start, side.end, sp.num[k], sp.den, to, 2 * v);
+      else crossingOn(side.start, side.end, k, n, to, 2 * v);
       simApply(sim, to, 2 * v);
       cross.push(v);
     }
@@ -221,7 +236,8 @@ export function buildCluster(borders: Borders, input: ClusterInput): MorphCluste
         const g = gapOf[i - 1];
         let q = 0;
         for (let x = 0; x < i - 1; x++) if (gapOf[x] === g) q++;
-        inGap(side.start, side.end, g, q, inSameGap(g), n, to, 2 * v);
+        if (sp) betweenOn(side.start, side.end, g === 0 ? 0 : sp.num[g - 1], g === n ? sp.den : sp.num[g], q, inSameGap(g), sp.den, to, 2 * v);
+        else inGap(side.start, side.end, g, q, inSameGap(g), n, to, 2 * v);
       }
       simApply(sim, to, 2 * v);
       chain.push(v);

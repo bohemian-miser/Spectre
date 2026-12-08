@@ -1,0 +1,29 @@
+/* The level grid (components/hierarchy/LevelGrid.tsx) */
+/* the second colour: pieces of the line picked, at the levels below it */
+:root { --cl-below: #6b4fc8; }
+@media (prefers-color-scheme: dark) { :root { --cl-below: #b9a2ff; } }
+.lg-scroll { overflow: auto; max-height: 80vh; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; min-width: 0; }
+.lg-grid { display: grid; gap: 6px 8px; align-items: center; width: max-content; }
+.lg-row { display: contents; }
+.lg-head { display: flex; flex-direction: column; align-items: center; font: 0.82rem var(--mono); color: var(--muted); text-align: center; }
+.lg-head > span { display: grid; justify-items: center; }
+.lg-head small { font-size: 0.72rem; }
+.lg-type { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; padding-right: 4px; position: sticky; left: -8px; background: var(--bg); z-index: 1; }
+.lg-cell { position: relative; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); }
+.lg-cell.is-lit { border-color: var(--accent); }
+.lg-cell.is-closes { box-shadow: 0 0 0 2px var(--warn); }
+.lg-svg { display: block; width: 100%; height: auto; aspect-ratio: 1; cursor: pointer; }
+.lg-hex { fill: none; stroke: var(--line); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.lg-line { fill: none; stroke: currentColor; stroke-width: 1.4px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.lg-line.is-thin { stroke-width: 0.7px; }
+.lg-line.is-dim { opacity: 0.25; }
+.lg-line.is-on { stroke: var(--accent); stroke-width: 2px; opacity: 1; }
+.lg-line.is-below { stroke: var(--cl-below); stroke-width: 2px; opacity: 1; }
+.lg-cell.is-below { box-shadow: 0 0 0 2px var(--cl-below); }
+.lg-cell.is-below.is-closes { box-shadow: 0 0 0 2px var(--warn), 0 0 0 4px var(--cl-below); }
+.lg-pieces { position: absolute; right: 2px; top: 2px; padding: 0 5px; border-radius: 99px; background: var(--panel); color: var(--cl-below); font: 10px/1.5 var(--mono); pointer-events: none; }
+.lg-line.is-picked { stroke: var(--warn); stroke-width: 3.5px; opacity: 1; }
+.lg-closes { position: absolute; left: 2px; bottom: 2px; padding: 0 5px; border: 1px solid var(--warn); border-radius: 99px; background: var(--panel); color: var(--warn); font: 10px/1.5 var(--mono); cursor: pointer; }
+.lg-closes[aria-pressed='true'] { background: var(--warn); color: var(--panel); }
+.lg-after { align-self: start; }
+.lg-caption { margin: 0; padding: 0 4px 2px; font: 10px/1.4 var(--mono); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
