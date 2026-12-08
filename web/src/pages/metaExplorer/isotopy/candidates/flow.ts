@@ -53,16 +53,42 @@ export const DEFAULTS: FlowParams = { lap: 1000, pull0: 0.5, pull1: 30, space: 3
 export const FADE_END = 1 / 3;
 
 /** A circuit in the hexagon frame a share u (0 to 1) of the way through its fade: shrunk about its centroid, to a tenth of its size at u = 1. */
-function loopAt(l: Float64Array, u: number): Float64Array {
+function loopAt(l: Float64Array, u: number, amount = 0.9): Float64Array {
   const n = l.length / 2;
   let cx = 0, cy = 0;
   for (let i = 0; i < n - 1; i++) { cx += l[2 * i]; cy += l[2 * i + 1]; }
   cx /= n - 1; cy /= n - 1;
-  const k = 1 - 0.9 * Math.min(1, u);
+  const k = 1 - amount * Math.min(1, u);
   const out = new Float64Array(l.length);
   for (let i = 0; i < n; i++) { out[2 * i] = cx + k * (l[2 * i] - cx); out[2 * i + 1] = cy + k * (l[2 * i + 1] - cy); }
   out[2 * n - 2] = out[0]; out[2 * n - 1] = out[1];
   return out;
+}
+
+/**
+ * How far each circuit may shrink about its centroid (0 to 0.9) without touching a strand, another circuit
+ * or the outline. The shrink is a straight move of every point in the hexagon frame, so `firstContact` settles
+ * it exactly; a circuit that is touched is shrunk less (halved, then not at all) and the test is run again.
+ */
+function loopShrinks(p: Prob): number[] {
+  const amount = p.loops.map(() => 0.9);
+  const ns = p.W.length;
+  for (let round = 0; round < 12; round++) {
+    const lines: Moving[] = [
+      ...p.W.map((w) => ({ from: w, to: w })),
+      ...p.loops.map((l, i) => ({ from: l.mesh, to: loopAt(l.mesh, 1, amount[i]) })),
+      ...p.hex.map((x) => ({ from: x, to: x })),
+    ];
+    const hit = firstContact(lines);
+    if (!hit) return amount;
+    let changed = false;
+    for (const li of [hit.line, hit.onLine]) {
+      const i = li - ns;
+      if (i >= 0 && i < amount.length && amount[i] > 0) { amount[i] = amount[i] < 0.05 ? 0 : amount[i] / 2; changed = true; }
+    }
+    if (!changed) throw new Error(`a circuit-free touch in the mesh picture: line ${hit.line} point ${hit.point} on line ${hit.onLine} segment ${hit.segment}`);
+  }
+  return amount.map(() => 0);
 }
 
 export interface Prob {
@@ -563,13 +589,20 @@ export interface PullOptions {
   readonly even?: boolean;
 }
 
-/** The recorded hexagon-frame picture nearest to flow progress r (every recorded picture passed the step test). */
+/**
+ * The hexagon-frame picture at flow progress r: the recorded pictures on either side, mixed in a straight line.
+ * Each recorded step passed `firstContact` as a straight move, so every mix along it is free of touches too, and
+ * a piece between two close times can be as short as the pull-back needs.
+ */
 function pictureAtProgress(rho: readonly number[], pics: Float64Array[][], r: number): Float64Array[] {
   if (r <= 0) return pics[0];
   if (r >= 1) return pics[pics.length - 1];
   let lo = 0, hi = rho.length - 1;
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (rho[m] <= r) lo = m; else hi = m; }
-  return r - rho[lo] <= rho[hi] - r ? pics[lo] : pics[hi];
+  const u = rho[hi] > rho[lo] ? (r - rho[lo]) / (rho[hi] - rho[lo]) : 0;
+  if (u <= 0) return pics[lo];
+  if (u >= 1) return pics[hi];
+  return pics[lo].map((a, i) => { const b = pics[hi][i], out = new Float64Array(a.length); for (let k = 0; k < out.length; k++) out[k] = a[k] + (b[k] - a[k]) * u; return out; });
 }
 
 export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOptions = {}): Motion {
@@ -597,11 +630,11 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
   // with circuits the mesh carries everything until they have faded (FADE_END); the flow starts then
   const t0 = p.loops.length ? FADE_END : 0;
   const progress = opt.progress ?? ((t: number) => Math.max(0, (t - t0) / (1 - t0)));
-  const maxKnots = opt.maxKnots ?? 64;
   const ns = p.W.length;
   const nl = p.loops.length;
   // strands, then circuits, in the hexagon frame at the flow progress of time t
-  const zAt = (t: number): Float64Array[] => [...pictureAtProgress(rho, pics, progress(t)), ...p.loops.map((l) => loopAt(l.mesh, Math.min(1, t / FADE_END)))];
+  const shrink = loopShrinks(p);
+  const zAt = (t: number): Float64Array[] => [...pictureAtProgress(rho, pics, progress(t)), ...p.loops.map((l, i) => loopAt(l.mesh, Math.min(1, t / FADE_END), shrink[i]))];
 
   // per strand and segment: the shares at which the hexagon-frame picture, at any of a fixed set of times,
   // crosses an edge of the t = 1 mesh; every knot gets points at all of them
@@ -675,29 +708,62 @@ export function build(c: MorphCluster, prm: FlowParams = DEFAULTS, opt: PullOpti
   const sideCache = new Map<number, Float64Array[]>();
   const sidesFor = (t: number): Float64Array[] => { let s = sideCache.get(t); if (!s) sideCache.set(t, (s = sidesAt(c, t))); return s; };
   const fadeAt = (t: number): number => Math.max(0, 1 - t / FADE_END);
-  const pieceOk = (ta: number, tb: number): boolean => {
+  const pieceHit = (ta: number, tb: number): ReturnType<typeof firstContact> => {
     const A = strandsAtKnot(ta), B = strandsAtKnot(tb);
     const lines: Moving[] = A.slice(0, ns).map((f, i) => ({ from: f, to: B[i] }));
     if (fadeAt(ta) > 0) for (let i = ns; i < ns + nl; i++) lines.push({ from: A[i], to: B[i] });
     const sa = sidesFor(ta), sb = sidesFor(tb);
     sa.forEach((o, J) => lines.push({ from: o, to: sb[J] }));
-    return firstContact(lines) === null;
+    return firstContact(lines);
   };
-  // start with evenly spaced knots; a piece that does not pass is split in the middle
+  const pieceOk = (ta: number, tb: number): boolean => pieceHit(ta, tb) === null;
+  // start with evenly spaced knots; a piece that does not pass is split in the middle, with no cap on the
+  // knots while a piece fails (the cap only stops splitting pieces that already pass)
   const K0 = opt.start ?? 12;
   let ts: number[] = [];
   for (let k = 0; k <= K0; k++) ts.push(k / K0);
-  for (let guard = 0; guard < 200; guard++) {
-    const next: number[] = [];
-    for (let k = 0; k + 1 < ts.length; k++) if (!pieceOk(ts[k], ts[k + 1]) && ts[k + 1] - ts[k] > 1e-4) next.push((ts[k] + ts[k + 1]) / 2);
-    if (!next.length) break;
-    ts = [...ts, ...next].sort((x, y) => x - y);
-    if (ts.length >= maxKnots) break;
+  const memo = new Map<string, boolean>();
+  const okAt = (a: number, b: number): boolean => { const key = `${a} ${b}`; let v = memo.get(key); if (v === undefined) memo.set(key, (v = pieceOk(a, b))); return v; };
+  const refine = (): void => {
+    for (let guard = 0; guard < 40; guard++) {
+      const next: number[] = [];
+      for (let k = 0; k + 1 < ts.length; k++) if (ts[k + 1] - ts[k] > 1e-5 && !okAt(ts[k], ts[k + 1])) next.push((ts[k] + ts[k + 1]) / 2);
+      if (!next.length) break;
+      ts = [...ts, ...next].sort((x, y) => x - y);
+    }
+  };
+  refine();
+  // A piece can fail because the hexagon-frame picture at one of its two ends crosses an edge of the t = 1 mesh
+  // at a share that no knot has a point at, so the pulled-back line cuts a corner. Add the shares of the failing
+  // pieces' own pictures, for every strand, and test again.
+  for (let again = 0; again < 8; again++) {
+    const failing: number[] = [];
+    for (let k = 0; k + 1 < ts.length; k++) if (!okAt(ts[k], ts[k + 1])) failing.push(k);
+    if (!failing.length) break;
+    for (const k of failing) {
+      for (const t of [ts[k], (ts[k] + ts[k + 1]) / 2, ts[k + 1]]) {
+        const z = zAt(t);
+        for (let i = 0; i < ns + nl; i++) {
+          for (let j = 0; j + 1 < z[i].length / 2; j++) {
+            const have = shares[i][j];
+            for (const x of loc.cuts(z[i][2 * j], z[i][2 * j + 1], z[i][2 * j + 2], z[i][2 * j + 3])) if (!have.some((y) => Math.abs(y - x) < 1e-7)) have.push(x);
+            have.sort((x, y) => x - y);
+          }
+        }
+      }
+    }
+    cache.clear(); memo.clear();
+    refine();
   }
   const strands = ts.map(strandsAtKnot);
   const bad: number[] = [];
-  for (let k = 0; k + 1 < ts.length; k++) if (!pieceOk(ts[k], ts[k + 1])) bad.push(k);
+  for (let k = 0; k + 1 < ts.length; k++) if (!okAt(ts[k], ts[k + 1])) bad.push(k);
   lastNote.value = { ...lastNote.value!, uncertified: bad };
+  if (bad.length) {
+    const k = bad[0], h = pieceHit(ts[k], ts[k + 1])!;
+    const nm = (i: number): string => (i < ns ? `strand ${i}` : i < ns + nl ? `circuit ${i - ns}` : `side ${i - ns - nl}`);
+    throw new Error(`flow, pulled back: ${bad.length} pieces do not certify; piece ${k} (t ${ts[k]} to ${ts[k + 1]}): ${nm(h.line)} point ${h.point} touches ${nm(h.onLine)} segment ${h.segment} at share ${h.t}`);
+  }
   return {
     name: 'flow, pulled back',
     times: ts,
