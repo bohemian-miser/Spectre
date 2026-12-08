@@ -381,7 +381,7 @@ function Classification(props: { sweeps: Record<string, SweepRow[]> }): JSX.Elem
       <h3>Open</h3>
       <ul>
         <li>
-          <strong>Proving the dimensions.</strong> Each line of the repeating metatiles becomes one piece of a self-similar curve, and the matrix B says which smaller pieces make it up. That is a graph-directed construction in the sense of Mauldin and Williams. If the pieces meet only at their ends, the curve&rsquo;s Hausdorff dimension is D exactly.
+          <strong>Proving the dimensions.</strong> Each line of the repeating metatiles becomes one piece of a curve made of smaller copies of the pieces, and the matrix B says which copies make up which piece. That is a graph-directed construction in the sense of Mauldin and Williams. If the pieces meet only at their ends, the curve&rsquo;s Hausdorff dimension is D exactly.
         </li>
         <li>
           <strong>Rules with class 0.</strong> Their depoked metatiles never repeat: bundles of parallel lines round corners widen by two lines every two levels. A matrix over bundles, with widths as weights, would grow polynomially, by a repeated root 1, and needs its own classification.
