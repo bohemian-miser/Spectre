@@ -1,7 +1,8 @@
 /**
- * A stack of depoked metatiles, level on level, with no full metatile built
- * at any level (`depoke.ts`: each level from the depoked level below). The
- * Meta Explorer's view draws its Depoked mode from it (`depokeCluster.ts`).
+ * The Meta Explorer's view of the combination's stack of depoked levels
+ * (`depoke.ts`, `DepokedLevels`: each level from the depoked level below,
+ * no full metatile built at any level). It draws its Depoked mode from it
+ * (`depokeCluster.ts`).
  *
  * A level-(L + 1) depoked metatile is the depoked step of the level-L
  * depoked metatiles: compose them as the full ones are composed (the
@@ -11,9 +12,9 @@
  * the composed metatile ends up in the depoked one.
  */
 import type { HexType } from '../../core';
-import { compose, step, type Border, type Composition, type State } from '../../pages/period/period';
+import { compose, type Border, type Composition, type State } from '../../pages/period/period';
 import type { ClusterSource, Spacing } from '../../pages/metaExplorer/cluster';
-import { depokeAll, depokedState } from './depoke';
+import { depokedLevels, type DepokedLevels } from './depoke';
 
 /** How a type's composed level-(L + 1) metatile becomes its depoked one. */
 export interface Above {
@@ -39,26 +40,25 @@ const offsetsOf = (b: Border): number[] => {
 };
 
 export class Depoked {
-  private readonly upper = new Map<number, State>();
   private readonly comps = new Map<string, Composition>();
   private readonly aboves = new Map<string, Above>();
-  private readonly ruleDigits: number[];
+  /** The combination's one stack of depoked levels (`depoke.ts`). */
+  readonly stack: DepokedLevels;
 
-  constructor(rule: readonly number[], readonly combo: string) { this.ruleDigits = [...rule]; }
+  constructor(rule: readonly number[], readonly combo: string) { this.stack = depokedLevels(rule, combo); }
 
   private top = -1;
 
-  state(level: number): State { this.top = Math.max(this.top, level); return depokedState(this.ruleDigits, this.combo, level); }
+  state(level: number): State { this.top = Math.max(this.top, level); return this.stack.state(level); }
 
   /** Levels of depoked borders built. */
   levels(): number { return this.top + 1; }
 
+  /** Where the levels start to repeat, among those built (`DepokedLevels.repeat`). */
+  repeat(): { readonly start: number; readonly length: number } | null { return this.stack.repeat(); }
+
   /** Level L + 1 composed from the depoked level L. */
-  composed(L: number): State {
-    let s = this.upper.get(L);
-    if (!s) this.upper.set(L, (s = step(this.state(L)).state));
-    return s;
-  }
+  composed(L: number): State { return this.stack.composed(L).state; }
 
   /** What `buildCluster` needs for a level-(L + 1) supertile made of depoked level-L children. */
   source(L: number): ClusterSource {
@@ -78,7 +78,7 @@ export class Depoked {
     let a = this.aboves.get(key);
     if (a) return a;
     const composed = this.composed(L)[type];
-    const { steps } = depokeAll(this.composed(L));
+    const steps = this.stack.build(L + 1);
     const n = composed.mate.length;
     const into = Int32Array.from({ length: n }, (_, p) => p);
     const partner = new Int32Array(n).fill(-1), when = new Int32Array(n).fill(-1);

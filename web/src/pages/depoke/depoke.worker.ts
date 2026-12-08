@@ -11,8 +11,8 @@
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
-import { depokeSteps, depokedBuild, depokedState } from '../../lib/hierarchy/depoke';
-import { sameBorder, step, type Border, type State } from '../period/period';
+import { depokeSteps, depokedBuild, depokedLevels, depokedState } from '../../lib/hierarchy/depoke';
+import { sameBorder, type Border, type State } from '../period/period';
 import type { LevelRun } from './model';
 import { rawCrossings } from './rawCounts';
 
@@ -84,7 +84,7 @@ async function build(): Promise<void> {
         if (types.length) scope.postMessage({ type: 'mismatch', rule: c.rule, combo: c.combo, mismatch: { level, types, steps: steps[HEX_TYPES[0]].map((_, k) => HEX_TYPES.reduce((n, T) => n + (steps[T][k]?.removed.length ?? 0), 0)) } });
       } else {
         const whole = depokedBuild(rule, c.combo, level);
-        const composed = step(depokedState(rule, c.combo, level - 1)).state;
+        const composed = depokedLevels(rule, c.combo).composed(level - 1).state;
         run = { from: 'below', raw: byType((T) => composed[T]), steps: byType((T) => whole.map((s) => s.types[T])) };
       }
       if (c !== choice) continue;
