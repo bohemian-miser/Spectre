@@ -346,8 +346,11 @@ kept, a drag pauses it, the zoom stays with the wheel.
 - **The trail's lines** are recorded at the highest level shown since the
   tap. A line of a lower level is on the trail if its parent's line is, as
   far as the part of the parent that is lit covers it (`litIn`). The start
-  and the head are kept at the lowest level shown and carried up, so
-  zooming out and back gives the same trail.
+  is kept at the level tapped, and the head and the tail at the level last
+  walked; another level gets them carried up or down a level at a time,
+  kept until they move, so zooming out and back gives the same trail. A
+  walk at level L reads the borders and clusters of level L and above
+  only.
 - **Ending.** The head is back at the start once it is on the start's line
   again at or past the start, having been off that line: the circuit is
   closed, its lines are recorded once round and drawn in one colour. Where
