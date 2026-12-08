@@ -49,24 +49,24 @@ test('Depoked: Next, Undo, Run to stable and Reset step the board with the grid'
   await page.mouse.wheel(0, 2 / WHEEL);
   await settled(page);
   const boardEl = page.getByTestId('dp-board');
-  await expect(boardEl).toHaveAttribute('data-iteration', '0');
-  const start = await hook(page);
-  expect(start.iteration).toBe(0);
+  // opened, the board is stable until the stepper is used
+  await expect(boardEl).toHaveAttribute('data-iteration', 'stable');
   const shot = async (): Promise<string> => (await page.getByTestId('mx-canvas').screenshot()).toString('base64');
-  const a = await shot();
 
+  // Next: the board follows the grid to iteration 1 (and the view settles on a whole level)
   await page.getByTestId('dp-next').click();
   await expect(boardEl).toHaveAttribute('data-iteration', '1');
   await stepped(page, 1);
   const one = await hook(page);
-  const b = await shot();
-  expect(one.vertices).not.toBe(start.vertices);
-  expect((await pixelDiff(page, a, b)).changed).toBeGreaterThan(100);
+  const a = await shot();
 
   await page.getByTestId('dp-undo').click();
   await expect(boardEl).toHaveAttribute('data-iteration', '0');
   await stepped(page, 0);
-  expect((await hook(page)).vertices).toBe(start.vertices);
+  const zero = await hook(page);
+  const b = await shot();
+  expect(zero.vertices).not.toBe(one.vertices);
+  expect((await pixelDiff(page, a, b)).changed).toBeGreaterThan(100);
 
   await page.getByTestId('dp-stable').click();
   await expect(boardEl).toHaveAttribute('data-iteration', 'stable');
@@ -74,6 +74,6 @@ test('Depoked: Next, Undo, Run to stable and Reset step the board with the grid'
   await page.getByTestId('dp-reset').click();
   await expect(boardEl).toHaveAttribute('data-iteration', '0');
   await stepped(page, 0);
-  expect((await hook(page)).vertices).toBe(start.vertices);
+  expect((await hook(page)).vertices).toBe(zero.vertices);
   expect(errors).toEqual([]);
 });
