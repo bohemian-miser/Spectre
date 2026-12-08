@@ -18,10 +18,10 @@
  * that survive and the circuits closing from them. Tables and circuits come
  * from the renormalisation (`shapes/circuitShapes.ts`).
  *
- * With Depoked on, each level of the ladder also counts the depoked
- * metatiles (`buildup/depoked.ts`): their lines and the circuits closing at
- * that level once the pokes are moved across the edges. The viewer draws
- * tiles, not metatiles, so it shows the full supertiles either way.
+ * With Depoked on, the levels are built from the depoked metatiles instead
+ * (`buildup/DepokedWork.tsx`): as many as asked for, each with the tile
+ * counts of the circuits closing at it, and once the metatiles repeat,
+ * every circuit the combination can make.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -33,7 +33,7 @@ import { ComboPicker, type ComboChoice } from './shapes/ComboPicker';
 import { closingsByLevel, groupsAt, type Closing } from './buildup/buildup';
 import { circuitUse, closedUse, joinedRoutes, type LevelUse } from './buildup/circuitRoutes';
 import { DeepPane } from './buildup/DeepPane';
-import { depokedLevel, total, type DepokedLevel } from './buildup/depoked';
+import { DepokedWork } from './buildup/DepokedWork';
 import { closesFromKept, keptLevels, type KeptLevel } from './buildup/kept';
 import { GroupStrip } from './buildup/GroupStrip';
 import { Ladder, type ChipState, type Rung } from './buildup/Ladder';
@@ -172,8 +172,19 @@ export default function BuildUpPage(): JSX.Element {
     if (started.current) return;
     started.current = true;
     const a = asked.current;
-    buildTo(a.choice.level, a.choice, a.level ?? a.choice.level);
+    // the depoked levels are built by their own worker; the full ones once Raw is picked
+    if (a.depoked) setLevel(a.level ?? a.choice.level);
+    else buildTo(a.choice.level, a.choice, a.level ?? a.choice.level);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!depoked && started.current && !cs.current && !busy) buildTo(choice.level, choice, level);
+  }, [depoked]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** A combination picked: built at once on the full metatiles, and on the depoked ones by their worker. */
+  const pick = (c: ComboChoice): void => {
+    if (!depoked) { buildTo(c.level, c); return; }
+    cs.current = null;
+    setChoice(c); setCirc(null); setKept(null); setRouteSel(null); setBuilt(0); setLevel(c.level);
+  };
 
   const now = cs.current;
   const ready = now !== null && level <= built;
@@ -219,7 +230,7 @@ export default function BuildUpPage(): JSX.Element {
   }, [closings, busy, circ]);
   // the address follows what is shown
   useEffect(() => {
-    if (!now) return;
+    if (!now && !depoked) return;
     const q = new URLSearchParams({ rule: choice.subset.join(''), combo: choice.combo, level: String(level) });
     if (kept) {
       q.set('circuit', String(kept.circuit.length));
@@ -230,19 +241,6 @@ export default function BuildUpPage(): JSX.Element {
     history.replaceState(null, '', `${location.pathname}?${q}`);
   }, [now, choice, level, circ, kept, depoked]);
 
-  // the depoked metatiles of each level built, worked out once per combination
-  const depokedCache = useRef<{ key: string; levels: (DepokedLevel | null)[] }>({ key: '', levels: [] });
-  const depokedLevels = useMemo((): (DepokedLevel | null)[] => {
-    if (!depoked) return [];
-    const key = `${choice.subset.join('')}|${choice.combo}`;
-    if (depokedCache.current.key !== key) depokedCache.current = { key, levels: [] };
-    const { levels } = depokedCache.current;
-    for (let k = levels.length; k <= built; k++) {
-      // a pairing the depoking cannot read (a digit past 9) has no depoked counts
-      try { levels.push(depokedLevel(choice.subset, choice.combo, k)); } catch { levels.push(null); }
-    }
-    return levels.slice(0, built + 1);
-  }, [depoked, choice, built]);
 
   const shownType: HexType = type;
   const T = ready ? now!.levels[level][shownType] : null;
@@ -474,14 +472,8 @@ export default function BuildUpPage(): JSX.Element {
     const metaTitle = keptHere ? (k === kept!.from ? 'The routes kept' : `Routes glued from the routes kept at level ${kept!.from} alone`)
       : circ && k < N ? `Routes the ${nf(circ.length)}-tile circuit passes through at this level` : 'Routes of every type, and how many different route tables';
     const made = kept && k > kept.from ? keptClosings[k] : undefined;
-    const d = depokedLevels[k];
-    const closing = d ? total(d.closes) + total(d.joins) : 0;
     return {
       level: k, meta, metaTitle,
-      depoked: d ? {
-        text: `depoked: ${nf(total(d.lines))} lines${closing ? ` · ${nf(closing)} circuits close${total(d.joins) ? `, ${nf(total(d.joins))} by depoking` : ''}` : ''}`,
-        title: `The metatiles with the pokes moved across their edges, ${d.steps} ${d.steps === 1 ? 'step' : 'steps'} from the level below: their lines, and the circuits closing at this level, one supertile of each type`,
-      } : undefined,
       tag: kept && k === kept.from ? 'kept here' : undefined,
       dim: kept !== null && k < kept.from,
       circuits: cl.map((c) => {
@@ -504,11 +496,6 @@ export default function BuildUpPage(): JSX.Element {
     facts.push(['Routes', `${nf(Tn.routes())}${group.length > 1 ? `, as ${group.filter((t) => t !== shownType).join(', ')}` : ''}`]);
     if (!keptView && !circuitView && showing === 'children' && allPasses) facts.push(['Made of', `${nf(allPasses.length)} routes of its children`]);
     facts.push(['Circuits closing', here.length ? here.map((c) => nf(c.length)).join(', ') : 'none']);
-    const d = depokedLevels[level];
-    if (d) {
-      const n = d.closes[shownType] + d.joins[shownType];
-      facts.push(['Depoked', `${nf(d.lines[shownType])} lines${n ? `; ${nf(n)} circuits close${d.joins[shownType] ? `, ${nf(d.joins[shownType])} by depoking` : ''}` : ''}`]);
-    }
   }
   const keptFacts: [string, string][] = [];
   if (keptView) {
@@ -594,19 +581,19 @@ export default function BuildUpPage(): JSX.Element {
       <nav className="bu-path" aria-label="What is shown" data-testid="bu-bar">
         <details className="bu-combo">
           <summary>Combination <b>{choice.subset.join('')} · {choice.combo}</b></summary>
-          <ComboPicker busy={busy} onAdd={(c) => buildTo(c.level, c)} levels="any" verb="Build" initialLevel={DEFAULT.level} initialCombo={choice.combo} />
+          <ComboPicker busy={busy} onAdd={pick} levels="any" verb="Build" initialLevel={DEFAULT.level} initialCombo={choice.combo} />
         </details>
         {crumbs.map((c, i) => <span key={i} className="bu-path-step"><span className="bu-path-sep" aria-hidden="true">›</span>{c}</span>)}
-        {crumbs.length === 0 && <span className="bu-muted bu-path-hint">Pick a circuit on the left to follow it.</span>}
+        {crumbs.length === 0 && !depoked && <span className="bu-muted bu-path-hint">Pick a circuit on the left to follow it.</span>}
         <span className="bu-path-level" data-testid="bu-level">{level === 0 ? 'Tiles' : `Level ${level}`}</span>
         <span className="bu-toggle bu-depoke" role="group" aria-label="Metatiles">
-          <button type="button" aria-pressed={!depoked} className={depoked ? '' : 'is-active'} onClick={() => setDepoked(false)} data-testid="bu-raw" title="Count the full metatiles only">Raw</button>
-          <button type="button" aria-pressed={depoked} className={depoked ? 'is-active' : ''} onClick={() => setDepoked(true)} data-testid="bu-depoked" title="Also count the metatiles with the pokes moved across their edges">Depoked</button>
+          <button type="button" aria-pressed={!depoked} className={depoked ? '' : 'is-active'} onClick={() => setDepoked(false)} data-testid="bu-raw" title="Build the full supertiles">Raw</button>
+          <button type="button" aria-pressed={depoked} className={depoked ? 'is-active' : ''} onClick={() => setDepoked(true)} data-testid="bu-depoked" title="Build the depoked metatiles, with the pokes moved across their edges">Depoked</button>
         </span>
       </nav>
       {error && <p className="bu-error">{error}</p>}
 
-      <div className="bu-work">
+      {depoked ? <DepokedWork rule={choice.subset} combo={choice.combo} level={level} onLevel={setLevel} upTo={Math.max(choice.level, level)} /> : <div className="bu-work">
         <Ladder rungs={rungs} level={level} onLevel={goLevel} onCircuit={pickCircuit} hint={hint}
           build={{ label: busy ? `Building level ${built + 1}…` : `Build level ${built + 1}`, disabled: busy, onClick: () => buildTo(built + 1, undefined, built + 1) }} />
 
@@ -735,12 +722,12 @@ export default function BuildUpPage(): JSX.Element {
             )}
           </aside>
         )}
-      </div>
+      </div>}
 
-      <details className="bu-levels-so-far" onToggle={(e) => setDeepOpen((e.target as HTMLDetailsElement).open)} data-testid="bu-deep-open">
+      {!depoked && <details className="bu-levels-so-far" onToggle={(e) => setDeepOpen((e.target as HTMLDetailsElement).open)} data-testid="bu-deep-open">
         <summary>Levels {built + 1} to 30, from the counts and the chains</summary>
         {deepOpen && now && !busy && <DeepPane cs={now} built={built} closings={closings} />}
-      </details>
+      </details>}
     </div>
   );
 }

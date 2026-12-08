@@ -25,8 +25,14 @@ import type { Border } from '../period/period';
 /** Points along each line drawn. */
 export const POINTS = 9;
 
-/** One level: the full metatiles and every type's steps. */
+/**
+ * One level: the metatiles the steps start from and every type's steps.
+ * Low levels start from the full metatiles (`from: 'raw'`); above them the
+ * level is built from the depoked level below (`from: 'below'`, the
+ * library's `depokedBuild`): its metatiles composed, then the steps left.
+ */
 export interface LevelRun {
+  readonly from: 'raw' | 'below';
   readonly raw: Readonly<Record<HexType, Border>>;
   readonly steps: Readonly<Record<HexType, readonly DepokeIteration[]>>;
 }
@@ -188,17 +194,6 @@ export function linesThrough(b: Border, pairs: readonly DepokePair[]): Set<numbe
 }
 
 type Column = Readonly<Record<HexType, GridTile>>;
-
-/** Whether each level's metatiles are, type by type, those `back` levels below (`metaSame.ts`). */
-export function repeatsBack(columns: ReadonlyMap<number, Column>, back: number): Map<number, boolean> {
-  const out = new Map<number, boolean>();
-  for (const [l, col] of columns) {
-    const below = columns.get(l - back);
-    if (!below) continue;
-    out.set(l, HEX_TYPES.every((T) => likeness([{ perEdge: below[T].perEdge, pairs: below[T].lines }, { perEdge: col[T].perEdge, pairs: col[T].lines }])[1].sameAs === 0));
-  }
-  return out;
-}
 
 /** For each cell (by `type|level`) that has company, the first cell with its pairing, lowest level first. */
 export function sameGroups(columns: ReadonlyMap<number, Column>): Map<string, string> {

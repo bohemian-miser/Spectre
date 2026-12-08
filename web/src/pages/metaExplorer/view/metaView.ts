@@ -23,10 +23,11 @@ import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Focus, type Track } from './engine';
+import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type CircuitStat, type Focus, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
 import type { CacheLit, ChainLine, FromWorker, ToWorker, TrailMessage } from './protocol';
+import type { State } from '../../period/period';
 import { KINDS, rangeOf, sampleSegment, type Kind, type SegmentSample } from './sample';
 import { LEVELS_PER_WHEEL_PIXEL, resolveTrack } from './track';
 
@@ -68,6 +69,8 @@ export interface TrailView {
   readonly here: boolean;
   /** The walk goes on only while its head is in view, and it is not. */
   readonly offscreen: boolean;
+  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.circuitAt`). */
+  readonly circuit: CircuitStat | null;
 }
 
 export interface ViewState {
@@ -142,6 +145,8 @@ export interface MetaHook {
   readonly working: number;
   /** `n` segments spread over what the last frame drew (all of them if n is Infinity), from the floats the GPU has. */
   sample(n: number, kind?: Kind): SegmentSample[];
+  /** What the worker holds of the borders (`MetaEngine.held`). */
+  held(): Promise<Omit<Extract<FromWorker, { type: 'held' }>, 'type' | 'id'>>;
   /** The line a tap at a point of the canvas would pick (CSS pixels from its top left corner). */
   lineAt(x: number, y: number): Picked | null;
   /** A drawn point (level-L frame, at the camera's t) in CSS pixels from the canvas's top left corner. */
@@ -250,7 +255,7 @@ export class MetaView {
   private pace: number | null = DEFAULT_PACE;
   private hold = 0;
   private damping = 1;
-  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; mark: readonly [number, number] | null; levels: Map<number, TrailLevel> } | null = null;
+  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; mark: readonly [number, number] | null; circuit: CircuitStat | null; levels: Map<number, TrailLevel> } | null = null;
   /** The level the view opens at, and Reset goes back to. */
   private home = 0;
   /** The chain line lit, sent again to each new worker. */
@@ -273,6 +278,8 @@ export class MetaView {
   /** The place last asked for, what was asked, and when. */
   private placeKey = '';
   private placeAsked: { id: number; level: number; width: number; height: number; unit: number } | null = null;
+  private readonly heldAsked = new Map<number, (h: Omit<Extract<FromWorker, { type: 'held' }>, 'type' | 'id'>) => void>();
+  private heldId = 0;
   private placeId = 0;
   private placeAt = 0;
   private placeTimer = 0;
@@ -342,12 +349,23 @@ export class MetaView {
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
     w.onerror = (e) => { this.error = e.message || 'the worker failed'; this.invalidate(); };
     this.worker = w;
-    this.send({ type: 'init', rule, combo, unit: this.unit, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
+    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
     if (this.line) this.send({ type: 'light', line: this.line });
     this.invalidate();
   }
 
   setEdges(on: boolean): void { this.edges = on; this.invalidate(); }
+
+  /** The level shown, with the morph's t as its fraction. */
+  get shownLevel(): number { return this.level; }
+
+  /** Full borders built elsewhere (level 0 on), for the Raw mode far out: the worker takes the levels it has not built. */
+  adoptRaw(states: readonly State[]): void { this.send({ type: 'raw', states }); }
+
+  /** What the worker holds of the borders (`MetaEngine.held`). */
+  held(): Promise<Omit<Extract<FromWorker, { type: 'held' }>, 'type' | 'id'>> {
+    return new Promise((done) => { const id = ++this.heldId; this.heldAsked.set(id, done); this.send({ type: 'held', id }); });
+  }
 
   /** Plain zoom on: the level and morph stay as they are and the wheel scales the picture. Off: the wheel morphs again, from the picture as it stands. */
   /** Lines as straight segments, or as curves. The meshes are built again; the camera stays. */
@@ -498,6 +516,9 @@ export class MetaView {
       this.onCache(m.items);
     } else if (m.type === 'idle') {
       this.idleSeq = m.seq;
+    } else if (m.type === 'held') {
+      this.heldAsked.get(m.id)?.({ raw: m.raw, rawCrossings: m.rawCrossings, depoked: m.depoked });
+      this.heldAsked.delete(m.id);
     } else if (m.type === 'where') {
       const asked = this.placeAsked;
       if (asked && asked.id === m.id) {
@@ -529,12 +550,14 @@ export class MetaView {
     }
     if (!this.trail || this.trail.id !== m.id) {
       if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
-      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, mark: m.mark, levels: new Map() };
+      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, mark: m.mark, circuit: m.circuit, levels: new Map() };
       // a lit line that is not walked is not chased: the view stays where it opened
       this.chasing = this.follow && m.status === 'walking'; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
     }
     const t = this.trail;
     t.status = m.status; t.lines = m.lines; t.tau = m.tau; t.mark = m.mark;
+    // the same circuit comes with every trail message: kept as the same object, so the view's state changes only when it does
+    if (JSON.stringify(t.circuit) !== JSON.stringify(m.circuit)) t.circuit = m.circuit;
     for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
   }
 
@@ -900,7 +923,7 @@ export class MetaView {
       trail: this.trailView(),
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen && a.trail?.circuit === next.trail?.circuit) return;
     this.state = next;
     this.onState(next);
   }
@@ -909,7 +932,7 @@ export class MetaView {
     const tr = this.trail;
     if (!tr) return null;
     const lv = tr.levels.get(Math.floor(this.level));
-    return { status: tr.status, lines: tr.lines, here: !lv || lv.head !== null, offscreen: this.offscreen };
+    return { status: tr.status, lines: tr.lines, here: !lv || lv.head !== null, offscreen: this.offscreen, circuit: tr.circuit };
   }
 
   // ---- what the tests read --------------------------------------------------
@@ -985,6 +1008,7 @@ export class MetaView {
         }
         return out;
       },
+      held() { return view.held(); },
       lineAt(x: number, y: number) { return view.nearest({ x: x - view.width / 2, y: -(y - view.height / 2) }); },
       toCanvas(x: number, y: number) { const p = view.toScreen(x, y); return p ? { x: p.x + view.width / 2, y: view.height / 2 - p.y } : null; },
       get follow() { return view.follow; },

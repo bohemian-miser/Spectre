@@ -103,7 +103,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
         readoutRef.current.dataset.level = String(s.level);
       }
       // the level changes every frame of a zoom; the rest of the page hears only of the other changes
-      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null)) {
+      if (!last || last.webgl !== s.webgl || last.busy !== s.busy || last.building !== s.building || last.plain !== s.plain || last.drawing !== s.drawing || last.many !== s.many || last.openAt !== s.openAt || last.unknown !== s.unknown || last.working !== s.working || last.open !== s.open || last.closed !== s.closed || last.error !== s.error || (last.trail === null) !== (s.trail === null) || last.trail?.circuit !== s.trail?.circuit) {
         setState(s);
         listeners.current.onState?.(s);
       }
@@ -131,6 +131,8 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
     if (!view) return;
     const tiling = `${rule}|${combo}|${placeKey}`;
     if (shown.current.tiling !== tiling) {
+      // the mode first, so that a Depoked view never builds the full metatiles for its first picture
+      view.setDepoke(depoke);
       view.setCombination([...rule].map(Number), combo, place, line);
       shown.current = { tiling, line: lineKey };
     } else if (shown.current.line !== lineKey) {

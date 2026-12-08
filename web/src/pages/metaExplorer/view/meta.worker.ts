@@ -46,10 +46,10 @@ function forget(L: number): void {
 /** The trail over what the page holds, for the given levels (all held if none are given). */
 /** The trail over the levels the page holds (or those given), as a message. */
 function trailMessage(f: Follower, levels?: readonly number[]): TrailMessage {
-  if (!f.has()) return { type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], mark: null, levels: [] };
+  if (!f.has()) return { type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], mark: null, circuit: null, levels: [] };
   const out = (levels ?? [...viewed.keys()]).filter((l) => viewed.has(l)).map((l) => f.level(l, viewed.get(l)!));
   const s = f.state();
-  return { type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, mark: s.mark, levels: out };
+  return { type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, mark: s.mark, circuit: s.circuit, levels: out };
 }
 
 function postTrail(levels?: readonly number[]): void {
@@ -67,6 +67,8 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   // a trail walks the lines of one mode: another mode ends it
   const remoded = e.setDepoke(v.depoke);
   if (remoded && follower?.has()) { follower.clear(); postTrail(); }
+  // and colours other lines: every supertile is sent again
+  if (remoded) held.clear();
   const restyled = [e.setSize(v.unit), e.setStraight(v.straight), remoded].some(Boolean);
   if (restyled) meshes.clear();
   // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
@@ -193,7 +195,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'init') {
-      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus });
+      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke });
       void walkStrands(engine);
       follower = new Follower(engine);
       meshes.clear(); held.clear(); viewed.clear(); next = null; anchor = 0; walked = 0; drops = 0; stale = false;
@@ -218,9 +220,13 @@ scope.onmessage = (event) => {
       follower?.walk(m.level, m.amount, m.hold);
       walked = m.seq;
       postTrail();
+    } else if (m.type === 'raw') {
+      engine?.borders.adopt(m.states);
+    } else if (m.type === 'held') {
+      if (engine) post({ type: 'held', id: m.id, ...engine.held() });
     } else if (m.type === 'where') {
       const tile = engine.tileUnder(m.level, m.offset, m.unit);
-      const line = follower?.startLine() ?? null;
+      const line = follower?.tileLine() ?? null;
       post({
         type: 'where', id: m.id,
         view: tile ? { chain: worldChainOf(engine.chain, tile.node), exact: tile.exact } : null,

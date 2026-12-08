@@ -3,7 +3,7 @@ import { HEX_TYPES } from '../src/core';
 import { Borders } from '../src/lib/hierarchy/borders';
 import { depokedLines, depokedState } from '../src/lib/hierarchy/depoke';
 import { Fates } from '../src/lib/hierarchy/fates';
-import { depokedLevel, total } from '../src/pages/buildup/depoked';
+import { circuitsAt } from '../src/lib/hierarchy/catalogue';
 
 /**
  * The Raw / Depoked toggle on Climb and Build-up: the counts shown change
@@ -80,27 +80,45 @@ test('Climb: Depoked draws the depoked metatiles, climbs on them, and says how m
   expect(errors).toEqual([]);
 });
 
-test('Build-up: Depoked adds the depoked counts to each level of the ladder', async ({ page }) => {
+test('Build-up: Depoked builds the depoked levels with their circuits, and lists every circuit once they repeat', async ({ page }) => {
   test.setTimeout(LONG * 2);
   const errors = watchErrors(page);
-  await page.goto(`buildup.html?rule=258&combo=${COMBO}&level=4`);
-  await expect(page.locator('[data-testid="bu-rung"][data-level="6"]')).toHaveCount(1, { timeout: LONG });
-  await expect(page.getByTestId('bu-rung-depoked')).toHaveCount(0);
-
-  await page.getByTestId('bu-depoked').click();
-  await expect(page).toHaveURL(/depoke=1/);
+  const combo = '011010110';
+  await page.goto(`buildup.html?rule=258&combo=${combo}&level=4&depoke=1`);
+  await expect(page.getByTestId('bu-depoked')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '6', { timeout: LONG });
+  // each level's chips are the circuits the library closes there
+  const borders = new Borders(RULE, combo, { depoked: true });
   for (let k = 0; k <= 6; k++) {
-    const d = depokedLevel(RULE, COMBO, k);
-    const rung = page.locator(`[data-testid="bu-rung"][data-level="${k}"] [data-testid="bu-rung-depoked"]`);
-    await expect(rung).toContainText(`depoked: ${total(d.lines)} lines`);
-    const closing = total(d.closes) + total(d.joins);
-    if (closing) await expect(rung).toContainText(`${closing.toLocaleString('en-US')} circuits close`);
+    const sizes = new Map<string, number>();
+    for (const c of circuitsAt(borders, k)) sizes.set(`${c.kind}|${c.tiles}`, (sizes.get(`${c.kind}|${c.tiles}`) ?? 0) + 1);
+    const chips = page.locator(`[data-testid="bu-rung"][data-level="${k}"] [data-testid="bu-rung-chips"] span`);
+    await expect(chips).toHaveCount(sizes.size);
   }
-  // the level shown lists its type's depoked lines
-  await expect(page.getByTestId('bu-facts')).toContainText('Depoked');
+  // the catalogue: where the depoked metatiles repeat, checked against the levels built
+  for (let l = 1; !borders.repeat(); l++) borders.state(l);
+  const r = borders.repeat()!;
+  const cat = page.getByTestId('bu-dp-catalogue');
+  await expect(cat).toHaveAttribute('data-start', String(r.start), { timeout: LONG });
+  await expect(cat).toHaveAttribute('data-period', String(r.length));
+  await expect(cat).toHaveAttribute('data-failed', '');
+  // build further: the catalogue is checked to the new top
+  await page.getByTestId('bu-dp-target').fill('12');
+  await page.getByTestId('bu-dp-build').click();
+  await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '12', { timeout: LONG });
+  await expect(cat).toHaveAttribute('data-checked', '12');
+  await expect(cat).toHaveAttribute('data-failed', '');
 
   await page.getByTestId('bu-raw').click();
-  await expect(page.getByTestId('bu-rung-depoked')).toHaveCount(0);
+  await expect(page.getByTestId('bu-depoked-work')).toHaveCount(0);
+  await expect(page.locator('[data-testid="bu-rung"][data-level="4"]')).toHaveCount(1, { timeout: LONG });
   await expect(page).not.toHaveURL(/depoke=1/);
   expect(errors).toEqual([]);
+});
+
+test('Build-up: a combination whose depoked metatiles do not repeat says so', async ({ page }) => {
+  test.setTimeout(LONG);
+  await page.goto('buildup.html?rule=023468&combo=110000001&level=6&depoke=1');
+  await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '6', { timeout: LONG });
+  await expect(page.getByTestId('bu-dp-norepeat')).toContainText('have not repeated by level 6');
 });

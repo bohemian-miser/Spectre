@@ -1,0 +1,237 @@
+/**
+ * Tile counts of depoked lines and of the circuits that close, exact
+ * (BigInt), level by level (docs/research/depoke/DEPOKE.md).
+ *
+ * A line's count is the tiles its stretch of strand passes through, a tile
+ * passed twice counted twice: the `chords` of `period.ts`, taken as far as
+ * the depoked line runs. That includes the turns of neighbours it takes in,
+ * so it is more than the `chords` of `depokeSteps` and `depokedState`,
+ * which count the type's own lines only.
+ *
+ * Counts are carried the way the depoked metatiles are built (T3): level 0
+ * is the tiles, depoked; level n + 1 is level n composed (`compose`) and
+ * then depoked (`depokedBuild`). In a step:
+ *
+ *  - a line made by joins has the counts of the lines joined, plus, at each
+ *    pair it takes in, the count of the turn the neighbour holds there;
+ *  - in an edge class that meets itself, a type can keep one crossing of a
+ *    pair whose turn the neighbour gives up beside its own; the line through
+ *    the kept crossing takes that turn's count in the same way;
+ *  - a turn given up leaves the type's count; it is counted in the line of
+ *    the neighbour that takes it in, or in the circuit it makes with the
+ *    neighbour's turn.
+ *
+ * A line's count is a convention; a circuit's is not. When two removable
+ * pairs share a crossing (DEPOKE.md, T2 case 2), removing either leaves the
+ * same metatiles, but one gives a turn up and the other joins it into the
+ * line beside it, so the turn's tiles are counted in a different line (or a
+ * different type). Counts here are those of the build from below. A
+ * circuit's count is the tiles of a closed strand, whichever lines hold its
+ * pieces; the circuit sizes agree with those of the full metatiles (test).
+ *
+ * Every neighbour that can hold a turn the type takes in must hold one of
+ * the same count, or the metatile's counts would depend on its neighbours.
+ * That is checked at every pair; where it fails (01234568 · 400420040 at
+ * level 1) `NeighbourDependent` is thrown.
+ *
+ * Circuits closing at level n + 1 are of three kinds: inside a supertile
+ * composed of depoked children (`inside`, from `compose`), closed inside it
+ * by joins while it is depoked (`joins`), and a turn against a turn across
+ * an edge (`turns`, listed once for each two types and edges that meet).
+ * Level 0 has the last two only, from depoking the tiles.
+ */
+import { HEX_TYPES, type HexType } from '../../core';
+import { baseState, compose, step, type State } from '../../pages/period/period';
+import { depokeAll, depokedBuild, depokedState, type WholeStep } from './depoke';
+
+/** By type, by border position: the tile count of the line through it (both ends carry it). */
+export type LineTiles<C = bigint> = Readonly<Record<HexType, readonly C[]>>;
+
+/**
+ * How counts add. Tile counts are `bigint`s; `linear` counts are vectors of
+ * coefficients over the lines of some level, which turn the steps into a
+ * linear map (`catalogue.ts`). `same` takes the count of a turn that several
+ * neighbours can hold; for `bigint` they must agree.
+ */
+export interface Arith<C> {
+  readonly zero: C;
+  add(a: C, b: C): C;
+  same(where: string, xs: readonly C[]): C;
+}
+
+export type CircuitKind = 'inside' | 'joins' | 'turns';
+
+/** A circuit closing at a level, and its tile count. */
+export interface Circuit<C = bigint> {
+  readonly kind: CircuitKind;
+  /** The type it closes in; for `turns`, the first of the two whose turns meet. */
+  readonly type: HexType;
+  /** For `turns`: the edge of `type`, and the other type and its edge. */
+  readonly across?: { readonly edge: number; readonly type: HexType; readonly toEdge: number };
+  readonly tiles: C;
+}
+
+const offsetsOf = (perEdge: readonly number[]): number[] => {
+  const o = [0];
+  for (const m of perEdge) o.push(o[o.length - 1] + m);
+  return o;
+};
+
+/** Neighbours that can lie across one pair hold turns of different tile counts there. */
+export class NeighbourDependent extends Error {}
+
+export const TILES: Arith<bigint> = {
+  zero: 0n,
+  add: (a, b) => a + b,
+  same(where, xs) {
+    for (const x of xs) if (x !== xs[0]) throw new NeighbourDependent(`${where}: the neighbours' turns there differ in tiles (${xs.join(', ')})`);
+    return xs[0];
+  },
+};
+
+/** Vectors of `n` coefficients. Of several neighbours' turns the first is taken: the bigint counts check they agree. */
+export function linear(n: number): Arith<readonly bigint[]> {
+  const zero = new Array<bigint>(n).fill(0n);
+  return { zero, add: (a, b) => a.map((x, i) => x + b[i]), same: (_, xs) => xs[0] };
+}
+
+/**
+ * Carry tile counts through depoking steps from `state` with counts
+ * `tiles`: the counts after the last step, and the circuits the steps close.
+ */
+export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, steps: readonly WholeStep[], ar: Arith<C> = TILES as unknown as Arith<C>): { tiles: LineTiles<C>; circuits: Circuit<C>[] } {
+  const circuits: Circuit<C>[] = [];
+  let cur: Record<HexType, readonly C[]> = { ...tiles } as Record<HexType, readonly C[]>;
+  let st = state;
+  for (const s of steps) {
+    const offs = Object.fromEntries(HEX_TYPES.map((T) => [T, offsetsOf(st[T].perEdge)])) as Record<HexType, number[]>;
+    const turnTiles = (U: HexType, edge: number, i: number): C | null => {
+      const p = offs[U][edge] + i;
+      return st[U].mate[p] === p + 1 ? cur[U][p] : null;
+    };
+    // what each type takes in, by the position (before the step) of a crossing of the line that takes it
+    const takes = Object.fromEntries(HEX_TYPES.map((T) => [T, new Map<number, C[]>()])) as Record<HexType, Map<number, C[]>>;
+    const give = (U: HexType, p: number, n: C): void => { const m = takes[U]; (m.get(p) ?? m.set(p, []).get(p)!).push(n); };
+    const gone = Object.fromEntries(HEX_TYPES.map((T) => [T, new Set(s.types[T].removed.flatMap((r) => [offs[T][r.edge] + r.i, offs[T][r.edge] + r.i + 1]))])) as Record<HexType, Set<number>>;
+    const seenTurns = new Set<string>();
+    for (const T of HEX_TYPES) {
+      const it = s.types[T];
+      for (const r of it.removed) {
+        const p = offs[T][r.edge] + r.i;
+        if (r.kind === 'join') {
+          give(T, p, ar.same(`${T}.${r.edge} pair ${r.i}`, r.cases.filter((c) => c.turn).map((c) => turnTiles(c.type, c.edge, c.i)!)));
+          continue;
+        }
+        for (const c of r.cases) {
+          if (c.turn) {
+            // a turn against a turn: one circuit for each two edges that meet, listed from the first type
+            const a = `${T}.${r.edge}.${r.i}`, b = `${c.type}.${c.edge}.${c.i}`;
+            const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+            if (seenTurns.has(key)) continue;
+            seenTurns.add(key);
+            circuits.push({ kind: 'turns', type: T, across: { edge: r.edge, type: c.type, toEdge: c.edge }, tiles: ar.add(cur[T][p], turnTiles(c.type, c.edge, c.i)!) });
+            continue;
+          }
+          // the neighbour takes the turn in: by a join there, counted on its side; or, at the middle of a class
+          // that meets itself, through the crossing of the pair it keeps
+          if (s.types[c.type].removed.some((x) => x.edge === c.edge && x.i === c.i)) continue;
+          const q = offs[c.type][c.edge] + c.i;
+          give(c.type, gone[c.type].has(q) ? q + 1 : q, cur[T][p]);
+        }
+      }
+    }
+    const next = {} as Record<HexType, C[]>;
+    for (const T of HEX_TYPES) {
+      const it = s.types[T], old = cur[T], b = st[T];
+      const n = it.state.mate.length;
+      const out = new Array<C>(n).fill(ar.zero);
+      // own lines into the line they become part of, each once (from its lower end)
+      for (let p = 0; p < old.length; p++) {
+        if (b.mate[p] < p) continue;
+        const q = it.into[p];
+        if (q >= 0) out[q] = ar.add(out[q], old[p]);
+      }
+      // what it takes in, once per pair, whatever the number of neighbours that agree
+      const circuitAt = new Map<number, number>();
+      it.closed.forEach((c, k) => { for (const l of c.lines) circuitAt.set(l, k); });
+      const closedTiles = it.closed.map((c) => c.lines.reduce((a, l) => ar.add(a, old[l]), ar.zero));
+      for (const [p, xs] of takes[T]) {
+        const n0 = ar.same(`${T} crossing ${p}`, xs);
+        const q = it.into[p];
+        if (q >= 0) out[q] = ar.add(out[q], n0);
+        else if (q === -2) { const k = circuitAt.get(Math.min(p, b.mate[p]))!; closedTiles[k] = ar.add(closedTiles[k], n0); }
+      }
+      for (let q = 0; q < n; q++) if (it.state.mate[q] < q) out[q] = out[it.state.mate[q]];
+      next[T] = out;
+      for (const t of closedTiles) circuits.push({ kind: 'joins', type: T, tiles: t });
+    }
+    cur = next;
+    st = s.state;
+  }
+  return { tiles: cur, circuits };
+}
+
+/** Tile counts of a level-(n + 1) supertile composed of level-n children with counts `tiles`, and its circuits. */
+export function tilesComposed<C = bigint>(state: State, tiles: LineTiles<C>, ar: Arith<C> = TILES as unknown as Arith<C>): { state: State; tiles: LineTiles<C>; circuits: Circuit<C>[] } {
+  const next = step(state).state;
+  const out = {} as Record<HexType, C[]>;
+  const circuits: Circuit<C>[] = [];
+  for (const T of HEX_TYPES) {
+    const c = compose(state, T);
+    const typeOf = new Map(c.kids.map((k) => [k.slot, k.type]));
+    const t = new Array<C>(c.border.length).fill(ar.zero);
+    for (const r of c.routes) {
+      const n = r.enters.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero);
+      t[r.from] = t[r.to] = n;
+    }
+    out[T] = t;
+    for (const w of c.circuits) circuits.push({ kind: 'inside', type: T, tiles: w.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero) });
+  }
+  return { state: next, tiles: out, circuits };
+}
+
+/** The full metatiles' counts: their `chords`, exact while below 2^53. */
+export function chordTiles(state: State): LineTiles {
+  const out = {} as Record<HexType, bigint[]>;
+  for (const T of HEX_TYPES) out[T] = Array.from(state[T].chords, (x) => {
+    if (!Number.isSafeInteger(x)) throw new Error('chords past 2^53');
+    return BigInt(x);
+  });
+  return out;
+}
+
+interface Family { readonly levels: { tiles: LineTiles; circuits: Circuit[] }[] }
+const families = new Map<string, Family>();
+
+function family(rule: readonly number[], combo: string): Family {
+  const key = `${rule.join('')}|${combo}`;
+  let f = families.get(key);
+  if (!f) {
+    const base = baseState([...rule], [...combo].map(Number));
+    const first = tilesThrough(base, chordTiles(base), depokeAll(base).steps);
+    families.set(key, (f = { levels: [first] }));
+  }
+  return f;
+}
+
+function levelOf(rule: readonly number[], combo: string, level: number): { tiles: LineTiles; circuits: Circuit[] } {
+  const f = family(rule, combo);
+  while (f.levels.length <= level) {
+    const n = f.levels.length;
+    const below = depokedState(rule, combo, n - 1);
+    const c = tilesComposed(below, f.levels[n - 1].tiles);
+    const d = tilesThrough(c.state, c.tiles, depokedBuild(rule, combo, n));
+    f.levels.push({ tiles: d.tiles, circuits: [...c.circuits, ...d.circuits] });
+  }
+  return f.levels[level];
+}
+
+/** Tile counts of the depoked metatiles of a level (`depokedState`), by type and border position. */
+export function depokedTiles(rule: readonly number[], combo: string, level: number): LineTiles {
+  return levelOf(rule, combo, level).tiles;
+}
+
+/** The circuits closing at a level of the depoked build, with their tile counts. */
+export function depokedCircuits(rule: readonly number[], combo: string, level: number): readonly Circuit[] {
+  return levelOf(rule, combo, level).circuits;
+}
