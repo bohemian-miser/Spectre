@@ -17,7 +17,7 @@
 import type { HexType } from '../../core';
 import type { Chain } from './address';
 import type { Borders, End } from './borders';
-import { buildCluster, type MorphCell, type MorphCluster, type Samples } from './cluster';
+import { buildCluster, type ClusterSource, type MorphCell, type MorphCluster, type Samples, type Spacing } from './cluster';
 import { lineShape, sidesApart, type LineShape } from './curves';
 import { Layout, type Placed } from './layout';
 import { crossingOn, edgeEnds, fineKey, fx, fy, inwardNormal, type Motion } from './lattice';
@@ -62,6 +62,9 @@ export function metatile(borders: Borders, level: number, key: string, type: Hex
   return { key, type, at, hand, corners, lines };
 }
 
+/** What the clusters of level L made of children of a type are built from, and where their crossings sit at t = 1. */
+export type Geometry = (level: number, type: HexType) => { readonly source: ClusterSource; readonly spacing?: (side: number) => Spacing };
+
 export class MorphLevel {
   /** The level-(L + 1) layout. */
   readonly layout: Layout;
@@ -81,7 +84,8 @@ export class MorphLevel {
   cluster(p: Placed): MorphCluster {
     let c = this.built.get(p.key);
     if (!c) {
-      c = buildCluster(this.tiling.borders, { key: p.key, node: p.node, type: p.node.type, level: this.level, at: p.at, hand: this.layout.hand, cluster: p.cluster!, sim: this.sim, samples: this.tiling.samples, straight: this.tiling.straight });
+      const g = this.tiling.geometry?.(this.level, p.node.type);
+      c = buildCluster(g?.source ?? this.tiling.borders, { key: p.key, node: p.node, type: p.node.type, level: this.level, at: p.at, hand: this.layout.hand, cluster: p.cluster!, sim: this.sim, samples: this.tiling.samples, straight: this.tiling.straight, spacing: g?.spacing });
       this.built.set(p.key, c);
       for (const cell of c.cells) this.cellAt.set(fineKey(cell.at), { cluster: c, cell });
     }
@@ -112,8 +116,17 @@ export class MetaTiling {
   private readonly layouts = new Map<number, Layout>();
   private readonly morphs = new Map<number, MorphLevel>();
 
-  /** `samples`: segments each child line is drawn with, a number or a rule (`cluster.ts`, `Samples`). `straight`: lines as straight segments. */
-  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12, readonly straight = false) {}
+  /**
+   * `samples`: segments each child line is drawn with, a number or a rule
+   * (`cluster.ts`, `Samples`). `straight`: lines as straight segments.
+   * `geometry`: what a level's clusters are built from, when not the full
+   * borders (the Depoked mode: `depokedLevels.ts`); the camera moves with
+   * the clusters drawn.
+   */
+  constructor(readonly chain: Chain, readonly borders: Borders, readonly samples: Samples = 12, readonly straight = false, public geometry: Geometry | null = null) {}
+
+  /** Build the clusters from another source from now on. */
+  setGeometry(g: Geometry | null): void { this.geometry = g; this.morphs.clear(); }
 
   layout(level: number): Layout {
     let l = this.layouts.get(level);

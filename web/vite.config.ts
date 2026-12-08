@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -14,9 +15,15 @@ import react from '@vitejs/plugin-react';
  * their own HTML entry; `src/lib/siteNav.ts` links them once they are `ready`.
  * `stats.html` is now a redirect in `public/` to `classifications.html`.
  */
+/** The commit the site is built from, for debug text pasted back from a page. */
+const buildId = ((): string => {
+  try { return execSync('git rev-parse --short HEAD', { cwd: __dirname }).toString().trim(); } catch { return 'unknown'; }
+})();
+
 export default defineConfig({
   base: '/Spectre/',
   plugins: [react()],
+  define: { __BUILD_ID__: JSON.stringify(buildId) },
   build: {
     // Ship readable bundles: this is a maths playground, and being able to
     // step through the tiling code in devtools is worth the extra bytes.

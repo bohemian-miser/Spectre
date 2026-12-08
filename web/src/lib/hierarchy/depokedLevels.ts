@@ -1,6 +1,7 @@
 /**
- * The depoked metatiles of each level (`lib/hierarchy/depoke.ts`), as the
- * Meta Explorer's view draws them in its Depoked mode (`depokeCluster.ts`).
+ * A stack of depoked metatiles, level on level, with no full metatile built
+ * at any level (`depoke.ts`: each level from the depoked level below). The
+ * Meta Explorer's view draws its Depoked mode from it (`depokeCluster.ts`).
  *
  * A level-(L + 1) depoked metatile is the depoked step of the level-L
  * depoked metatiles: compose them as the full ones are composed (the
@@ -10,9 +11,9 @@
  * the composed metatile ends up in the depoked one.
  */
 import type { HexType } from '../../core';
-import { depokeAll, depokedLines, depokedState } from '../../lib/hierarchy/depoke';
-import { compose, step, type Border, type Composition, type State } from '../period/period';
-import type { ClusterSource, Spacing } from './cluster';
+import { compose, step, type Border, type Composition, type State } from '../../pages/period/period';
+import type { ClusterSource, Spacing } from '../../pages/metaExplorer/cluster';
+import { depokeAll, depokedState } from './depoke';
 
 /** How a type's composed level-(L + 1) metatile becomes its depoked one. */
 export interface Above {
@@ -41,12 +42,16 @@ export class Depoked {
   private readonly upper = new Map<number, State>();
   private readonly comps = new Map<string, Composition>();
   private readonly aboves = new Map<string, Above>();
-  private readonly raws = new Map<string, Int32Array>();
   private readonly ruleDigits: number[];
 
   constructor(rule: readonly number[], readonly combo: string) { this.ruleDigits = [...rule]; }
 
-  state(level: number): State { return depokedState(this.ruleDigits, this.combo, level); }
+  private top = -1;
+
+  state(level: number): State { this.top = Math.max(this.top, level); return depokedState(this.ruleDigits, this.combo, level); }
+
+  /** Levels of depoked borders built. */
+  levels(): number { return this.top + 1; }
 
   /** Level L + 1 composed from the depoked level L. */
   composed(L: number): State {
@@ -112,13 +117,5 @@ export class Depoked {
       }
       return { den: 2 * (a.depoked.perEdge[J] + 1), num };
     };
-  }
-
-  /** By depoked border position of a level's metatile: the position in the full one. */
-  rawAt(level: number, type: HexType): Int32Array {
-    const key = `${level}.${type}`;
-    let r = this.raws.get(key);
-    if (!r) this.raws.set(key, (r = depokedLines(this.ruleDigits, this.combo, level, type).at));
-    return r;
   }
 }

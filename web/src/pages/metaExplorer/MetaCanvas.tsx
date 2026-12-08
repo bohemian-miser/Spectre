@@ -131,6 +131,8 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
     if (!view) return;
     const tiling = `${rule}|${combo}|${placeKey}`;
     if (shown.current.tiling !== tiling) {
+      // the mode first, so that a Depoked view never builds the full metatiles for its first picture
+      view.setDepoke(depoke);
       view.setCombination([...rule].map(Number), combo, place, line);
       shown.current = { tiling, line: lineKey };
     } else if (shown.current.line !== lineKey) {

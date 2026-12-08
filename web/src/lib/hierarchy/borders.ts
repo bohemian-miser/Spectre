@@ -61,6 +61,18 @@ export class Borders {
   /** Levels built so far. */
   built(): number { return this.ids.length; }
 
+  /**
+   * Take levels built elsewhere (`states[l]` is level l, from level 0), for
+   * the levels not built here yet. The level-0 state is this rule's own.
+   */
+  adopt(states: readonly State[]): void {
+    for (let l = this.ids.length; l < states.length; l++) {
+      let hit = this.distinct.findIndex((s) => sameState(s, states[l]));
+      if (hit < 0) { this.distinct.push(states[l]); hit = this.distinct.length - 1; }
+      this.ids.push(hit);
+    }
+  }
+
   /** How many distinct border sets the levels built so far have. */
   distinctCount(): number { return this.distinct.length; }
 

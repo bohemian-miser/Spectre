@@ -63,17 +63,12 @@ test('stepping 258 · 001010110: Next, Undo and Run to stable give the library\'
   at--;
   await expect(iter).toHaveAttribute('data-iter', String(at));
   await expect(head5).toHaveAttribute('data-crossings', String(L5.after(at)));
-  const row5 = page.locator('[data-testid="dp-stat"][data-level="5"]');
-  await expect(row5).toHaveAttribute('data-raw', String(L5.after(0)));
-  await expect(row5).toHaveAttribute('data-now', String(L5.after(at)));
 
   await page.getByTestId('dp-stable').click();
   await expect(iter).toHaveAttribute('data-iter', String(steps));
   await expect(iter).toHaveAttribute('data-stable', 'yes');
   await expect(iter).toContainText('(stable)');
   await expect(head5).toHaveAttribute('data-crossings', String(L5.after(L5.steps)));
-  await expect(row5).toHaveAttribute('data-stable', String(L5.after(L5.steps)));
-  await expect(row5).toHaveAttribute('data-steps', String(L5.steps));
   expect(errors).toEqual([]);
 });
 

@@ -1,6 +1,7 @@
 /** Messages between the page and `meta.worker.ts`. */
 import type { Pt } from '../scene';
 import type { HexType, WorldChain } from '../../../core';
+import type { State } from '../../period/period';
 import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { CachedMetatile, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
@@ -9,7 +10,7 @@ import type { TrailLevel } from './followEngine';
 export type ToWorker =
   /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
   | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
-  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus }
+  | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus; readonly depoke?: boolean }
   /** Light a line of the chain and the lines it is made of (`ChainLine`), as the trail; null clears it. Answered with `trail`. */
   | { readonly type: 'light'; readonly line: ChainLine | null }
   /** The view: the level shown, the anchor's place on screen and the canvas size. Answered with meshes, instances and `ready` for that level and the ones either side. */
@@ -24,6 +25,10 @@ export type ToWorker =
   | { readonly type: 'clearTrail' }
   /** Where the view is, for a link to the Explorer: the camera as in `view`. Answered with `where`. */
   | { readonly type: 'where'; readonly id: number; readonly level: number; readonly offset: Pt; readonly unit: number }
+  /** What the worker holds of the borders. Answered with `held`. */
+  | { readonly type: 'held'; readonly id: number }
+  /** Full borders built elsewhere, level 0 on: the worker takes the levels it has not built. */
+  | { readonly type: 'raw'; readonly states: readonly State[] }
   /** The lines of the cached metatiles the trail passes through. Answered with `lit`. */
   | { readonly type: 'lit'; readonly id: number };
 
@@ -73,4 +78,6 @@ export type FromWorker =
   | { readonly type: 'where'; readonly id: number; readonly view: { readonly chain: WorldChain; readonly exact: boolean } | null; readonly trace: { readonly chain: WorldChain; readonly seed: readonly [number, number, number, number] } | null }
   /** `trail`: the id of the trail the lines are of, 0 with no trail. */
   | { readonly type: 'lit'; readonly id: number; readonly trail: number; readonly lines: readonly CacheLit[] }
-  | { readonly type: 'error'; readonly error: string };
+  | { readonly type: 'error'; readonly error: string }
+  /** `raw`: levels of full borders built and their crossings in all; `depoked`: levels of depoked borders built. */
+  | { readonly type: 'held'; readonly id: number; readonly raw: number; readonly rawCrossings: number; readonly depoked: number };
