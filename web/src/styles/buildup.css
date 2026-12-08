@@ -151,3 +151,9 @@
 .bu-deep-chains { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .bu-deep-chains i { display: inline-block; width: 18px; height: 3px; margin-right: 8px; vertical-align: middle; border-radius: 2px; }
 .bu-deep-pics { display: flex; flex-wrap: wrap; gap: 12px; }
+.bu-dp-build { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 0.85rem; }
+.bu-dp-build input { width: 5em; }
+.bu-dp-sizes { margin: 4px 0; padding-left: 18px; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.bu-dp-classes { width: 100%; border-collapse: collapse; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.bu-dp-classes th, .bu-dp-classes td { text-align: left; padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+.bu-side h4 { margin: 10px 0 2px; font-size: 0.82rem; }

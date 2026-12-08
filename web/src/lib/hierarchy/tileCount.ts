@@ -45,18 +45,30 @@ import { baseState, compose, step, type State } from '../../pages/period/period'
 import { depokeAll, depokedBuild, depokedState, type WholeStep } from './depoke';
 
 /** By type, by border position: the tile count of the line through it (both ends carry it). */
-export type LineTiles = Readonly<Record<HexType, readonly bigint[]>>;
+export type LineTiles<C = bigint> = Readonly<Record<HexType, readonly C[]>>;
+
+/**
+ * How counts add. Tile counts are `bigint`s; `linear` counts are vectors of
+ * coefficients over the lines of some level, which turn the steps into a
+ * linear map (`catalogue.ts`). `same` takes the count of a turn that several
+ * neighbours can hold; for `bigint` they must agree.
+ */
+export interface Arith<C> {
+  readonly zero: C;
+  add(a: C, b: C): C;
+  same(where: string, xs: readonly C[]): C;
+}
 
 export type CircuitKind = 'inside' | 'joins' | 'turns';
 
 /** A circuit closing at a level, and its tile count. */
-export interface Circuit {
+export interface Circuit<C = bigint> {
   readonly kind: CircuitKind;
   /** The type it closes in; for `turns`, the first of the two whose turns meet. */
   readonly type: HexType;
   /** For `turns`: the edge of `type`, and the other type and its edge. */
   readonly across?: { readonly edge: number; readonly type: HexType; readonly toEdge: number };
-  readonly tiles: bigint;
+  readonly tiles: C;
 }
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
@@ -68,28 +80,38 @@ const offsetsOf = (perEdge: readonly number[]): number[] => {
 /** Neighbours that can lie across one pair hold turns of different tile counts there. */
 export class NeighbourDependent extends Error {}
 
-const sameCount = (where: string, xs: readonly bigint[]): bigint => {
-  for (const x of xs) if (x !== xs[0]) throw new NeighbourDependent(`${where}: the neighbours' turns there differ in tiles (${xs.join(', ')})`);
-  return xs[0];
+export const TILES: Arith<bigint> = {
+  zero: 0n,
+  add: (a, b) => a + b,
+  same(where, xs) {
+    for (const x of xs) if (x !== xs[0]) throw new NeighbourDependent(`${where}: the neighbours' turns there differ in tiles (${xs.join(', ')})`);
+    return xs[0];
+  },
 };
+
+/** Vectors of `n` coefficients. Of several neighbours' turns the first is taken: the bigint counts check they agree. */
+export function linear(n: number): Arith<readonly bigint[]> {
+  const zero = new Array<bigint>(n).fill(0n);
+  return { zero, add: (a, b) => a.map((x, i) => x + b[i]), same: (_, xs) => xs[0] };
+}
 
 /**
  * Carry tile counts through depoking steps from `state` with counts
  * `tiles`: the counts after the last step, and the circuits the steps close.
  */
-export function tilesThrough(state: State, tiles: LineTiles, steps: readonly WholeStep[]): { tiles: LineTiles; circuits: Circuit[] } {
-  const circuits: Circuit[] = [];
-  let cur: Record<HexType, readonly bigint[]> = { ...tiles } as Record<HexType, readonly bigint[]>;
+export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, steps: readonly WholeStep[], ar: Arith<C> = TILES as unknown as Arith<C>): { tiles: LineTiles<C>; circuits: Circuit<C>[] } {
+  const circuits: Circuit<C>[] = [];
+  let cur: Record<HexType, readonly C[]> = { ...tiles } as Record<HexType, readonly C[]>;
   let st = state;
   for (const s of steps) {
     const offs = Object.fromEntries(HEX_TYPES.map((T) => [T, offsetsOf(st[T].perEdge)])) as Record<HexType, number[]>;
-    const turnTiles = (U: HexType, edge: number, i: number): bigint | null => {
+    const turnTiles = (U: HexType, edge: number, i: number): C | null => {
       const p = offs[U][edge] + i;
       return st[U].mate[p] === p + 1 ? cur[U][p] : null;
     };
     // what each type takes in, by the position (before the step) of a crossing of the line that takes it
-    const takes = Object.fromEntries(HEX_TYPES.map((T) => [T, new Map<number, bigint[]>()])) as Record<HexType, Map<number, bigint[]>>;
-    const give = (U: HexType, p: number, n: bigint): void => { const m = takes[U]; (m.get(p) ?? m.set(p, []).get(p)!).push(n); };
+    const takes = Object.fromEntries(HEX_TYPES.map((T) => [T, new Map<number, C[]>()])) as Record<HexType, Map<number, C[]>>;
+    const give = (U: HexType, p: number, n: C): void => { const m = takes[U]; (m.get(p) ?? m.set(p, []).get(p)!).push(n); };
     const gone = Object.fromEntries(HEX_TYPES.map((T) => [T, new Set(s.types[T].removed.flatMap((r) => [offs[T][r.edge] + r.i, offs[T][r.edge] + r.i + 1]))])) as Record<HexType, Set<number>>;
     const seenTurns = new Set<string>();
     for (const T of HEX_TYPES) {
@@ -97,7 +119,7 @@ export function tilesThrough(state: State, tiles: LineTiles, steps: readonly Who
       for (const r of it.removed) {
         const p = offs[T][r.edge] + r.i;
         if (r.kind === 'join') {
-          give(T, p, sameCount(`${T}.${r.edge} pair ${r.i}`, r.cases.filter((c) => c.turn).map((c) => turnTiles(c.type, c.edge, c.i)!)));
+          give(T, p, ar.same(`${T}.${r.edge} pair ${r.i}`, r.cases.filter((c) => c.turn).map((c) => turnTiles(c.type, c.edge, c.i)!)));
           continue;
         }
         for (const c of r.cases) {
@@ -107,7 +129,7 @@ export function tilesThrough(state: State, tiles: LineTiles, steps: readonly Who
             const key = a < b ? `${a}|${b}` : `${b}|${a}`;
             if (seenTurns.has(key)) continue;
             seenTurns.add(key);
-            circuits.push({ kind: 'turns', type: T, across: { edge: r.edge, type: c.type, toEdge: c.edge }, tiles: cur[T][p] + turnTiles(c.type, c.edge, c.i)! });
+            circuits.push({ kind: 'turns', type: T, across: { edge: r.edge, type: c.type, toEdge: c.edge }, tiles: ar.add(cur[T][p], turnTiles(c.type, c.edge, c.i)!) });
             continue;
           }
           // the neighbour takes the turn in: by a join there, counted on its side; or, at the middle of a class
@@ -118,26 +140,26 @@ export function tilesThrough(state: State, tiles: LineTiles, steps: readonly Who
         }
       }
     }
-    const next = {} as Record<HexType, bigint[]>;
+    const next = {} as Record<HexType, C[]>;
     for (const T of HEX_TYPES) {
       const it = s.types[T], old = cur[T], b = st[T];
       const n = it.state.mate.length;
-      const out = new Array<bigint>(n).fill(0n);
+      const out = new Array<C>(n).fill(ar.zero);
       // own lines into the line they become part of, each once (from its lower end)
       for (let p = 0; p < old.length; p++) {
         if (b.mate[p] < p) continue;
         const q = it.into[p];
-        if (q >= 0) out[q] += old[p];
+        if (q >= 0) out[q] = ar.add(out[q], old[p]);
       }
       // what it takes in, once per pair, whatever the number of neighbours that agree
       const circuitAt = new Map<number, number>();
       it.closed.forEach((c, k) => { for (const l of c.lines) circuitAt.set(l, k); });
-      const closedTiles = it.closed.map((c) => c.lines.reduce((a, l) => a + old[l], 0n));
+      const closedTiles = it.closed.map((c) => c.lines.reduce((a, l) => ar.add(a, old[l]), ar.zero));
       for (const [p, xs] of takes[T]) {
-        const n0 = sameCount(`${T} crossing ${p}`, xs);
+        const n0 = ar.same(`${T} crossing ${p}`, xs);
         const q = it.into[p];
-        if (q >= 0) out[q] += n0;
-        else if (q === -2) closedTiles[circuitAt.get(Math.min(p, b.mate[p]))!] += n0;
+        if (q >= 0) out[q] = ar.add(out[q], n0);
+        else if (q === -2) { const k = circuitAt.get(Math.min(p, b.mate[p]))!; closedTiles[k] = ar.add(closedTiles[k], n0); }
       }
       for (let q = 0; q < n; q++) if (it.state.mate[q] < q) out[q] = out[it.state.mate[q]];
       next[T] = out;
@@ -150,20 +172,20 @@ export function tilesThrough(state: State, tiles: LineTiles, steps: readonly Who
 }
 
 /** Tile counts of a level-(n + 1) supertile composed of level-n children with counts `tiles`, and its circuits. */
-export function tilesComposed(state: State, tiles: LineTiles): { state: State; tiles: LineTiles; circuits: Circuit[] } {
+export function tilesComposed<C = bigint>(state: State, tiles: LineTiles<C>, ar: Arith<C> = TILES as unknown as Arith<C>): { state: State; tiles: LineTiles<C>; circuits: Circuit<C>[] } {
   const next = step(state).state;
-  const out = {} as Record<HexType, bigint[]>;
-  const circuits: Circuit[] = [];
+  const out = {} as Record<HexType, C[]>;
+  const circuits: Circuit<C>[] = [];
   for (const T of HEX_TYPES) {
     const c = compose(state, T);
     const typeOf = new Map(c.kids.map((k) => [k.slot, k.type]));
-    const t = new Array<bigint>(c.border.length).fill(0n);
+    const t = new Array<C>(c.border.length).fill(ar.zero);
     for (const r of c.routes) {
-      const n = r.enters.reduce((a, e) => a + tiles[typeOf.get(e.slot)!][e.pos], 0n);
+      const n = r.enters.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero);
       t[r.from] = t[r.to] = n;
     }
     out[T] = t;
-    for (const w of c.circuits) circuits.push({ kind: 'inside', type: T, tiles: w.reduce((a, e) => a + tiles[typeOf.get(e.slot)!][e.pos], 0n) });
+    for (const w of c.circuits) circuits.push({ kind: 'inside', type: T, tiles: w.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero) });
   }
   return { state: next, tiles: out, circuits };
 }
