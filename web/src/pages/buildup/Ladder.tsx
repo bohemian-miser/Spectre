@@ -23,8 +23,8 @@ export interface Rung {
   readonly tag?: string;
   /** Drawn faint: a level the kept routes do not reach. */
   readonly dim: boolean;
-  /** A line under `meta` for the depoked metatiles of the level. */
-  readonly depoked?: { readonly text: string; readonly title: string };
+  /** Chips to read, not to pick: shown instead of `circuits` where there are none. */
+  readonly chips?: readonly { readonly label: string; readonly title: string }[];
   readonly circuits: readonly { readonly c: Closing; readonly isNew: boolean; readonly state: ChipState; readonly title: string }[];
 }
 
@@ -62,8 +62,12 @@ export function Ladder(props: {
                 <b>{r.level === 0 ? 'Tiles' : `Level ${r.level}`}</b>
                 {r.tag && <span className="bu-rung-tag">{r.tag}</span>}
                 <span className="bu-rung-meta" title={r.metaTitle}>{r.meta}</span>
-                {r.depoked && <span className="bu-rung-meta is-depoked" title={r.depoked.title} data-testid="bu-rung-depoked">{r.depoked.text}</span>}
               </button>
+              {r.chips && r.chips.length > 0 && (
+                <div className="bu-rung-circuits" data-testid="bu-rung-chips">
+                  {r.chips.map((x, i) => <span key={i} className="bu-chip-c" title={x.title}>{x.label}</span>)}
+                </div>
+              )}
               {r.circuits.length > 0 && (
                 <div className="bu-rung-circuits">
                   {shown.map((x) => (
