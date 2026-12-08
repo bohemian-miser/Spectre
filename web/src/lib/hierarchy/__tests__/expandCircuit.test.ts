@@ -10,7 +10,7 @@ import { circuitPieces, down, up } from '../climb';
 import { depokedLevels } from '../depoke';
 import { CircuitExpansion, Placer, fullLinesUsed, linesUsed, strongAt, type CircuitRef, type Depth, type Piece } from '../expandCircuit';
 import { hausdorff, shapeOf } from '../shapeCompare';
-import { depokedCircuits } from '../tileCount';
+import { NeighbourDependent, depokedCircuits, depokedTiles } from '../tileCount';
 
 const CHAIN: ChainSpec = { leaf: 'Delta', links: [], seed: 7 };
 
@@ -78,13 +78,13 @@ describe.each([
       for (const ref of refs.slice(0, 6)) {
         const x = new CircuitExpansion(ref);
         const depths = await expandAll(x);
-        const total = x.tiles()!;
+        const total = x.tiles();
         expect(depths.map((d) => d.level)).toEqual(Array.from({ length: K + 1 }, (_, i) => K - 1 - i));
         for (const d of depths) {
           // the counts of each depth add up to the circuit's
-          expect(x.lineTiles(d)!.reduce((s, v) => s + v, 0n)).toBe(total);
+          expect(x.tilesOf(d.pieces)).toBe(total);
           // each line ends where the next starts, round to the first
-          const c = x.curves(d), n = d.lines.length;
+          const c = x.curves(d), n = d.pieces.length;
           for (let k = 0; k < n; k++) {
             const m = (k + 1) % n;
             expect(Math.hypot(c[8 * k + 6] - c[8 * m], c[8 * k + 7] - c[8 * m + 1])).toBeLessThan(1e-9);
@@ -92,11 +92,11 @@ describe.each([
           // the lines of each line of the depth above are one run, in its order
           for (let k = 1; k < n; k++) expect(d.parent[k] - d.parent[k - 1]).toBeGreaterThanOrEqual(0);
         }
-        for (let i = 1; i < depths.length; i++) expect(depths[i].parent[depths[i].lines.length - 1]).toBe(depths[i - 1].lines.length - 1);
+        for (let i = 1; i < depths.length; i++) expect(depths[i].parent[depths[i].pieces.length - 1]).toBe(depths[i - 1].pieces.length - 1);
         const tiles = depths[depths.length - 1];
-        expect(BigInt(tiles.lines.length)).toBe(total);
-        const mine = tiles.lines.map((l) => `${nodeKey(l.node)}|${Math.min(l.a, l.b)}`).sort();
-        const raw = rawCircuitTiles(rule, combo, x.chain, tiles.lines[0].node, tiles.lines[0].a).sort();
+        expect(BigInt(tiles.pieces.length)).toBe(total);
+        const mine = tiles.pieces.map(({ line: l }) => `${nodeKey(l.node)}|${Math.min(l.a, l.b)}`).sort();
+        const raw = rawCircuitTiles(rule, combo, x.chain, tiles.pieces[0].line.node, tiles.pieces[0].line.a).sort();
         expect(mine).toEqual(raw);
       }
     }, 300000);
@@ -104,9 +104,12 @@ describe.each([
 });
 
 describe('expanding some lines only', () => {
-  it('leaves a closed chain of lines at mixed levels, with the same tiles, down to the tiles', () => {
-    const x = new CircuitExpansion(circuitsAt([2, 5, 8], '001010110', 4)[0]);
-    const total = x.tiles()!;
+  it.each([
+    { rule: [2, 5, 8], combo: '001010110', K: 4, k: 0 },
+    { rule: [0, 1, 2, 3, 4, 5, 6, 8], combo: '400420040', K: 3, k: 1 },
+  ])('$rule · $combo: leaves a closed chain of lines at mixed levels, with the same tiles, down to the tiles', ({ rule, combo, K, k }) => {
+    const x = new CircuitExpansion(circuitsAt(rule, combo, K)[k]);
+    const total = x.tiles();
     let pieces: Piece[] = x.firstPieces();
     for (let round = 0; pieces.some((p) => p.level >= 0); round++) {
       // every other piece above the tiles, by place round the circuit
@@ -116,10 +119,32 @@ describe('expanding some lines only', () => {
         const m = (k + 1) % n;
         expect(Math.hypot(c[8 * k + 6] - c[8 * m], c[8 * k + 7] - c[8 * m + 1])).toBeLessThan(1e-9);
       }
-      expect(pieces.reduce((s, p) => s + x.pieceTiles(p)!, 0n)).toBe(total);
+      expect(x.tilesOf(pieces)).toBe(total);
     }
     expect(BigInt(pieces.length)).toBe(total);
   }, 300000);
+});
+
+describe('01234568 · 400420040, where the counts depend on what lies across', () => {
+  it('counts each circuit in its own tiling: expanded to the tiles, it has that many', async () => {
+    const rule = [0, 1, 2, 3, 4, 5, 6, 8], combo = '400420040';
+    expect(() => depokedTiles(rule, combo, 1)).toThrow(NeighbourDependent);
+    let checked = 0;
+    for (const K of [2, 3]) {
+      for (const ref of circuitsAt(rule, combo, K).slice(0, 6)) {
+        const x = new CircuitExpansion(ref);
+        const depths = await expandAll(x);
+        const tiles = depths[depths.length - 1];
+        expect(x.tiles()).toBe(BigInt(tiles.pieces.length));
+        const mine = tiles.pieces.map(({ line: l }) => `${nodeKey(l.node)}|${Math.min(l.a, l.b)}`).sort();
+        expect(mine).toEqual(rawCircuitTiles(rule, combo, x.chain, tiles.pieces[0].line.node, tiles.pieces[0].line.a).sort());
+        // every depth counts the same in this tiling
+        for (const d of depths.slice(0, -1)) expect(x.tilesOf(d.pieces)).toBe(x.tiles());
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  }, 600000);
 });
 
 describe('128 · 010100000', () => {
@@ -177,7 +202,7 @@ describe('the exact harmonic test', () => {
     // on the depoked lines it passes at every level above the tiles
     const stack = depokedLevels(rule, combo);
     const dep = depths.filter((d) => d.level >= 0);
-    expect(dep.map((d) => strongAt((l) => stack.state(l), d.level, linesUsed(d)))).toEqual(dep.map((d) => d.level > 0));
+    expect(dep.map((d) => strongAt((l) => stack.state(l), d.level, linesUsed(d.pieces)))).toEqual(dep.map((d) => d.level > 0));
   }, 300000);
 });
 

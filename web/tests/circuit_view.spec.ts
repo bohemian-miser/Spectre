@@ -92,14 +92,14 @@ test('a tapped circuit opens in the viewer; Expand, Auto, Cancel and Undo match 
   await page.goto(href);
   const tiles = page.getByTestId('cv-tiles');
   await expect(tiles).toHaveAttribute('data-n', String(x.tiles()), { timeout: LONG });
-  await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lib[0].lines.length));
+  await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lib[0].pieces.length));
   await expect(page.getByTestId('cv-level')).toHaveAttribute('data-level', String(ref.level));
   await expect(page.getByTestId('cv-now')).toContainText(`closes at L${ref.level + 1}`);
 
   for (let k = 1; k <= 3; k++) {
     await page.getByTestId('cv-expand').click();
     await expect(page.getByTestId('cv-thumb')).toHaveCount(k + 1, { timeout: LONG });
-    await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lib[k].lines.length));
+    await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lib[k].pieces.length));
     await expect(page.getByTestId('cv-level')).toHaveAttribute('data-level', String(lib[k].level));
     await expect(page.getByTestId('cv-expand')).toBeEnabled({ timeout: LONG });
   }
@@ -127,7 +127,7 @@ test('a tapped circuit opens in the viewer; Expand, Auto, Cancel and Undo match 
   await page.getByTestId('cv-undo').click();
   await expect(page.getByTestId('cv-thumb')).toHaveCount(stopped.depths - 1);
   await expect(page.getByTestId('cv-level')).toHaveAttribute('data-level', String(stopped.level + 1));
-  await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lastLib.lines.length));
+  await expect(page.getByTestId('cv-segments')).toHaveAttribute('data-n', String(lastLib.pieces.length));
 
   // the exact test on the depoked lines says where the circuit is harmonic from
   await expect(page.getByTestId('cv-exact')).toContainText(/harmonic from L\d+|fails at/);
