@@ -64,7 +64,7 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   // drawn at another size: every mesh is sent again and replaces the one the page has
   // another size or line style: the meshes are sent again and replace the ones the page has, and the trail, drawn from them, follows
   // a trail walks the lines of one mode: another mode ends it
-  const remoded = e.setDepoke(v.depoke);
+  const remoded = e.setDepoke(v.depoke, v.corners);
   if (remoded && follower?.has()) { follower.clear(); postTrail(); }
   // and colours other lines: every supertile is sent again
   if (remoded) held.clear();
@@ -209,7 +209,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'init') {
-      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke });
+      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke, corners: m.corners });
       void walkStrands(engine);
       void climbCircuits(engine);
       follower = new Follower(engine);

@@ -52,6 +52,8 @@ export interface MetaCanvasProps {
   readonly line?: ChainLine | null;
   /** Draw each supertile from the stable metatiles, with the pokes taken out (`depoked.ts`). */
   readonly depoke?: boolean;
+  /** With `depoke`: the corner circles taken off as well (`corners.ts`). */
+  readonly corners?: boolean;
   /** Plain zoom: the wheel scales the picture and the level is held (`ZoomToggles`). */
   readonly plain?: boolean;
   /** Lines as straight segments (`ZoomToggles`). */
@@ -68,7 +70,7 @@ export interface MetaCanvasProps {
 
 const keyOf = (x: unknown): string => (x ? JSON.stringify(x) : '');
 
-export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
+export function MetaCanvas({ rule, combo, place = null, line = null, depoke = false, corners = false, plain = false, straight = false, follow, onFollow, viewRef, onState, onCache, onPlace, className }: MetaCanvasProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const readoutRef = useRef<HTMLSpanElement>(null);
@@ -136,7 +138,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
     const tiling = `${rule}|${combo}|${placeKey}`;
     if (shown.current.tiling !== tiling) {
       // the mode first, so that a Depoked view never builds the full metatiles for its first picture
-      view.setDepoke(depoke);
+      view.setDepoke(depoke, corners);
       view.setStraight(straight);
       view.setCombination([...rule].map(Number), combo, place, line);
       shown.current = { tiling, line: lineKey };
@@ -147,12 +149,12 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
   }, [rule, combo, placeKey, lineKey]);
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
-  useEffect(() => { own.current?.setDepoke(depoke); }, [depoke]);
+  useEffect(() => { own.current?.setDepoke(depoke, corners); }, [depoke, corners]);
   useEffect(() => { own.current?.setPlain(plain); }, [plain]);
   useEffect(() => { own.current?.setStraight(straight); }, [straight]);
 
   return (
-    <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo} data-depoke={depoke ? 'yes' : 'no'}>
+    <div className={`mx-host${className ? ` ${className}` : ''}`} ref={hostRef} data-testid="mx-host" data-busy={state?.busy ?? true} data-rule={rule} data-combo={combo} data-depoke={depoke ? 'yes' : 'no'} data-corners={depoke && corners ? 'yes' : 'no'}>
       <canvas ref={canvasRef} className="mx-canvas" data-testid="mx-canvas" aria-label="The tiling: drag to pan, wheel or pinch to zoom" />
       {/* on the canvas: the zoom buttons, the level, and following a line */}
       <div className="mx-tools" data-testid="mx-tools">

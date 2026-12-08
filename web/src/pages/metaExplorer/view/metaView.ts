@@ -116,6 +116,8 @@ export interface MetaHook {
   readonly straight: boolean;
   /** Each supertile is drawn from the stable metatiles. */
   readonly depoke: boolean;
+  /** With `depoke`: the corner circles are off too. */
+  readonly corners: boolean;
   readonly camera: Camera | null;
   /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
   readonly turn: number;
@@ -195,6 +197,7 @@ export class MetaView {
   private plain = false;
   private straight = false;
   private depoke = false;
+  private corners = false;
   /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
   private zoom = 1;
   private zoomWant = 1;
@@ -349,7 +352,7 @@ export class MetaView {
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
     w.onerror = (e) => { this.error = e.message || 'the worker failed'; this.invalidate(); };
     this.worker = w;
-    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
+    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, corners: this.corners, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
     if (this.line) this.send({ type: 'light', line: this.line });
     this.invalidate();
   }
@@ -376,8 +379,9 @@ export class MetaView {
   }
 
   /** Each supertile drawn from the stable metatiles (`depoked.ts`), or the raw ones. The meshes are built again; the camera stays. */
-  setDepoke(on: boolean): void {
+  setDepoke(on: boolean, corners = false): void {
     this.depoke = on;
+    this.corners = corners;
     this.sent = null;
     this.invalidate();
   }
@@ -586,7 +590,7 @@ export class MetaView {
     if (now && !next) {
       if (inc.asked !== L) {
         inc.asked = L;
-        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, corners: this.corners });
       }
       return;
     }
@@ -893,7 +897,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, corners: this.corners });
   }
 
   private emit(waiting = false): void {
@@ -952,6 +956,7 @@ export class MetaView {
       get plain() { return view.plain; },
       get straight() { return view.straight; },
       get depoke() { return view.depoke; },
+      get corners() { return view.corners; },
       get camera() { return view.camera; },
       get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
       get level() { return Math.floor(view.level); },

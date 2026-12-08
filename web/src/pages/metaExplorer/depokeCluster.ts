@@ -15,6 +15,8 @@
  *  - a line taken off (a turn: the strand comes straight back, and across
  *    the side the lines join instead) lies along the side at t = 1,
  *    between the places of its two crossings, and fades;
+ *  - a corner arc (a line a corner step took off, `Above.corner`) shrinks
+ *    into its corner's vertex by t = 1 and fades;
  *  - a run the joins close is carried by the mesh and fades, as a circuit
  *    closed inside is.
  *
@@ -59,6 +61,8 @@ export interface DepokedCluster {
   readonly comp: Composition;
   /** By index into `follow.loops`, for a turn: one composed crossing of the pair it was given up at. */
   readonly turns: ReadonlyMap<number, number>;
+  /** By index into `follow.loops`, for a corner arc: one composed crossing of its pair. It is not given up to the supertile across: it closes with the arcs of the two supertiles round the vertex. */
+  readonly arcs: ReadonlyMap<number, number>;
   /** By composed crossing taken off where a depoked line joins: that line (index into `follow.strands`) and the parameter of the join on it. */
   readonly joins: ReadonlyMap<number, { readonly index: number; readonly u: number }>;
   /** By composed crossing taken off: what it is part of at t = 1 (`Meet`). */
@@ -71,11 +75,11 @@ export interface DepokedCluster {
  * Where a crossing taken off is at t = 1: on a depoked line, where the two
  * lines joined there meet (`line`); in the run that became turn `index` of
  * `follow.loops` (`turn`), which is drawn where the supertile across has it
- * (`turnTargets` of `view/engine.ts`); or on a run the joins close, carried
- * by the mesh (`closed`). x, y: the point at t = 1 as drawn by this
+ * (`turnTargets` of `view/engine.ts`); in a corner arc, at its vertex
+ * (`corner`); or on a run the joins close, carried by the mesh (`closed`). x, y: the point at t = 1 as drawn by this
  * supertile.
  */
-export interface Meet { readonly kind: 'line' | 'turn' | 'closed'; readonly index: number; readonly x: number; readonly y: number }
+export interface Meet { readonly kind: 'line' | 'turn' | 'corner' | 'closed'; readonly index: number; readonly x: number; readonly y: number }
 
 
 /** Per point of a polyline, the share of its length up to there. */
@@ -140,6 +144,7 @@ export function depokeCluster(c: MorphCluster, above: Above, straight: boolean, 
   const strands: DepokedLine[] = [], loops: DepokedLine[] = [];
   const follow = { strands: [] as MorphLine[], loops: [] as MorphLine[] };
   const turns = new Map<number, number>();
+  const arcs = new Map<number, number>();
   const joins = new Map<number, { index: number; u: number }>();
   const meets = new Map<number, Meet>();
   /** Each crossing taken off along a run just added, with where its part ends at t = 1. */
@@ -219,6 +224,20 @@ export function depokeCluster(c: MorphCluster, above: Above, straight: boolean, 
     }
     const { run, ins, outs } = walk(start, (x) => above.partner[x] === start);
     const va = vertexOf(start), vb = vertexOf(above.partner[start]);
+    if (above.corner[start]) {
+      // a corner arc: its two crossings are on adjacent sides, either side of the corner they share
+      const ja = edgeOfPos(o, start).j, jb = edgeOfPos(o, above.partner[start]).j;
+      if ((ja + 1) % 6 !== jb && (jb + 1) % 6 !== ja) throw new Error(`corner arc between sides ${ja} and ${jb}`);
+      const v = c.corners[(ja + 1) % 6 === jb ? jb : ja];
+      const index = add(run, true, (r) => {
+        const to = new Float64Array(r.from.length);
+        for (let x = 0; x < to.length; x += 2) { to[x] = T[2 * v]; to[x + 1] = T[2 * v + 1]; }
+        return { to, along: null };
+      }, loops, -1, null);
+      arcs.set(index, start);
+      meet('corner', index, ins, outs, loops);
+      return;
+    }
     const index = add(run, true, (r, _k, s0, s1) => {
       const n = r.from.length / 2, along = shares(r.from, n), to = new Float64Array(2 * n);
       for (let x = 0; x < n; x++) {
@@ -253,5 +272,5 @@ export function depokeCluster(c: MorphCluster, above: Above, straight: boolean, 
   const circuits = follow.loops.map((l) => l.pieces.map((x) => ({ slot: x.slot, pos: x.p })));
   const corners = new Float64Array(12);
   c.corners.forEach((v, j) => { corners[2 * j] = T[2 * v]; corners[2 * j + 1] = T[2 * v + 1]; });
-  return { strands, loops, follow, comp: { parent: comp.parent, kids: comp.kids, border: [], welds: [], routes, circuits }, turns, joins, meets, corners };
+  return { strands, loops, follow, comp: { parent: comp.parent, kids: comp.kids, border: [], welds: [], routes, circuits }, turns, arcs, joins, meets, corners };
 }
