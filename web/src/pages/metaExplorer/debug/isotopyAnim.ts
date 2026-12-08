@@ -13,6 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { HexType } from '../../../core';
 import { Borders } from '../borders';
 import type { MorphCluster } from '../cluster';
@@ -46,7 +47,7 @@ async function load(name: string, c: MorphCluster): Promise<Entry> {
     if (name === 'page') motion = pageMotion(c);
     else if (name === 'weights') motion = meshThenWeights(c);
     else {
-      const mod = (await import(/* @vite-ignore */ `../isotopy/candidates/${name}`)) as { build: (c: MorphCluster) => Motion };
+      const mod = (await import(/* @vite-ignore */ fileURLToPath(new URL(`../isotopy/candidates/${name}.ts`, import.meta.url)))) as { build: (c: MorphCluster) => Motion };
       motion = mod.build(c);
     }
     const v = certify(motion);
@@ -199,4 +200,4 @@ async function main(): Promise<void> {
   for (const f of ['mp4', 'gif']) console.log(`${outBase}.${f}: ${(statSync(`${outBase}.${f}`).size / 1e6).toFixed(2)} MB`);
 }
 
-void main();
+await main();

@@ -9,6 +9,7 @@
  */
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { HEX_TYPES, type HexType } from '../../../core';
 import type { MorphCluster } from '../cluster';
 import { Borders } from '../borders';
@@ -100,7 +101,7 @@ export function checkContract(c: MorphCluster, m: Motion): { violations: string[
 async function load(name: string): Promise<(c: MorphCluster) => Motion> {
   if (name === 'page') return pageMotion;
   if (name === 'weights') return meshThenWeights;
-  const mod = (await import(/* @vite-ignore */ `./candidates/${name}`)) as { build: (c: MorphCluster) => Motion };
+  const mod = (await import(/* @vite-ignore */ fileURLToPath(new URL(`./candidates/${name}.ts`, import.meta.url)))) as { build: (c: MorphCluster) => Motion };
   return mod.build;
 }
 
@@ -136,4 +137,4 @@ async function main(): Promise<void> {
   }
 }
 
-void main();
+await main();

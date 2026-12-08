@@ -1,9 +1,8 @@
-# One job per line; see .github/workflows/isotopy-jobs.yml
+# One job per line; see .github/workflows/isotopy-jobs.yml (run 3)
 flow-128 runner flow 128 010100000 1 2
 flow-258-2 runner flow 258 001010110 2 2
 flow-258-3-Gamma runner flow 258 001010110 3 3 Gamma
 flow-258-3-Psi runner flow 258 001010110 3 3 Psi
-weights-258-2 runner weights 258 001010110 2 2
 anim-128-L1-Psi anim 128 010100000 1 Psi page,flow
 anim-128-L1-Theta anim 128 010100000 1 Theta page,flow
 anim-128-L2-Gamma anim 128 010100000 2 Gamma page,flow
