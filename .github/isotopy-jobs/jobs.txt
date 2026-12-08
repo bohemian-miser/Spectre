@@ -1,4 +1,13 @@
 # One job per line; see .github/workflows/isotopy-jobs.yml
-page-128 runner page 128 010100000 1 2
-page-258-2 runner page 258 001010110 2 2
-weights-258-2-Gamma runner weights 258 001010110 2 2 Gamma
+flow-128 runner flow 128 010100000 1 2
+flow-258-2 runner flow 258 001010110 2 2
+flow-258-3-Gamma runner flow 258 001010110 3 3 Gamma
+flow-258-3-Psi runner flow 258 001010110 3 3 Psi
+weights-258-2 runner weights 258 001010110 2 2
+anim-128-L1-Psi anim 128 010100000 1 Psi page,flow
+anim-128-L1-Theta anim 128 010100000 1 Theta page,flow
+anim-128-L2-Gamma anim 128 010100000 2 Gamma page,flow
+anim-128-L2-Pi anim 128 010100000 2 Pi page,flow
+anim-258-L2-Gamma anim 258 001010110 2 Gamma page,flow
+anim-258-L2-Delta anim 258 001010110 2 Delta page,flow
+anim-258-L3-Gamma anim 258 001010110 3 Gamma page,flow
