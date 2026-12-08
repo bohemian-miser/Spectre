@@ -132,10 +132,12 @@ test('Depoked: the trail is one line at the level walked and at the levels below
   await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await settled(page);
   const level = (): Promise<number> => page.evaluate(() => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return h.level + h.t; });
+  // the zoom buttons glide half a level at a time; each click is waited out before the next
   const zoomTo = async (target: number): Promise<void> => {
-    while (Math.abs((await level()) - target) > 1e-6) {
-      await page.getByTestId((await level()) < target ? 'mx-out' : 'mx-in').click();
-      await page.waitForFunction((x) => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return Math.abs(h.level + h.t - Math.round(2 * (h.level + h.t)) / 2) < 1e-6 || x < 0; }, -1, { timeout: LONG });
+    for (let at = Math.round(2 * (await level())) / 2; Math.abs(at - target) > 1e-3; ) {
+      at += at < target ? 0.5 : -0.5;
+      await page.getByTestId(at > (await level()) ? 'mx-out' : 'mx-in').click();
+      await page.waitForFunction((x) => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return Math.abs(h.level + h.t - x) < 1e-3; }, at, { timeout: LONG });
     }
     await settled(page);
   };
