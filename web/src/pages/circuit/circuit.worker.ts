@@ -73,7 +73,9 @@ let cancelled = false;
 let busy = false;
 const sides = new Map<number, number>();
 
-const post = (m: FromCircuitWorker, transfer: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, transfer);
+type Scope = { onmessage: ((e: MessageEvent<ToCircuitWorker>) => void) | null; postMessage(m: FromCircuitWorker, transfer: Transferable[]): void };
+const scope = globalThis as unknown as Scope;
+const post = (m: FromCircuitWorker, transfer: Transferable[] = []): void => scope.postMessage(m, transfer);
 
 const toPage = (w: ArrayLike<number>): Float32Array => {
   const out = new Float32Array(w.length);
@@ -209,7 +211,7 @@ async function expand(id: number, budget: number, v: ViewBox | undefined): Promi
   }
 }
 
-self.onmessage = (ev: MessageEvent<ToCircuitWorker>): void => {
+scope.onmessage = (ev: MessageEvent<ToCircuitWorker>): void => {
   const m = ev.data;
   try {
     if (m.type === 'open') {
