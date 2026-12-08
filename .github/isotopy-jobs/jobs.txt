@@ -1,0 +1,4 @@
+# One job per line; see .github/workflows/isotopy-jobs.yml
+page-128 runner page 128 010100000 1 2
+page-258-2 runner page 258 001010110 2 2
+weights-258-2-Gamma runner weights 258 001010110 2 2 Gamma
