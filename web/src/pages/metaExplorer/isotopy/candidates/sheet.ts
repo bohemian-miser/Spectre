@@ -18,8 +18,16 @@ export interface Sheet {
   readonly tris: Int32Array;
   /** Vertices below this number are on a strand or the outline. */
   readonly nFixed: number;
-  /** Per strand: the vertex of each of its points. */
+  /**
+   * Per strand: the vertex of each point it keeps. Points less than a small
+   * distance from the one kept before them are left out of the sheet (their
+   * places are found along the chord between the kept points); `keep` says
+   * which points are kept.
+   */
   readonly strandVerts: readonly Int32Array[];
+  readonly keep: readonly Int32Array[];
+  /** Per strand, per point: the kept points either side of it and how far between them it is (0 for a kept point). */
+  readonly fill: readonly { readonly a: Int32Array; readonly b: Int32Array; readonly u: Float64Array }[];
   /** Per side of the outline: the vertex of each of its points. */
   readonly sideVerts: readonly Int32Array[];
   /** The outline as one ring of vertices. */
@@ -91,7 +99,30 @@ export function buildSheet(strands: readonly Float64Array[], outline: readonly F
     if (v === undefined) { v = pts.length / 2; ids.set(k, v); pts.push(x, y); }
     return v;
   };
-  const strandVerts = strands.map((s) => Int32Array.from({ length: s.length / 2 }, (_, j) => vertex(s[2 * j], s[2 * j + 1])));
+  const near0 = 0.02 * spacing;
+  const keep = strands.map((s) => {
+    const n = s.length / 2, list = [0];
+    for (let j = 1; j < n; j++) {
+      const last = list[list.length - 1];
+      if (Math.hypot(s[2 * j] - s[2 * last], s[2 * j + 1] - s[2 * last + 1]) >= near0) list.push(j);
+      else if (j === n - 1) { if (list.length > 1) list.pop(); list.push(j); }
+    }
+    return Int32Array.from(list);
+  });
+  const strandVerts = strands.map((s, i) => Int32Array.from(keep[i], (j) => vertex(s[2 * j], s[2 * j + 1])));
+  const fill = strands.map((s, i) => {
+    const n = s.length / 2, a = new Int32Array(n), b = new Int32Array(n), u = new Float64Array(n);
+    let q = 0;
+    for (let j = 0; j < n; j++) {
+      if (q + 1 < keep[i].length && j >= keep[i][q + 1]) q++;
+      const k0 = keep[i][q], k1 = keep[i][Math.min(q + 1, keep[i].length - 1)];
+      a[j] = strandVerts[i][q]; b[j] = strandVerts[i][Math.min(q + 1, keep[i].length - 1)];
+      if (j === k0 || k1 === k0) { u[j] = 0; continue; }
+      const l = Math.hypot(s[2 * k1] - s[2 * k0], s[2 * k1 + 1] - s[2 * k0 + 1]);
+      u[j] = l > 0 ? Math.hypot(s[2 * j] - s[2 * k0], s[2 * j + 1] - s[2 * k0 + 1]) / l : 0;
+    }
+    return { a, b, u };
+  });
   const sideVerts = outline.map((s) => Int32Array.from({ length: s.length / 2 }, (_, j) => vertex(s[2 * j], s[2 * j + 1])));
   const nFixed = pts.length / 2;
   const segSet = new Set<number>();
@@ -144,7 +175,7 @@ export function buildSheet(strands: readonly Float64Array[], outline: readonly F
   }
   const xy = Float64Array.from(pts);
   const segArr = Int32Array.from(segs);
-  return { xy, tris: mesh(xy, segArr, ring), nFixed, strandVerts, sideVerts, ring, segs: segArr };
+  return { xy, tris: mesh(xy, segArr, ring), nFixed, strandVerts, keep, fill, sideVerts, ring, segs: segArr };
 }
 
 /** The same vertices and constraints, triangulated again at the positions xy. */
@@ -154,11 +185,22 @@ export function retriangulate(sheet: Sheet, xy: Float64Array): Sheet {
 
 /** Write the constrained vertices' positions (strand points, outline points) into xy. */
 export function setFixed(sheet: Sheet, strands: readonly Float64Array[], outline: readonly Float64Array[], xy: Float64Array): void {
-  strands.forEach((s, i) => sheet.strandVerts[i].forEach((v, j) => { xy[2 * v] = s[2 * j]; xy[2 * v + 1] = s[2 * j + 1]; }));
+  strands.forEach((s, i) => sheet.strandVerts[i].forEach((v, q) => { const j = sheet.keep[i][q]; xy[2 * v] = s[2 * j]; xy[2 * v + 1] = s[2 * j + 1]; }));
   outline.forEach((s, i) => sheet.sideVerts[i].forEach((v, j) => { xy[2 * v] = s[2 * j]; xy[2 * v + 1] = s[2 * j + 1]; }));
 }
 
-/** The points of a strand or outline side at the sheet's vertex positions xy. */
+/** All points of strand i at the sheet's vertex positions xy (points left out of the sheet lie on the chord between kept ones). */
+export function strandAt(sheet: Sheet, i: number, xy: Float64Array): Float64Array {
+  const { a, b, u } = sheet.fill[i];
+  const out = new Float64Array(2 * a.length);
+  for (let j = 0; j < a.length; j++) {
+    out[2 * j] = (1 - u[j]) * xy[2 * a[j]] + u[j] * xy[2 * b[j]];
+    out[2 * j + 1] = (1 - u[j]) * xy[2 * a[j] + 1] + u[j] * xy[2 * b[j] + 1];
+  }
+  return out;
+}
+
+/** The points of an outline side at the sheet's vertex positions xy. */
 export function lineAt(verts: Int32Array, xy: Float64Array): Float64Array {
   const out = new Float64Array(2 * verts.length);
   verts.forEach((v, j) => { out[2 * j] = xy[2 * v]; out[2 * j + 1] = xy[2 * v + 1]; });

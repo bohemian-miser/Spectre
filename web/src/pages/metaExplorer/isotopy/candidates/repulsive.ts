@@ -9,8 +9,8 @@
  *
  * Repulsion is the simple form: each interior point is pushed away from the
  * nearest point of every segment within a radius R, along the separation, with
- * force k((R/d)^p - 1). Segments of the point's own line count when the way
- * along the line is longer than 1.5 d. The outline's sides push too, weighted
+ * force k((R/d)^p - 1). Segments of the point's own line count, weighted from 0 to 1 as the way
+ * along the line grows from 1.2 d to 2 d. The outline's sides push too, weighted
  * down within R (along the line) of the strand's own ends. This is not the
  * exact gradient of an energy: a point feels the segments, the segments' ends
  * feel the points through their own turn.
@@ -49,11 +49,13 @@ export interface Params {
   readonly knots: number;
   /** Hold repulsion in the flow's first share, then fade it out between these progresses. */
   readonly repFade: readonly [number, number];
+  /** A step is refused if it leaves a point nearer to another line than this share of the least gap at the start (unless it was already nearer). */
+  readonly floor: number;
 }
 
 export const DEFAULTS: Params = {
-  T1: 0.3, radius: 0.3, power: 2, rep: 0.005, tension: 20, pull0: 0.3, pull1: 60, loopTension: 3,
-  maxStep: 0.01, clip: 0.35, knots: 48, repFade: [0.6, 0.95],
+  T1: 0.3, radius: 0.3, power: 2, rep: 0.05, tension: 20, pull0: 0.3, pull1: 60, loopTension: 1,
+  maxStep: 0.01, clip: 0.35, knots: 48, repFade: [0.6, 0.95], floor: 0.3,
 };
 
 const FADE_END = 0.5;
@@ -141,10 +143,10 @@ function repulsion(lines: readonly Float64Array[], hex: readonly Float64Array[],
           let weight = 1;
           if (own) {
             const c = cums[li], a = Math.abs(c[s] + (c[s + 1] - c[s]) * u - cum[p]), arc = closed ? Math.min(a, tot - a) : a;
-            if (arc <= 1.5 * d) continue;
+            weight = smooth(arc / d, 1.2, 2);
           } else if (g.li >= lines.length) weight = smooth(endArc, 0, R);
           if (weight === 0) continue;
-          nearest = Math.min(nearest, d);
+          nearest = Math.min(nearest, d / weight);
           const f = (k * weight * ((R / d) ** pw - 1)) / d;
           fx += f * ex; fy += f * ey;
         }
@@ -230,9 +232,10 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
     for (let j = 0; j < n; j++) f[j] = (1 - kap) * (j / (n - 1)) + kap * p.tau0[i][j];
     return f;
   };
-  let endSteps = 0;
+  let endSteps = 0, floor = 0, nearMin = Infinity;
   let why: unknown = null;
   for (;;) {
+    if (process.env.STOP_R && r > Number(process.env.STOP_R)) break;
     const rc = Math.min(r, 1);
     const kap = smooth(rc, 0.55, 0.95);
     const att = prm.pull0 + prm.pull1 * rc * rc;
@@ -240,6 +243,8 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
     const visible = loopsVisible(rc);
     const lines = visible ? [...P, ...L] : [...P];
     const { v: rv, near } = repulsion(lines, p.hex, R, prm.power, repK);
+    nearMin = Infinity;
+    for (const a of near) for (let j = 0; j < a.length; j++) nearMin = Math.min(nearMin, a[j]);
     for (;;) {
       const Q: Float64Array[] = [];
       for (let i = 0; i < ns; i++) {
@@ -278,7 +283,15 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
       }
       const moving: Moving[] = [...P.map((x, i) => ({ from: x, to: Q[i] })), ...p.hex.map((x) => ({ from: x, to: x }))];
       if (visible) L.forEach((x, i) => moving.push({ from: x, to: QL[i] }));
-      const hit = firstContact(moving);
+      let hit = firstContact(moving);
+      if (!hit) {
+        const rn = repulsion(visible ? [...Q, ...QL] : Q, p.hex, R, prm.power, 0).near;
+        let lo = Infinity;
+        for (const a of rn) for (let j = 0; j < a.length; j++) lo = Math.min(lo, a[j]);
+        if (floor === 0) floor = prm.floor * lo;
+        if (process.env.DBG && h < 1e-8) { let m2 = Infinity, md = 0, wi = -1, wj = -1; Q.forEach((q, i) => { for (let j = 2; j < q.length - 2; j++) { const dd = Math.abs(q[j] - P[i][j]); if (dd > md) md = dd; } }); const nr = repulsion(visible ? [...Q, ...QL] : Q, p.hex, R, prm.power, 0).near; nr.forEach((a, i) => a.forEach((v, j) => { if (v < m2) { m2 = v; wi = i; wj = j; } })); console.log("lo", lo, "maxmove", md, "worst", wi, wj, m2, "P near", nearMin, visible); }
+        if (lo < floor && lo < nearMin) hit = { t: 0, line: -1, point: -1, onLine: -1, segment: -1 };
+      }
       if (!hit) {
         P = Q; if (visible) L = QL;
         r += h; steps++;
@@ -288,7 +301,7 @@ export function runRepulsive(p: Prob, prm: Params): Flow {
       }
       rejected++;
       h /= 2;
-      if (h < 1e-9) { stuck = r; why = hit ? { ...hit, h, ns, nl: L.length, visible } : null; break; }
+      if (h < 1e-9) { stuck = r; why = null; break; }
     }
     if (stuck !== null) break;
     if (r >= 1) {

@@ -2,7 +2,7 @@ import type { MorphCluster } from '../../cluster';
 import { firstContact, type Moving } from '../certificate';
 import { certify, meshThenWeights, pictureAt, type Motion } from '../motion';
 import { build as flow } from './flow';
-import { buildSheet, carry, childSide, enclosed, foldedCount, lineAt, locate, setFixed, type Sheet, type Spots } from './sheet';
+import { buildSheet, carry, childSide, enclosed, foldedCount, locate, setFixed, type Sheet, type Spots } from './sheet';
 
 export const about = 'The strands tighten as flow does; the space between them is a sheet that follows each strand (every point sits at the weighted mean of its neighbours), and the circuits are drawn on the sheet, so they are carried along by the strands next to them and fade out.';
 
@@ -19,6 +19,8 @@ export interface RideOptions {
   readonly spacing?: number;
   /** Smaller steps taken between two knots (default 1). */
   readonly sub?: number;
+  /** Points (x, y each) of the first picture to carry along with the circuits; their places at every knot come back in `lastReport`. */
+  readonly track?: Float64Array;
 }
 
 export interface RideReport {
@@ -27,6 +29,8 @@ export interface RideReport {
   triangles: number;
   /** Per knot: triangles of the reference sheet with area zero or less. */
   folded: number[];
+  /** Per knot: where the tracked points are. */
+  tracked: Float64Array[];
   /** Per knot: the iterations the solve took. */
   iterations: number[];
 }
@@ -107,10 +111,12 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
   const refStrands = driven.strands.map((f) => f[0]), refOutline = driven.outline.map((f) => f[0]);
   const base = buildSheet(refStrands, refOutline, spacing);
   const loopsFrom = c.loops.map((l) => Float64Array.from(l.from));
+  // tracked points go through the same steps as a last, closed circuit
+  if (opt.track) loopsFrom.push(Float64Array.from([...opt.track, opt.track[0], opt.track[1]]));
   const tol = 1e-9 * spacing;
 
   /** Everything at the given increasing times; knots after the first start from the previous one. */
-  const run = (times: readonly number[]): Motion & { folded: number[]; iterations: number[] } => {
+  const run = (times: readonly number[]): Motion & { folded: number[]; iterations: number[]; tracked: Float64Array[] } => {
     let sheet = base;
     let rows = meanValueRows(sheet);
     let spots: Spots[] = loopsFrom.map((l) => locate(sheet.xy, sheet.tris, l));
@@ -145,18 +151,18 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
       }
       folded.push(worst); iterations.push(sweeps);
       if (k === 0) { strands.forEach((f, i) => f.push(pic.strands[i])); sides.forEach((f, i) => f.push(pic.outline[i])); loops.forEach((f, i) => f.push(loopsFrom[i])); return; }
-      sheet.strandVerts.forEach((v, i) => strands[i].push(lineAt(v, xy)));
-      sheet.sideVerts.forEach((v, i) => sides[i].push(lineAt(v, xy)));
+      strands.forEach((f, i) => f.push(pic.strands[i]));
+      sides.forEach((f, i) => f.push(pic.outline[i]));
       here.forEach((l, i) => loops[i].push(l));
     });
-    const area0 = loopsFrom.reduce((s, l) => s + enclosed(l), 0);
+    const area0 = loopsFrom.slice(0, nl).reduce((s, l) => s + enclosed(l), 0);
     const fade = times.map((t, k) => {
       if (k === times.length - 1) return 0;
       if (opt.fade !== 'area' || !(area0 > 0)) return 1 - t;
-      const a = loops.reduce((s, f) => s + enclosed(f[k]), 0);
+      const a = loops.slice(0, nl).reduce((s, f) => s + enclosed(f[k]), 0);
       return Math.max(0, Math.min(1 - t, a / area0));
     });
-    return { name: 'ride', times, strands, loops, outline: sides, fade, folded, iterations };
+    return { name: 'ride', times, strands, loops: loops.slice(0, nl), outline: sides, fade, folded, iterations, tracked: opt.track ? loops[nl].map((l) => l.slice(0, opt.track!.length)) : [] };
   };
 
   let times = [...driven.times];
@@ -173,7 +179,7 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
   }
   lastReport.value = {
     driver: driven.name, vertices: base.xy.length / 2, triangles: base.tris.length / 3,
-    folded: out.folded, iterations: out.iterations,
+    folded: out.folded, iterations: out.iterations, tracked: out.tracked,
   };
   return out;
 }
@@ -181,5 +187,5 @@ export function rideOn(c: MorphCluster, driven: Motion, opt: RideOptions = {}): 
 export function build(c: MorphCluster): Motion {
   let driven = flow(c);
   if (certify(driven).contact !== null) driven = meshThenWeights(c);
-  return rideOn(c, driven, { fade: 'linear' });
+  return rideOn(c, driven, { fade: 'linear', every: 1, sub: 2 });
 }

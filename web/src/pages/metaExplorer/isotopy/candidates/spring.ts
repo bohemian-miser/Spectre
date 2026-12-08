@@ -64,8 +64,8 @@ export interface SpringParams {
 }
 
 export const DEFAULTS: SpringParams = {
-  wave: 0.3, zeta: 1.5, bend: 0.002, dhat: 0.5, floor: 0.2, gain: 1, attract: 0.3, reel: 0, from: 'ends', split: 2, chunk: 0.01,
-  restEnd: 0.9, pullStart: 0.6, fadeEnd: 0.7, maxKnots: 48,
+  wave: 0.3, zeta: 1.5, bend: 0.002, dhat: 0.5, floor: 0.2, gain: 30, attract: 1, reel: 0, from: 'ends', split: 1, chunk: 0.01,
+  restEnd: 0.75, pullStart: 0.5, fadeEnd: 0.7, maxKnots: 48,
 };
 
 const smooth = (x: number, a: number, b: number): number => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
@@ -338,6 +338,7 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
   const states: State[] = [{ s: 0, pics: pics(), fade: 1 }];
   let s = 0, h = prm.chunk, chunks = 0, rejected = 0, stuck: number | null = null, substeps = 0;
   let scale = 1;
+  let why: unknown = null;
   while (s < 1 - 1e-12) {
     const step = Math.min(h, 1 - s);
     if (process.env.SPRING_LOG && (chunks + rejected) % Number(process.env.SPRING_LOG) === 0) console.error(`s=${s.toFixed(4)} h=${h.toExponential(2)} chunks=${chunks} rej=${rejected} nsub=${Math.ceil(step / dtMax)}`);
@@ -351,11 +352,12 @@ export function simulate(p: Prob, prm: SpringParams): Sim {
       ...hexFixed,
     ]);
     prof.chunk += 1;
-    if (process.env.SPRING_LOG) console.error(`prof build=${prof.build.toFixed(0)} run=${prof.run.toFixed(0)}`);
-    const near = hit ? 0 : nearest(live(s + step), p.hex, floor, floor);
+    let near = Infinity;
+    if (!hit) { const sc = scanOf(live(s + step), p.hex, floor); sc.run(floor, (si, q, g, d) => { if (d < near) { near = d; why = { si, q, g, d }; } return d < floor; }); }
+    if (hit) why = { hit };
     if (hit || near < floor) {
       restore(before); rejected++; scale /= 2; h = step / 2;
-      if (h < 1e-9) { stuck = s; break; }
+      if (h < 1e-9) { stuck = s; if (process.env.SPRING_LOG) console.error('stuck', JSON.stringify(why)); break; }
       continue;
     }
     s += step; chunks++;
