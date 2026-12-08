@@ -728,7 +728,7 @@ export class MetaEngine {
         if (t) { at = t; continue; }
         return { at, stat: this.closedCircuit(src, { level: at.level, node: at.node, a: at.a, b: at.b }) };
       }
-      if (this.neverCloses(at)) return { at, stat: { kind: 'open' } };
+      if (this.closesOnNoChain(at)) return { at, stat: { kind: 'open' } };
       at = up(src, at)!;
     }
     return { at, stat: null };
@@ -751,7 +751,7 @@ export class MetaEngine {
   private depokedFates: Fates | null = null;
 
   /** Whether a depoked line closes on no chain: known once the depoked borders up to its level have repeated. */
-  private neverCloses(at: Pos): boolean {
+  private closesOnNoChain(at: Pos): boolean {
     const b = (this.depokedBorders ??= new Borders(this.options.rule, this.options.combo, { depoked: true }));
     b.id(at.level + 1);
     this.depokedFates ??= Fates.of(b);
