@@ -13,7 +13,7 @@ on:
 
 jobs:
   shots:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # Playwright 1.57 has no browser build for 26.04
     timeout-minutes: 120
     defaults:
       run:
