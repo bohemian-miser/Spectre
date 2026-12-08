@@ -376,6 +376,7 @@ export function rings(state: State, opts: CornerOptions = {}): Ring[] {
       for (let d = 0; d < m; d++) {
         const depth = ringThrough(state, offs, k, end, d);
         if (!depth) continue;
+        if (process.env.CORNERS_INNERMOST && depth.some((x) => x !== 0)) continue;
         const key = depth.join(',');
         if (seen.has(key)) continue;
         seen.add(key);
