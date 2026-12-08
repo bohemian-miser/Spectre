@@ -9,7 +9,7 @@ import { Borders } from '../borders';
 import { catalogue, verify } from '../catalogue';
 import { cornersRow, type CornersRow } from '../cornersReport';
 import { depokedCircuits } from '../tileCount';
-import { configName, cornerArcs, leastTurn, cornerClasses, cornerStep, inspectCorner, isCornerStep, rings, vertexAtlas, type CornerStep } from '../corners';
+import { configName, cornerArcs, cornerLayers, leastTurn, cornerClasses, cornerStep, inspectCorner, isCornerStep, rings, vertexAtlas, type CornerStep } from '../corners';
 import { depokeAll, depokeStep, depokedLevels, depokedLines, depokedState, depokeSteps, reduceAll, removableOrbits, type ReduceOptions, type WholeStep } from '../depoke';
 import { crossings } from '../depokeReport';
 import { digits, fullStates, patch, tilesOf } from './patches';
@@ -348,6 +348,55 @@ describe('the interface', () => {
       }
     }
     expect(seen).toBeGreaterThan(0);
+  });
+});
+
+describe('the corner inspector', () => {
+  const R = [0, 2, 3, 4, 6, 8], combo = '110000001';
+
+  it('lists exactly the atlas configurations that have the corner, for every corner', () => {
+    const state = depokedState(R, combo, 4);
+    for (const T of HEX_TYPES) for (let c = 0; c < 6; c++) {
+      const want = vertexAtlas().flatMap((g) => g.flatMap((y, me) => (y.type === T && y.corner === c ? [`${configName(g)}@${me}`] : [])));
+      const got = inspectCorner(state, T, c).views.map((v) => `${configName(v.config)}@${v.me}`);
+      expect(got.sort()).toEqual(want.sort());
+      expect(got.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('023468 · 110000001 depoked at level 4: class 5 has four layers, all removable, and they are what the corner steps then take off', () => {
+    const state = depokedState(R, combo, 4);
+    const v = inspectCorner(state, 'Psi', 1);
+    expect(v.cls).toBe(5);
+    expect(v.layers.map((l) => l.verdict)).toEqual(['removable', 'removable', 'removable', 'removable']);
+    expect(v.layers.map((l) => [l.configs, l.circles, l.twoOfThree])).toEqual([[3, 3, 0], [3, 3, 0], [3, 3, 0], [3, 3, 0]]);
+    expect(v.summary).toEqual({ configs: v.views.length, layers: 4, removable: 4, circlesPerLayer: new Array(4).fill(v.views.length) });
+    for (const w of v.views) {
+      expect(w.layers.length).toBe(4);
+      w.layers.forEach((l, d) => { expect(l.circle).toBe(true); l.at.forEach((x, i) => expect(w.arcs[i][d]).toMatchObject({ p: x![0], q: x![1], depth: [d, d] })); });
+      expect(w.circles.length).toBe(4);
+    }
+    // every removable layer is a ring the reduction takes off from this state
+    const taken = reduceAll(state, { corners: 'circles' }).steps.filter(isCornerStep).reduce((a, s) => a + s.rings, 0);
+    const removable = cornerClasses().reduce((a, _, k) => a + cornerLayers(state, k).filter((l) => l.verdict === 'removable').length, 0);
+    expect(removable).toBeGreaterThanOrEqual(4);
+    expect(taken).toBeGreaterThanOrEqual(removable);
+  });
+
+  it('a layer some configurations lack is not removable, and with two of three arcs everywhere it is a ring with joins', () => {
+    const state = depokedState(R, combo, 4);
+    const verdicts = cornerClasses().map((_, k) => cornerLayers(state, k).map((l) => l.verdict[0]).join(''));
+    expect(verdicts[5]).toBe('rrrr');
+    expect(verdicts.join(' ')).toMatch(/s/);
+    for (const [k] of cornerClasses().entries()) for (const l of cornerLayers(state, k)) {
+      expect(l.circles + l.twoOfThree).toBeLessThanOrEqual(l.configs);
+      if (l.verdict === 'removable') expect(l.ring).toBe(true);
+      if (l.verdict === 'none') expect(l.circles).toBe(0);
+    }
+    // the innermost layer is a ring with joins exactly when `rings` lists the class
+    const withJoins = new Set(rings(state, { joins: true }).map((r) => r.cls));
+    for (const k of withJoins) expect(cornerLayers(state, k)[0].ring).toBe(true);
+    expect(new Set(rings(state).map((r) => r.cls))).toEqual(new Set(cornerClasses().map((_, k) => k).filter((k) => cornerLayers(state, k)[0]?.verdict === 'removable')));
   });
 });
 

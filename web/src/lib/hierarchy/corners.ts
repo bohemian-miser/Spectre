@@ -401,6 +401,61 @@ export function reduceWith(depokeAll: (state: State, opts?: StepOptions) => { st
   }
 }
 
+/** What one configuration has at one layer: the crossings at depth d from the vertex on its three edges. */
+export interface LayerCase {
+  /** By tile: its crossing at this depth on edge c and on edge c + 1 (border positions), or null when an edge is too short. */
+  readonly at: readonly (readonly [number, number] | null)[];
+  /** By tile: whether it has the arc between the two. */
+  readonly arcs: readonly boolean[];
+  readonly circle: boolean;
+}
+
+/**
+ * A layer of a corner class: the crossings at one depth from the vertex on
+ * every edge end of the class. `removable`: every configuration of the
+ * class has the whole circle at this depth and at every depth inside it, so
+ * corner steps take it off (the innermost first). `some`: at least one
+ * configuration has the circle here, but not all, or a layer inside it is
+ * in the way. `none`: no configuration has it.
+ */
+export interface CornerLayer {
+  readonly depth: number;
+  readonly verdict: 'removable' | 'some' | 'none';
+  /** Configurations of the class, those with the whole circle at this depth, and those with exactly two of the three arcs. */
+  readonly configs: number;
+  readonly circles: number;
+  readonly twoOfThree: number;
+  /** Every configuration has two arcs or three at this depth and at every depth inside it: a ring with joins (C10). */
+  readonly ring: boolean;
+}
+
+function layerCase(state: State, g: VertexConfig, d: number): LayerCase {
+  const at = g.map((y): readonly [number, number] | null => {
+    const b = state[y.type], o = offsetsOf(b), c1 = (y.corner + 1) % 6;
+    return d < b.perEdge[y.corner] && d < b.perEdge[c1] ? [o[y.corner + 1] - 1 - d, o[c1] + d] : null;
+  });
+  const arcs = g.map((y, i) => at[i] !== null && state[y.type].mate[at[i]![0]] === at[i]![1]);
+  return { at, arcs, circle: arcs.every(Boolean) };
+}
+
+/** The layers of a corner class in a state, from the vertex outwards, as far as some corner of the class has an arc at that depth. */
+export function cornerLayers(state: State, cls: number): CornerLayer[] {
+  const k = prepare()[cls];
+  const deepest = Math.max(...k.corners.map((c) => Math.min(state[c.type].perEdge[c.corner], state[c.type].perEdge[(c.corner + 1) % 6])));
+  const out: CornerLayer[] = [];
+  let whole = true, ring = true, last = 0;
+  for (let d = 0; d < deepest; d++) {
+    const cases = k.configs.map((g) => layerCase(state, g, d));
+    const circles = cases.filter((c) => c.circle).length;
+    const twoOfThree = cases.filter((c) => c.arcs.filter(Boolean).length === 2).length;
+    whole = whole && circles === cases.length;
+    ring = ring && circles + twoOfThree === cases.length;
+    out.push({ depth: d, verdict: whole ? 'removable' : circles ? 'some' : 'none', configs: cases.length, circles, twoOfThree, ring });
+    if (cases.some((c) => c.arcs.some(Boolean))) last = d + 1;
+  }
+  return out.slice(0, last);
+}
+
 /** One configuration a corner takes part in, with what each of the three metatiles has there. */
 export interface CornerView {
   readonly config: VertexConfig;
@@ -410,18 +465,37 @@ export interface CornerView {
   readonly arcs: readonly (readonly { readonly p: number; readonly q: number; readonly depth: readonly [number, number] }[])[];
   /** Closed circles round the vertex: by tile, which of its arcs is on the circle. */
   readonly circles: readonly (readonly [number, number, number])[];
+  /** What this configuration has at each layer of the class (`cornerLayers`), in the same order. */
+  readonly layers: readonly LayerCase[];
+}
+
+/** A corner against everything that can meet it at a vertex. */
+export interface CornerInspection {
+  /** The corner's class (index into `cornerClasses()`). */
+  readonly cls: number;
+  /** Every configuration of the atlas that has the corner, once for each place it has it. */
+  readonly views: readonly CornerView[];
+  /** The class's layers, from the vertex outwards. */
+  readonly layers: readonly CornerLayer[];
+  /** The rings a corner step would take off now. */
+  readonly rings: readonly Ring[];
+  /** Configurations listed, layers, and how many of them are removable. */
+  readonly summary: { readonly configs: number; readonly layers: number; readonly removable: number; readonly circlesPerLayer: readonly number[] };
 }
 
 /**
  * A corner of a type against every pair of types that can meet it at a
  * vertex: the three metatiles' corner arcs and the circles they close, per
- * configuration, and the rings of the corner's class (`rings`), which are
- * what a corner step would take off.
+ * configuration; the layers of the corner's class with a verdict each; and
+ * the rings of the class (`rings`), which are what a corner step would take
+ * off. `summary.circlesPerLayer` counts, per layer, the listed
+ * configurations with the whole circle.
  */
-export function inspectCorner(state: State, type: HexType, corner: number, opts: CornerOptions = {}): { readonly views: readonly CornerView[]; readonly rings: readonly Ring[] } {
+export function inspectCorner(state: State, type: HexType, corner: number, opts: CornerOptions = {}): CornerInspection {
   const ks = prepare();
   const cls = ks.findIndex((k) => k.corners.some((c) => c.type === type && c.corner === corner));
   const views: CornerView[] = [];
+  const layers = cornerLayers(state, cls);
   for (const g of ks[cls].configs) g.forEach((y, me) => {
     if (y.type !== type || y.corner !== corner) return;
     const arcs = g.map((x) => cornerArcs(state[x.type], x.corner));
@@ -432,7 +506,8 @@ export function inspectCorner(state: State, type: HexType, corner: number, opts:
       const k = arcs[2].findIndex((c) => c.depth[0] === arcs[1][j].depth[1] && c.depth[1] === a.depth[0]);
       if (k >= 0) circles.push([i, j, k]);
     });
-    views.push({ config: g, me, arcs, circles });
+    views.push({ config: g, me, arcs, circles, layers: layers.map((l) => layerCase(state, g, l.depth)) });
   });
-  return { views, rings: rings(state, opts).filter((r) => r.cls === cls) };
+  const summary = { configs: views.length, layers: layers.length, removable: layers.filter((l) => l.verdict === 'removable').length, circlesPerLayer: layers.map((_, d) => views.filter((v) => v.layers[d].circle).length) };
+  return { cls, views, layers, rings: rings(state, opts).filter((r) => r.cls === cls), summary };
 }
