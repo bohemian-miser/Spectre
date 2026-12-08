@@ -30,23 +30,25 @@ export interface MetatileGridProps {
   readonly used: readonly ReadonlySet<string>[] | null;
   /** changes when the combination does */
   readonly combo: string;
+  /** the picked circuit's colour, drawn under the strands it runs along; null for an open strand */
+  readonly halo?: string | null;
 }
 
-interface Look { readonly color: string; readonly bold: boolean; readonly thin: boolean; readonly faded: boolean }
+interface Look { readonly color: string; readonly bold: boolean; readonly thin: boolean; readonly faded: boolean; readonly halo?: string }
 
 /** How strand i of a level-k T is drawn: its colour, thick if the circuit runs along it, faint if it misses the hovered edge or isn't the hovered line. */
-function looks(pairs: readonly EdgePair[], k: number, T: HexType, used: MetatileGridProps['used'], edge: number | null, line: number | null = null): Look[] {
+function looks(pairs: readonly EdgePair[], k: number, T: HexType, used: MetatileGridProps['used'], halo: string | null, edge: number | null, line: number | null = null): Look[] {
   return pairs.map((x, i) => {
     const bold = !!used?.[k]?.has(`${T}|${x.p}`);
     const faded = line !== null ? i !== line : edge !== null && x.from.j !== edge && x.to.j !== edge;
-    return { color: strandColor(i), bold, thin: !!used && !bold, faded };
+    return { color: strandColor(i), bold, thin: !!used && !bold, faded, halo: bold && halo ? halo : undefined };
   });
 }
 
 const SHOW_DELAY = 200;
 const HIDE_DELAY = 260;
 
-export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.Element {
+export function MetatileGrid({ u, rule, used, combo, halo = null }: MetatileGridProps): JSX.Element {
   const states = u.states;
   const levels = META_LEVELS.filter((k) => k < states.length);
   const [hot, setHot] = useState<{ T: HexType; k: number; el: Element } | null>(null);
@@ -95,18 +97,18 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
         {levels.map((k) => <div key={k} className="mtg__head">L{k}</div>)}
         {HEX_TYPES.map((T) => {
           const tile = supertileStrands(u, 0, T);
-          const tileLooks = looks(tile.pairs, 0, T, used, null);
+          const tileLooks = looks(tile.pairs, 0, T, used, halo, null);
           return (
             <div key={T} className="mtg__row" data-testid={`mtg-row-${T}`}>
               <div className="mtg__type"><TypeIcon type={T} size={16} />{T}</div>
               <div className="mtg__cell">
-                <SupertilePicture T={T} k={0} rule={rule} numbers strands={tile.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, color: tileLooks[i].color, bold: tileLooks[i].bold, thin: tileLooks[i].thin }))} testid={`mtg-tile-${T}`} edgeId={`mtg-tile-${T}-edge`} />
+                <SupertilePicture T={T} k={0} rule={rule} numbers strands={tile.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, color: tileLooks[i].color, bold: tileLooks[i].bold, thin: tileLooks[i].thin, halo: tileLooks[i].halo }))} testid={`mtg-tile-${T}`} edgeId={`mtg-tile-${T}-edge`} />
               </div>
               {levels.map((k) => {
                 const pairs = pairsOf.get(`${k}.${T}`)!;
                 const on = hot?.T === T && hot.k === k;
                 const line = lineOf(T, k);
-                const lk = looks(pairs, k, T, used, on ? edge : null, line);
+                const lk = looks(pairs, k, T, used, halo, on ? edge : null, line);
                 const lines = pairs.map((x, i): HexLine => ({ from: x.from, to: x.to, ...lk[i] }));
                 return (
                   <div key={k} className={`mtg__cell mtg__meta${on ? ' is-on' : ''}`} data-testid={`mtg-${T}-${k}`} data-bold={lk.filter((l) => l.bold).length} onMouseEnter={(e) => enter(T, k, e.currentTarget)} onMouseLeave={leave}>
@@ -118,14 +120,14 @@ export function MetatileGrid({ u, rule, used, combo }: MetatileGridProps): JSX.E
           );
         })}
       </div>
-      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} gridRight={gridRef.current?.getBoundingClientRect().right ?? 0} edge={edge} line={lineOf(hot.T, hot.k)} onEdge={(j) => { setLine(null); setEdge(j); }} onEnter={clear} onLeave={leave} />}
+      {hot && <BigView key={`${hot.T}.${hot.k}`} u={u} rule={rule} used={used} halo={halo} T={hot.T} k={hot.k} at={hot.el.getBoundingClientRect()} gridRight={gridRef.current?.getBoundingClientRect().right ?? 0} edge={edge} line={lineOf(hot.T, hot.k)} onEdge={(j) => { setLine(null); setEdge(j); }} onEnter={clear} onLeave={leave} />}
     </div>
   );
 }
 
-function BigView({ u, rule, used, T, k, at, gridRight, edge, line, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; T: HexType; k: number; at: DOMRect; gridRight: number; edge: number | null; line: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
+function BigView({ u, rule, used, halo, T, k, at, gridRight, edge, line, onEdge, onEnter, onLeave }: { u: Unfolder; rule: readonly number[]; used: MetatileGridProps['used']; halo: string | null; T: HexType; k: number; at: DOMRect; gridRight: number; edge: number | null; line: number | null; onEdge: (j: number) => void; onEnter: () => void; onLeave: () => void }): JSX.Element {
   const st = supertileStrands(u, k, T);
-  const lk = looks(st.pairs, k, T, used, edge, line);
+  const lk = looks(st.pairs, k, T, used, halo, edge, line);
   const strands: DrawnStrand[] = [
     ...st.inside.map((x): DrawnStrand => ({ steps: [x], color: 'var(--muted)', thin: true, faded: edge !== null || line !== null })),
     ...st.pairs.map((x, i): DrawnStrand => ({ steps: x.steps, ...lk[i], hot: i === line })),

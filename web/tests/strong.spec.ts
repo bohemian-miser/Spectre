@@ -7,9 +7,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
  * matching the walk. The metatile grid sits below the picker and follows
  * it: each metatile draws one line per strand crossing its supertile's
  * border, hovering one opens the supertile in a large view that zooms and
- * pans, and its edges carry their index and the picker's edge number. A
- * strand picked from the tiling of 128 · 010100000 is open, and its
- * tile-lines are tested. Every base level is tested at once: 128 · 011100000
+ * pans, and its edges carry their index and the picker's edge number. The
+ * infinite tiling picks a circuit of 110000001 and the open line of
+ * 128 · 010100000, and their lines are tested. Every base level is tested at once: 128 · 011100000
  * fails at tile level and passes from L1, and hovering a metatile line picks
  * out its strand in the large view.
  */
@@ -225,55 +225,135 @@ test('the metatile grid follows the picker, and a hovered metatile opens its sup
   expect(errors).toEqual([]);
 });
 
-test('a strand picked from the tiling: a circuit of 110000001, and the open line of 128 · 010100000', async ({ page }) => {
-  test.setTimeout(LONG * 3);
-  const errors = watchErrors(page);
-  await page.goto('strong.html');
-  await expect(page.getByTestId('sh-verdict')).toHaveAttribute('data-tiles', '57', { timeout: LONG });
-  // a strand that closes selects its circuit's chip; tile 0.0.4.0 has two chords, so a click in its middle asks which
-  await page.getByTestId('sh-pick-tiling').click();
-  await expect(page.getByTestId('tp-svg')).toHaveAttribute('data-tiles', /\d+/);
-  const tz = page.getByTestId('tp-zoom');
-  const box = (await tz.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.wheel(0, -300);
-  await expect(tz).not.toHaveAttribute('data-zoom', '1.000');
-  await page.getByTestId('tp-zoom-fit').click();
-  await page.locator('[data-tile="0.0.4.0"]').click();
-  await expect(page.getByTestId('tp-choice')).toBeVisible();
-  await page.getByTestId('tp-choice-0').click();
-  await expect(page.getByTestId('tp')).toHaveCount(0);
-  await expect(page.getByTestId('sh-strand-note')).toHaveAttribute('data-closed', 'yes');
-  await expect(page.locator('.sh-cchip.is-active')).toHaveAttribute('data-tiles', '60');
-  await expect(page.getByTestId('sh-verdict')).toHaveAttribute('data-tiles', '60');
+/** Tap points spiralling out from the picker's centre until the page's strand note satisfies `done`. */
+async function tapUntil(page: Page, done: (closed: string | null) => boolean): Promise<void> {
+  const view = page.getByTestId('sh-picker').locator('.map-viewport');
+  const box = (await view.boundingBox())!;
+  const note = page.getByTestId('sh-strand-note');
+  for (let i = 0; i < 60; i++) {
+    const r = 6 * i, a = i * 2.4;
+    const x = box.width / 2 + r * Math.cos(a), y = box.height / 2 + r * Math.sin(a);
+    if (y < 44 || y > box.height - 4 || x < 4 || x > box.width - 4) continue;
+    await view.click({ position: { x, y } });
+    await page.waitForTimeout(400);
+    if ((await note.count()) && done(await note.getAttribute('data-closed'))) return;
+  }
+  throw new Error('no tap picked such a strand');
+}
 
-  // 128 · 010100000 has no circuit: its strand is open, a stretch of it tested
+/** Points of the picker's canvas drawn in a strong colour (closed circuits; open strands are drawn white), with that colour. */
+async function colouredPoints(page: Page): Promise<{ x: number; y: number; rgb: number[] }[]> {
+  const view = page.getByTestId('sh-picker').locator('.map-viewport');
+  const png = (await view.screenshot()).toString('base64');
+  return page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+    const c = new OffscreenCanvas(img.width, img.height);
+    const g = c.getContext('2d')!;
+    g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, img.width, img.height).data;
+    const out: { x: number; y: number; rgb: number[] }[] = [];
+    for (let y = 50; y < img.height - 10; y += 7) for (let x = 10; x < img.width - 10; x += 7) {
+      const i = 4 * (y * img.width + x), rgb = [d[i], d[i + 1], d[i + 2]];
+      if (Math.max(...rgb) - Math.min(...rgb) > 140) out.push({ x, y, rgb });
+    }
+    return out;
+  }, png);
+}
+
+test('the infinite tiling picks a circuit of 110000001 and the open line of 128 · 010100000', async ({ page }) => {
+  test.setTimeout(LONG * 5);
+  const errors = watchErrors(page);
+  const picker = page.getByTestId('sh-picker');
+  const note = page.getByTestId('sh-strand-note');
+  const verdict = page.getByTestId('sh-verdict');
+
+  // a closed strand: the Strong page tests its circuit, drawn in the colour the tiling gives it
+  await page.goto('strong.html');
+  await expect(verdict).toHaveAttribute('data-tiles', '57', { timeout: LONG });
+  await page.getByTestId('sh-pick-tiling').click();
+  await expect(picker).toHaveAttribute('data-mode', /webgl|canvas2d/, { timeout: LONG });
+  await page.getByTestId('tools-follow').uncheck();
+  // it opens on the widest view whose circuits are all found and coloured; zoom in on one and tap it
+  await expect(picker).not.toHaveAttribute('data-found', '0', { timeout: LONG });
+  const points = await colouredPoints(page);
+  expect(points.length).toBeGreaterThan(20);
+  const box0 = (await picker.locator('.map-viewport').boundingBox())!;
+  let hit: { rgb: number[] } | null = null;
+  for (const p of points.filter((_, i) => i % Math.ceil(points.length / 12) === 0)) {
+    await page.mouse.move(box0.x + p.x, box0.y + p.y);
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -300);
+    await page.waitForTimeout(300);
+    await page.mouse.click(box0.x + p.x, box0.y + p.y);
+    await page.waitForTimeout(600);
+    if ((await note.count()) && (await note.getAttribute('data-closed')) === 'yes') { hit = p; break; }
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 300);
+    await page.waitForTimeout(300);
+  }
+  expect(hit).not.toBeNull();
+  // following, the walk runs round the circuit and closes
+  await page.getByTestId('tools-follow').check();
+  await expect(picker).toHaveAttribute('data-trace', 'closed', { timeout: LONG });
+  const tiles = await note.getAttribute('data-tiles');
+  await expect(picker).toHaveAttribute('data-steps', tiles!);
+  await expect(verdict).toHaveAttribute('data-tiles', tiles!);
+  await expect(verdict).toHaveAttribute('data-open', 'no');
+  await expect(page.locator('.sh-cchip.is-active')).toHaveAttribute('data-tiles', tiles!);
+  await expect(page.getByTestId('mtg')).toHaveAttribute('data-used', 'yes');
+  expect(await page.locator('.metatile__halo').count()).toBeGreaterThan(0);
+  const swatch = await page.locator('.sh-swatch').evaluate((e) => getComputedStyle(e).backgroundColor);
+  expect(await page.locator('.metatile__halo').first().evaluate((e) => getComputedStyle(e).stroke)).toBe(swatch);
+  // the circuit tapped was drawn in the tiling in that colour
+  const [r, g, b] = swatch.match(/\d+/g)!.map(Number);
+  expect(Math.max(Math.abs(r - hit!.rgb[0]), Math.abs(g - hit!.rgb[1]), Math.abs(b - hit!.rgb[2]))).toBeLessThan(60);
+  await expect(page).toHaveURL(/strand=(\d\.)*\de\d/);
+
+  // 128 · 010100000: zoom out far past a level-4 patch and back, pan, and pick its open line
   await page.goto('strong.html?rule=128&combo=010100000&level=5');
   await expect(page.getByTestId('sh-circuits')).toHaveAttribute('data-count', '0', { timeout: LONG });
   await page.getByTestId('sh-pick-tiling').click();
-  await page.locator('[data-tile="0.0.0.0"]').click();
-  const choice = page.getByTestId('tp-choice');
-  if (await choice.count()) await page.getByTestId('tp-choice-0').click();
-  const note = page.getByTestId('sh-strand-note');
-  await expect(note).toHaveAttribute('data-closed', 'no');
+  await expect(picker).toHaveAttribute('data-mode', /webgl|canvas2d/, { timeout: LONG });
+  await expect(picker).toHaveAttribute('data-scale', /\d/);
+  const view = picker.locator('.map-viewport');
+  const box = (await view.boundingBox())!;
+  const scale = async () => Number(await picker.getAttribute('data-scale'));
+  const start = await scale();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(0, 400);
+  await expect.poll(scale).toBeLessThan(start / 200);
+  for (let i = 0; i < 30; i++) await page.mouse.wheel(0, -400);
+  await expect.poll(scale).toBeGreaterThan(start / 2);
+  const cx = await picker.getAttribute('data-cx');
+  await page.mouse.move(box.x + 200, box.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 120, box.y + 140, { steps: 8 });
+  await page.mouse.up();
+  await expect(picker).not.toHaveAttribute('data-cx', cx!);
+
+  await tapUntil(page, (c) => c === 'no');
   await expect(note).toContainText(/^Open strand: first [\d,]+ tiles walked, does not close by level 5\.$/);
-  const verdict = page.getByTestId('sh-verdict');
   await expect(verdict).toHaveAttribute('data-open', 'yes');
   expect(Number(await verdict.getAttribute('data-tiles'))).toBe(Number(await note.getAttribute('data-tiles')));
-  expect(Number(await verdict.getAttribute('data-used'))).toBeGreaterThan(0);
   await expect(page.getByTestId('sh-verdict-line')).toContainText('of the stretch');
-  await expect(page.getByTestId('sh-matrix')).toHaveAttribute('data-lines', /\d+/);
-  await expect(page.getByTestId('mtg')).toHaveAttribute('data-used', 'yes');
   expect(await page.locator('.metatile__line.is-bold').count()).toBeGreaterThan(0);
+  expect(await page.locator('.metatile__halo').count()).toBe(0);
+  // follow carries the camera along the line with no input; off, the camera stays
+  const at = await picker.getAttribute('data-cx');
+  await expect.poll(async () => picker.getAttribute('data-cx'), { timeout: LONG }).not.toBe(at);
+  await page.getByTestId('tools-follow').uncheck();
+  await page.waitForTimeout(500);
+  const still = await picker.getAttribute('data-cx');
+  await page.waitForTimeout(1500);
+  await expect(picker).toHaveAttribute('data-cx', still!);
+
   // the address names the strand, and opens it again
-  await expect(page).toHaveURL(/strand=0\.0\.0\.0e\d/);
+  const url = page.url();
   await page.reload();
-  await expect(page.getByTestId('sh-strand-note')).toHaveAttribute('data-closed', 'no', { timeout: LONG });
-  // the tiling draws the strand picked
+  await expect(note).toHaveAttribute('data-closed', 'no', { timeout: LONG });
+  expect(page.url()).toBe(url);
   await page.getByTestId('sh-pick-tiling').click();
-  expect(Number(await page.getByTestId('tp-svg').getAttribute('data-strand'))).toBeGreaterThan(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('tp')).toHaveCount(0);
+  await expect(picker).toBeVisible();
+  await page.getByTestId('sh-picker-close').click();
+  await expect(picker).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -581,9 +581,11 @@ export interface InfiniteCanvasProps {
    * How closed circuits are coloured. 'length' (the default): a length's
    * place on one gradient, the same colour wherever it turns up. 'distinct':
    * each length gets the next of the rooted view's clearly different hues the
-   * first time it is seen, and keeps it until the rule changes.
+   * first time it is seen, and keeps it until the rule changes. A function
+   * gives each length the page's own colour, so the page can draw a circuit
+   * in the colour it has here.
    */
-  readonly circuitColours?: 'length' | 'distinct';
+  readonly circuitColours?: 'length' | 'distinct' | ((length: number) => Rgb);
   /**
    * Mark each found or kept circuit's centre (the average of its points) with
    * a dot sized by its length, and while a strand is being chased, the centre
@@ -805,7 +807,9 @@ export function InfiniteCanvas(props: InfiniteCanvasProps): JSX.Element {
   /** 'distinct' colouring: the rank each circuit length was first seen at. */
   const lengthRankRef = useRef(new Map<number, number>());
   const circuitRgb = useCallback((length: number): Rgb => {
-    if (circuitColoursRef.current === 'length') return circuitLengthRgb(length);
+    const by = circuitColoursRef.current;
+    if (typeof by === 'function') return by(length);
+    if (by === 'length') return circuitLengthRgb(length);
     const ranks = lengthRankRef.current;
     let r = ranks.get(length);
     if (r === undefined) {
