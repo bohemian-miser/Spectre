@@ -33,13 +33,13 @@ import type { Placed } from '../layout';
 import { fx, fy } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
-import { next as nextLine, lineKey, type Line, type StrandSource } from '../follow';
+import { next as nextLine, lineKey, seat, up, type Line, type Pos, type StrandSource } from '../follow';
 import { strandId, type StrandId } from '../strandId';
-import { MetaTiling, metatile } from '../tiling';
+import { MetaTiling, metatile, type Geometry } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
 import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
-import { Depoked } from '../depoked';
+import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
 import { circuitName } from './circuitName';
 import { frameOffset } from './track';
@@ -118,8 +118,8 @@ export interface PackedMesh {
   readonly piece: Uint32Array;
   /**
    * Drawn from the stable metatiles (`packDepoked`): per segment, where a
-   * tap starts a trail, as 1 for a circuit or 0, the strand or circuit, and
-   * the points of its raw line at the segment's two ends. Not sent to the GPU.
+   * tap starts a trail, as 1 for a loop or 0, the line of `follow`, and the
+   * points of that line at the segment's two ends. Not sent to the GPU.
    */
   readonly picks?: Float32Array;
   readonly buildMs: number;
@@ -234,11 +234,10 @@ export function packMesh(key: string, c: MorphCluster, buildMs = 0): PackedMesh 
 /**
  * Segments of a cluster drawn from the stable metatiles: its edges as
  * `packMesh` has them, and the lines of `depokeCluster`. A line's colour is
- * that of the raw line it names, so the colours are those of `raw`, the raw
- * cluster's; its
- * piece number is its own place in the list, one per stable child line.
+ * that of the line it is part of in `follow`, strands then loops; its piece
+ * number is its own place in the list, one per stable child line.
  */
-export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, raw: Pick<MorphCluster, 'strands' | 'loops'>, buildMs = 0): PackedMesh {
+export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, buildMs = 0): PackedMesh {
   let segs = c.inner.length / 2;
   for (const s of c.sides) segs += s.length - 1;
   for (const l of [...d.strands, ...d.loops]) segs += l.from.length / 2 - 1;
@@ -275,13 +274,17 @@ export function packDepoked(key: string, c: MorphCluster, d: DepokedCluster, raw
   const loops = range(() => lines(d.loops));
   const outline = range(() => { for (const s of c.sides) for (let i = 0; i + 1 < s.length; i++) seg(c.from, c.to, s[i], s[i + 1], -1); });
   const strands = range(() => lines(d.strands));
-  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: raw.strands.length, loopCount: raw.loops.length, piece, picks, buildMs };
+  return { key, type: c.type, verts, index, inner, loops, outline, strands, strandCount: d.follow.strands.length, loopCount: d.follow.loops.length, piece, picks, buildMs };
 }
 
 /** A colour for a closed circuit: the same for every line of it, different for most others. */
 export function circuitColour(id: Extract<StrandId, { closed: true }>): [number, number, number] {
+  return textColour(`${id.level}|${id.type}|${id.circuit}|${id.in}`);
+}
+
+/** A colour for a name: the same for the same name, different for most others. */
+export function textColour(text: string): [number, number, number] {
   let h = 2166136261;
-  const text = `${id.level}|${id.type}|${id.circuit}|${id.in}`;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
   const hue = ((h >>> 0) % 360) / 60, light = 0.46 + (((h >>> 9) & 7) / 7) * 0.14, sat = 0.78;
@@ -367,7 +370,7 @@ export class MetaEngine {
     this.straight = options.straight ?? false;
     this.depoke = options.depoke ?? false;
     this.samples = options.samples ?? (this.straight ? 1 : lineSamples(options.unit));
-    this.tiling = new MetaTiling(this.chain, this.borders, 1);
+    this.tiling = new MetaTiling(this.chain, this.borders, 1, false, this.geometry());
     this.cam = this.home();
   }
 
@@ -429,7 +432,7 @@ export class MetaEngine {
     this.turns = new Map();
     this.chain = r.chain;
     this.joins = r.chain.top;
-    this.tiling = new MetaTiling(r.chain, this.borders, 1);
+    this.tiling = new MetaTiling(r.chain, this.borders, 1, false, this.geometry());
     this.placed.clear();
     this.tracked = null;
     this.roots++;
@@ -511,6 +514,11 @@ export class MetaEngine {
     if (on === this.depoke) return false;
     this.depoke = on;
     this.locals.clear();
+    // the camera moves with the clusters drawn
+    this.tiling.setGeometry(this.geometry());
+    this.tracked = null;
+    // the two modes colour different lines: every supertile is placed again
+    this.placed.clear();
     this.cacheChanged = true;
     return true;
   }
@@ -527,6 +535,7 @@ export class MetaEngine {
 
   /** The most crossings on the border of a level-`level` supertile. */
   crossings(level: number): number {
+    if (this.depoke) { const s = this.depokedLevels().state(level); return Math.max(...HEX_TYPES.map((T) => s[T].mate.length)); }
     for (let l = this.counts.length; l <= level; l++) {
       const s = this.borders.state(l);
       this.counts.push(Math.max(...HEX_TYPES.map((T) => s[T].mate.length)));
@@ -548,24 +557,34 @@ export class MetaEngine {
     let l = this.locals.get(key);
     if (!l) {
       const started = performance.now();
-      const c = localCluster(this.borders, L, type, this.samples, this.straight);
-      let mesh: PackedMesh, depoked: DepokedCluster | null = null;
+      // in the Depoked mode nothing here reads the full metatiles: each level is built from the depoked level below
+      let mesh: PackedMesh, depoked: DepokedCluster | null = null, lines: Pick<MorphCluster, 'strands' | 'loops'>;
+      let perEdge: readonly number[], end: (pos: number) => { j: number; i: number };
       if (this.depoke) {
         const d = this.depokedLevels();
         const source = d.source(L);
         const dc = localCluster(source, L, type, this.samples, this.straight, d.spacing(L, type));
-        const raw = { lines: c, at: (t: HexType) => d.rawAt(L, t), mate: (t: HexType) => this.borders.state(L)[t].mate };
-        depoked = depokeCluster(dc, d.above(L, type), raw, this.straight, source.composition(L, type));
-        mesh = packDepoked(key, dc, depoked, c);
-      } else mesh = packMesh(key, c, 0);
-      const buildMs = performance.now() - started;
-      const lines: number[] = [];
-      for (const st of c.strands) {
-        const x = this.borders.end(L + 1, type, st.ends!.p), y = this.borders.end(L + 1, type, st.ends!.q);
-        lines.push(x.j, x.i, y.j, y.i);
+        depoked = depokeCluster(dc, d.above(L, type), this.straight, source.composition(L, type));
+        mesh = packDepoked(key, dc, depoked);
+        lines = depoked.follow;
+        perEdge = d.state(L + 1)[type].perEdge;
+        const o = offsetsOf(perEdge);
+        end = (pos) => { let j = 0; while (pos >= o[j + 1]) j++; return { j, i: pos - o[j] }; };
+      } else {
+        const c = localCluster(this.borders, L, type, this.samples, this.straight);
+        mesh = packMesh(key, c, 0);
+        lines = c;
+        perEdge = this.borders.state(L + 1)[type].perEdge;
+        end = (pos) => this.borders.end(L + 1, type, pos);
       }
-      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: c.strands, loops: c.loops }, ends: Int32Array.from(c.strands, (st) => st.ends!.p), depoked };
-      this.records.set(key, { key, type, level: L + 1, perEdge: [...this.borders.state(L + 1)[type].perEdge], lines, loops: c.loops.length, segments: mesh.index.length / 6, buildMs });
+      const buildMs = performance.now() - started;
+      const ends: number[] = [];
+      for (const st of lines.strands) {
+        const x = end(st.ends!.p), y = end(st.ends!.q);
+        ends.push(x.j, x.i, y.j, y.i);
+      }
+      l = { L, mesh: { ...mesh, buildMs }, lines: { strands: lines.strands, loops: lines.loops }, ends: Int32Array.from(lines.strands, (st) => st.ends!.p), depoked };
+      this.records.set(key, { key, type, level: L + 1, perEdge: [...perEdge], lines: ends, loops: lines.loops.length, segments: mesh.index.length / 6, buildMs });
       this.locals.set(key, l);
       this.cacheChanged = true;
       // a level far from the one shown (the lit lines of the cache panel reach down to the tiles) does not push out the meshes in view
@@ -578,6 +597,13 @@ export class MetaEngine {
 
   /** The strands and closed circuits the mesh of (L, type) was packed from, in the supertile's own frames. */
   lines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
+
+  /** In the Depoked mode, clusters are built from the depoked level below (`depokedLevels.ts`); otherwise from the full borders. */
+  private geometry(): Geometry | null {
+    if (!this.depoke) return null;
+    const d = this.depokedLevels();
+    return (level, type) => ({ source: d.source(level), spacing: d.spacing(level, type) });
+  }
 
   private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo)); }
 
@@ -611,11 +637,58 @@ export class MetaEngine {
     };
   }
 
-  /** The lines a trail walks in a level-(L + 1) supertile of a type: the depoked ones in the Depoked mode. */
-  followLines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> {
-    const l = this.local(L, type);
-    return l.depoked ? l.depoked.follow : l.lines;
+  /** Levels of borders built: full ones (with their crossings in all) and depoked ones. */
+  held(): { raw: number; rawCrossings: number; depoked: number } {
+    let rawCrossings = 0;
+    for (let l = 0; l < this.borders.built(); l++) { const s = this.borders.state(l); for (const T of HEX_TYPES) rawCrossings += s[T].mate.length; }
+    return { raw: this.borders.built(), rawCrossings, depoked: this.depoked?.levels() ?? 0 };
   }
+
+  /** By `level|node|line`: the circuit a depoked line is on, or null if none is found within the climb. */
+  private readonly depokedNames = new Map<string, string | null>();
+
+  /**
+   * A supertile in the Depoked mode, coloured by the depoked lines alone: a
+   * line is climbed (`up`, a turn across to the line it joins) until it is
+   * on a loop that closes inside an ancestor, and takes that loop's colour;
+   * one that does not close within the climb is drawn as open.
+   */
+  private depokedInstance(L: number, p: Placed): Instance {
+    const { mesh, lines } = this.local(L, p.node.type);
+    const src = this.followSource();
+    const node = this.toFirst(L + 1, p.node);
+    const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
+    const loopName = (level: number, parent: Node, index: number): string => `${level + 1}|${nodeKey(parent)}|${index}`;
+    const climb = (start: Pos, key: string): string | null => {
+      const hit = this.depokedNames.get(key);
+      if (hit !== undefined) return hit;
+      let at: Pos | null = start, name: string | null = null;
+      for (let k = 0; k <= CLIMB && at && name === null; k++) {
+        const s = seat(src, at);
+        if (s.loop) {
+          const t: Pos | null = src.turnUp?.(at.level, s.parent, s.index) ?? null;
+          if (t) at = t; else name = loopName(at.level, s.parent, s.index);
+        } else at = up(src, at);
+      }
+      this.depokedNames.set(key, name);
+      return name;
+    };
+    let open = 0;
+    const paint = (i: number, name: string | null): void => {
+      if (name === null) { open++; return; }
+      colours.set([...textColour(name), 255], 4 * i);
+    };
+    lines.strands.forEach((l, i) => paint(i, climb({ level: L + 1, node, a: l.ends!.p, b: l.ends!.q, u: 0.5 }, `${L + 1}|${nodeKey(node)}|${l.ends!.p}`)));
+    lines.loops.forEach((_, j) => {
+      const t = src.turnUp?.(L, node, j) ?? null;
+      paint(mesh.strandCount + j, t ? climb(t, `${t.level}|${nodeKey(t.node)}|${Math.min(t.a, t.b)}`) : loopName(L, node, j));
+    });
+    const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
+    return { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open, unknown: 0 };
+  }
+
+  /** The lines a trail walks in a level-(L + 1) supertile of a type: the depoked ones in the Depoked mode. */
+  followLines(L: number, type: HexType): Pick<MorphCluster, 'strands' | 'loops'> { return this.local(L, type).lines; }
 
   /** Drop the levels furthest from L, the level shown, while the cache is over its size. */
   private trim(L: number): void {
@@ -797,6 +870,11 @@ export class MetaEngine {
     if (!level) this.placed.set(L, (level = new Map()));
     let inst = level.get(p.key);
     if (inst) return inst;
+    if (this.depoke) {
+      inst = this.depokedInstance(L, p);
+      level.set(p.key, inst);
+      return inst;
+    }
     const { mesh, ends } = this.local(L, p.node.type);
     const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
     const climb = this.climbAt(L);
@@ -904,7 +982,7 @@ export class MetaEngine {
     // back to the first tile: the first chain, and its frames
     this.chain = this.firstChain;
     this.joins = 0;
-    this.tiling = new MetaTiling(this.chain, this.borders, 1);
+    this.tiling = new MetaTiling(this.chain, this.borders, 1, false, this.geometry());
     this.turnFrom = { level: 0, angle: 0 };
     this.turns = new Map();
     this.cam = this.home();

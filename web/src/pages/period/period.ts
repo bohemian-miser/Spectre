@@ -169,26 +169,35 @@ export interface Stepped {
   readonly circuits: Readonly<Record<HexType, number>>;
 }
 
+/** One type's border one level up, and how many circuits close inside it. */
+function stepOne(prev: State, t: HexType): { border: Border; circuits: number } {
+  const c = compose(prev, t);
+  const mate = new Int32Array(c.border.length);
+  const chords = new Float64Array(c.border.length);
+  for (const r of c.routes) {
+    mate[r.from] = r.to;
+    mate[r.to] = r.from;
+    const n = r.enters.reduce((a, x) => a + prev[c.kids.find((k) => k.slot === x.slot)!.type].chords[x.pos], 0);
+    chords[r.from] = chords[r.to] = n;
+  }
+  const perEdge = Array.from({ length: 6 }, (_, j) => edgeParts(t, j).reduce((a, part) => {
+    const kt = c.kids.find((k) => k.slot === part.s)!.type;
+    return a + prev[kt].perEdge[part.e];
+  }, 0));
+  return { border: { perEdge, mate, chords }, circuits: c.circuits.length };
+}
+
+/** One type's border one level up: `step` a type at a time. */
+export const stepType = (prev: State, t: HexType): Border => stepOne(prev, t).border;
+
 /** Every type's border one level up, and the circuits that close there. */
 export function step(prev: State): Stepped {
   const state = {} as Record<HexType, Border>;
   const circuits = {} as Record<HexType, number>;
   for (const t of HEX_TYPES) {
-    const c = compose(prev, t);
-    const mate = new Int32Array(c.border.length);
-    const chords = new Float64Array(c.border.length);
-    for (const r of c.routes) {
-      mate[r.from] = r.to;
-      mate[r.to] = r.from;
-      const n = r.enters.reduce((a, x) => a + prev[c.kids.find((k) => k.slot === x.slot)!.type].chords[x.pos], 0);
-      chords[r.from] = chords[r.to] = n;
-    }
-    const perEdge = Array.from({ length: 6 }, (_, j) => edgeParts(t, j).reduce((a, part) => {
-      const kt = c.kids.find((k) => k.slot === part.s)!.type;
-      return a + prev[kt].perEdge[part.e];
-    }, 0));
-    state[t] = { perEdge, mate, chords };
-    circuits[t] = c.circuits.length;
+    const s = stepOne(prev, t);
+    state[t] = s.border;
+    circuits[t] = s.circuits;
   }
   return { state, circuits };
 }

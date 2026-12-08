@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { HEX_TYPES } from '../../../core';
 import { depokedState } from '../../../lib/hierarchy/depoke';
-import { Borders } from '../borders';
 import { depokeCluster } from '../depokeCluster';
-import { Depoked } from '../depoked';
+import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { localCluster } from '../view/local';
 
 const SAMPLES = 4;
@@ -15,13 +14,12 @@ const offLine = (x: number, y: number, ax: number, ay: number, bx: number, by: n
 
 describe('a supertile morphing from its depoked children to its depoked metatile', () => {
   for (const [rule, combo] of CASES) it(`${rule} · ${combo}, levels 0 to 3`, { timeout: 120000 }, () => {
-    const digits = [...rule].map(Number), borders = new Borders(digits, combo), d = new Depoked(digits, combo);
+    const digits = [...rule].map(Number), d = new Depoked(digits, combo);
     for (let L = 0; L <= 3; L++) for (const T of HEX_TYPES) {
-      const raw = localCluster(borders, L, T, SAMPLES);
       const source = d.source(L);
       const c = localCluster(source, L, T, SAMPLES, false, d.spacing(L, T));
       const above = d.above(L, T);
-      const out = depokeCluster(c, above, { lines: raw, at: (t) => d.rawAt(L, t), mate: (t) => borders.state(L)[t].mate }, false, source.composition(L, T));
+      const out = depokeCluster(c, above, false, source.composition(L, T));
       const D = depokedState(digits, combo, L + 1)[T];
       expect([...above.depoked.mate]).toEqual([...D.mate]);
       const corner = (J: number): [number, number] => [c.to[2 * c.corners[J % 6]], c.to[2 * c.corners[J % 6] + 1]];

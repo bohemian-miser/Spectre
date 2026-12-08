@@ -18,20 +18,17 @@
  *  - a run the joins close is carried by the mesh and fades, as a circuit
  *    closed inside is.
  *
- * Colours go through the raw lines: each depoked child line is part of a
- * raw child line (`Depoked.rawAt`), and that of a raw strand or circuit of
- * the raw cluster. Following goes through the depoked lines themselves
- * (`follow`): each depoked line, turn, run the joins close and circuit
+ * Nothing here reads the full metatiles. Colours and following go through
+ * the depoked lines themselves (`follow`): each depoked line, turn, run the joins close and circuit
  * closed inside is one line made of depoked child lines, as a raw cluster's
  * strands and circuits are made of raw child lines, with the composition
  * that says which child crossings each enters (`comp`).
  */
-import type { HexType } from '../../core';
 import { edgeOfPos, offsets } from '../harmonicProof/simulation';
 import type { Composition } from '../period/period';
 import { carry, type MorphCell, type MorphCluster, type MorphLine } from './cluster';
 import { lineShape, linePoint, sidesApart } from './curves';
-import type { Above } from './depoked';
+import type { Above } from '../../lib/hierarchy/depokedLevels';
 
 export interface DepokedLine {
   /** x, y per point at t = 0 and at t = 1. */
@@ -41,7 +38,7 @@ export interface DepokedLine {
   readonly starts: Int32Array;
   /** The depoked line of the supertile it goes to, by its lower border position; −1 for one that fades. */
   readonly line: number;
-  /** The raw line whose colour it takes: a raw strand of the supertile, or strands.length + a raw circuit closed inside. */
+  /** The line of `follow` whose colour it takes: a strand, or `follow.strands.length` + a loop. */
   readonly colour: number;
   /** Where a tap on it starts a trail: a line of `follow`, and the span of its points this part covers. */
   readonly pick: { readonly loop: boolean; readonly index: number; readonly f0: number; readonly f1: number };
@@ -66,16 +63,6 @@ export interface DepokedCluster {
   readonly joins: ReadonlyMap<number, { readonly index: number; readonly u: number }>;
 }
 
-/** How the raw lines are reached from a depoked child line. */
-export interface RawLines {
-  /** The raw cluster's strands and circuits closed inside. */
-  readonly lines: Pick<MorphCluster, 'strands' | 'loops'>;
-  /** Per child type: by depoked border position, the full one; and the full metatile's mates. */
-  readonly at: (type: HexType) => Int32Array;
-  readonly mate: (type: HexType) => Int32Array;
-}
-
-const KEY = 16777216;
 
 /** Per point of a polyline, the share of its length up to there. */
 function shares(xy: ArrayLike<number>, n: number): Float64Array {
@@ -104,16 +91,8 @@ type Part = ReturnType<typeof oriented>;
 /** Lengths of the parts of a run, by their points at t = 0. */
 const lengthsOf = (run: readonly Part[]): number[] => run.map((r) => { let x = 0; for (let k = 2; k < r.from.length; k += 2) x += Math.hypot(r.from[k] - r.from[k - 2], r.from[k + 1] - r.from[k - 1]); return x; });
 
-export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, straight: boolean, comp: Composition): DepokedCluster {
+export function depokeCluster(c: MorphCluster, above: Above, straight: boolean, comp: Composition): DepokedCluster {
   const T = c.to, F = c.from;
-  // the raw child lines: the raw strand or circuit each is a piece of
-  const rawOf = new Map<number, number>();
-  raw.lines.strands.forEach((l, index) => l.pieces.forEach((piece) => rawOf.set(piece.slot * KEY + Math.min(piece.p, piece.q), index)));
-  raw.lines.loops.forEach((l, index) => l.pieces.forEach((piece) => rawOf.set(piece.slot * KEY + Math.min(piece.p, piece.q), raw.lines.strands.length + index)));
-  const colourOf = (piece: Piece): number => {
-    const r = raw.at(piece.type)[piece.p], m = raw.mate(piece.type);
-    return rawOf.get(piece.slot * KEY + Math.min(r, m[r])) ?? 0;
-  };
 
   const o = offsets(above.composed);
   const vertexOf = (pos: number): number => { const e = edgeOfPos(o, pos); return c.crossings[e.j][e.i]; };
@@ -161,7 +140,7 @@ export function depokeCluster(c: MorphCluster, above: Above, raw: RawLines, stra
       const s0 = whole > 0 ? before / whole : k / run.length, s1 = whole > 0 ? (before + lengths[k]) / whole : (k + 1) / run.length;
       before += lengths[k];
       const t = to(r, k, s0, s1);
-      const colour = colourOf(r.pieces[0]);
+      const colour = loop ? follow.strands.length + index : index;
       drawn.push({ from: Float64Array.from(r.from), to: t.to, starts: Int32Array.from(r.starts), line, colour, pick: { loop, index, f0: offset, f1: offset + n - 1 } });
       F2.push(...r.from); T2.push(...t.to);
       if (t.along) A.push(...t.along);

@@ -19,9 +19,10 @@ import { LevelGrid, type GridMarks, type GridTile } from '../components/hierarch
 import { drawMetatile } from '../lib/hierarchy/metatileDrawing';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { DepokePair } from '../lib/hierarchy/depoke';
-import type { FromWorker, ToWorker } from './depoke/depoke.worker';
-import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, repeatsBack, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
-import type { Border } from './period/period';
+import type { FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
+import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
+import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
+import type { Border, State } from './period/period';
 import { MetaCanvas } from './metaExplorer/MetaCanvas';
 import type { MetaView } from './metaExplorer/view/metaView';
 import '../styles/climb.css';
@@ -53,6 +54,29 @@ function readUrl(search: string): { choice: Choice; depoked: boolean } {
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
 const num = (n: number): string => n.toLocaleString('en-US');
+
+/** The commit the site was built from (`vite.config.ts`). */
+declare const __BUILD_ID__: string;
+
+/** Most crossings of a level's full metatiles, all types together, that the Raw view builds when zoomed out past what is built. */
+const RAW_VIEW_BUDGET = 4_000_000;
+
+/** A mismatch as text to paste: the combination, the level, each type's two metatiles (or where they differ, if long), the steps and the build. */
+export function debugText(choice: { rule: string; combo: string }, m: Mismatch): string {
+  const arr = (a: ArrayLike<number>): string => Array.from(a).join(',');
+  const lines = [`depoke mismatch · build ${__BUILD_ID__} · rule ${choice.rule} combo ${choice.combo} · level ${m.level}`, `steps from the full metatiles: ${m.steps.length} (pairs taken off: ${m.steps.join(', ')})`];
+  for (const x of m.types) {
+    lines.push(`${x.type}: from full perEdge [${x.fromRaw.perEdge.join(',')}], from below perEdge [${x.fromBelow.perEdge.join(',')}]`);
+    if (x.fromRaw.mate.length + x.fromBelow.mate.length <= 400) {
+      lines.push(`  from full mate [${arr(x.fromRaw.mate)}]`, `  from below mate [${arr(x.fromBelow.mate)}]`);
+    } else {
+      const diff: string[] = [];
+      for (let p = 0; p < Math.max(x.fromRaw.mate.length, x.fromBelow.mate.length) && diff.length < 40; p++) if (x.fromRaw.mate[p] !== x.fromBelow.mate[p]) diff.push(`${p}: ${x.fromRaw.mate[p] ?? '-'} vs ${x.fromBelow.mate[p] ?? '-'}`);
+      lines.push(`  mates that differ (first ${diff.length}): ${diff.join('; ')}`);
+    }
+  }
+  return lines.join('\n');
+}
 
 /** A step being drawn: from state `step` to `step + 1`, played backwards for Undo. */
 interface Morph { readonly step: number; readonly back: boolean }
@@ -124,6 +148,38 @@ export default function DepokePage(): JSX.Element {
   const [depoked, setDepoked] = useState(first.depoked);
   const [follow, setFollow] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mismatch, setMismatch] = useState<Mismatch | null>(null);
+  const [copied, setCopied] = useState(false);
+  /** Full borders being built for the Raw mode, far out: the level being built and how many of its nine types are done. */
+  const [rawBuild, setRawBuild] = useState<{ level: number; done: number; upTo: number } | null>(null);
+  const [rawRefused, setRawRefused] = useState<{ level: number; crossings: number } | null>(null);
+  const rawWorker = useRef<Worker | null>(null);
+  const cancelRaw = (): void => { rawWorker.current?.terminate(); rawWorker.current = null; setRawBuild(null); };
+  useEffect(() => cancelRaw, []);
+  /** Raw: at once if the canvas's worker has the full borders for the level shown, else built first, with a progress bar. */
+  const toRaw = async (): Promise<void> => {
+    const view = viewRef.current;
+    if (!view || rawBuild) return;
+    setRawRefused(null);
+    const upTo = Math.floor(view.shownLevel) + 1;
+    const held = await view.held();
+    if (held.raw > upTo) { setDepoked(false); return; }
+    const w = new Worker(new URL('./depoke/rawBuild.worker.ts', import.meta.url), { type: 'module' });
+    rawWorker.current = w;
+    const states: State[] = [];
+    setRawBuild({ level: 1, done: 0, upTo });
+    w.onmessage = (e: MessageEvent<FromRawBuild>) => {
+      if (rawWorker.current !== w) return;
+      const m = e.data;
+      if (m.type === 'progress') setRawBuild({ level: m.level, done: m.done, upTo });
+      else if (m.type === 'level') states[m.level] = m.state;
+      else if (m.type === 'done') { viewRef.current?.adoptRaw(states); cancelRaw(); setDepoked(false); }
+      else if (m.type === 'too-large') { cancelRaw(); setRawRefused({ level: m.level, crossings: m.crossings }); }
+      else { cancelRaw(); setError(m.message); }
+    };
+    const ask: ToRawBuild = { type: 'build', rule: [...choice.rule].map(Number), combo: choice.combo, upTo, budget: RAW_VIEW_BUDGET };
+    w.postMessage(ask);
+  };
   const workerRef = useRef<Worker | null>(null);
   const viewRef = useRef<MetaView | null>(null);
   const comboRef = useRef(choice);
@@ -137,14 +193,19 @@ export default function DepokePage(): JSX.Element {
       const m = e.data;
       if (m.type === 'run') {
         if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo) setRuns((prev) => new Map(prev).set(m.level, m.run));
+      } else if (m.type === 'mismatch') {
+        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo) setMismatch((prev) => prev ?? m.mismatch);
       } else setError(m.message);
     };
     return () => { w.terminate(); workerRef.current = null; };
   }, []);
 
   useEffect(() => {
-    setRuns(new Map()); setIter(0); setMorph(null); setBuilt(FIRST_LEVELS); setError(null); setFocus(null);
-    send({ type: 'combo', rule: choice.rule, combo: choice.combo });
+    setRuns(new Map()); setIter(0); setMorph(null); setBuilt(FIRST_LEVELS); setError(null); setFocus(null); setMismatch(null); setCopied(false);
+    cancelRaw();
+    // a test hook: the check at that level is made against a spoiled copy
+    const mismatchAt = (window as { __depokeMismatchAt?: number }).__depokeMismatchAt;
+    send({ type: 'combo', rule: choice.rule, combo: choice.combo, ...(mismatchAt !== undefined ? { mismatchAt } : {}) });
     send({ type: 'build', upTo: FIRST_LEVELS });
   }, [choice]);
   useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
@@ -253,24 +314,12 @@ export default function DepokePage(): JSX.Element {
       <span data-testid="dp-head" data-level={l} data-crossings={c} data-pairs={pairs}>
         <b>{levelName(l)}</b>
         <small>{num(c)} crossings</small>
+        {r.from === 'below' ? <small data-testid="dp-from-below" title="Too large to build in full here: stepped from the depoked level below">from {levelName(l - 1)} depoked</small> : null}
         <small>{iter >= stepCount(r) ? 'stable' : `${num(pairs)} ${pairs === 1 ? 'pair' : 'pairs'} next`}</small>
       </span>
     );
   };
 
-  // stats per level
-  const stable = useMemo(() => {
-    const out = new Map<number, Record<HexType, GridTile>>();
-    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(stateAt(r, stepCount(r), T))])) as unknown as Record<HexType, GridTile>);
-    return out;
-  }, [runs]);
-  const raw = useMemo(() => {
-    const out = new Map<number, Record<HexType, GridTile>>();
-    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(r.raw[T])])) as unknown as Record<HexType, GridTile>);
-    return out;
-  }, [runs]);
-  const repeats = useMemo(() => ({ raw1: repeatsBack(raw, 1), raw2: repeatsBack(raw, 2), st1: repeatsBack(stable, 1), st2: repeatsBack(stable, 2) }), [raw, stable]);
-  const yes = (v: boolean | undefined): string => (v === undefined ? '' : v ? 'yes' : 'no');
 
   // the cell opened large
   const focusRun = focus ? runs.get(focus.level) ?? null : null;
@@ -340,6 +389,13 @@ export default function DepokePage(): JSX.Element {
         {error ? <span className="cl-note is-warn" data-testid="dp-error">{error}</span> : null}
       </div>
 
+      {mismatch ? (
+        <div className="dp-mismatch" role="alert" data-testid="dp-mismatch" data-level={mismatch.level}>
+          <span>Level {mismatch.level}: the stable metatiles from the full ones and from the depoked level below differ ({mismatch.types.map((x) => x.type).join(', ')}). They should always agree.</span>
+          <button type="button" data-testid="dp-copy-debug" onClick={() => { void navigator.clipboard?.writeText(debugText(choice, mismatch)).then(() => setCopied(true), () => setCopied(false)); }}>{copied ? 'Copied' : 'Copy debug info'}</button>
+        </div>
+      ) : null}
+
       <LevelGrid
         testid="dp-grid"
         types={HEX_TYPES}
@@ -403,39 +459,23 @@ export default function DepokePage(): JSX.Element {
         </section>
       ) : null}
 
-      <section className="dp-stats-sec">
-        <h2>By level</h2>
-        <div className="dp-stats-scroll">
-          <table className="dp-stats" data-testid="dp-stats">
-            <thead>
-              <tr><th rowSpan={2}>Level</th><th colSpan={3}>Crossings</th><th rowSpan={2}>Steps to stable</th><th colSpan={2}>Raw metatiles repeat</th><th colSpan={2}>Stable metatiles repeat</th></tr>
-              <tr><th>raw</th><th>now</th><th>stable</th><th>n−1</th><th>n−2</th><th>n−1</th><th>n−2</th></tr>
-            </thead>
-            <tbody>
-              {levels.map((l) => {
-                const r = runs.get(l)!, n = stepCount(r);
-                const a = crossingsAt(r, 0), b = crossingsAt(r, iter), c = crossingsAt(r, n);
-                return (
-                  <tr key={l} data-testid="dp-stat" data-level={l} data-raw={a} data-now={b} data-stable={c} data-steps={n}>
-                    <td>{levelName(l)}</td><td>{num(a)}</td><td>{num(b)}</td><td>{num(c)}</td><td>{n}</td>
-                    <td>{yes(repeats.raw1.get(l))}</td><td>{yes(repeats.raw2.get(l))}</td><td data-testid="dp-repeat1">{yes(repeats.st1.get(l))}</td><td data-testid="dp-repeat2">{yes(repeats.st2.get(l))}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p className="dp-caveat" data-testid="dp-caveat">Pokes across a corner are never taken off. A depoked line can run on past its own supertile, by up to as many supertiles as there were steps.</p>
-      </section>
 
       <section className="dp-board" data-testid="dp-board">
         <div className="cl-controls">
           <h2>Whole tiling</h2>
           <span className="cl-pair" role="group" aria-label="Metatiles">
-            <button type="button" data-testid="dp-view-raw" aria-pressed={!depoked} onClick={() => setDepoked(false)}>Raw</button>
+            <button type="button" data-testid="dp-view-raw" aria-pressed={!depoked} disabled={rawBuild !== null} onClick={() => { void toRaw(); }}>Raw</button>
             <button type="button" data-testid="dp-view-depoked" aria-pressed={depoked} onClick={() => setDepoked(true)}>Depoked</button>
           </span>
           <button type="button" data-testid="dp-board-reset" onClick={() => viewRef.current?.reset()}>Reset view</button>
+          {rawBuild ? (
+            <span className="dp-progress" data-testid="dp-raw-progress" data-level={rawBuild.level} data-done={rawBuild.done}>
+              <span>Building the full metatiles: level {rawBuild.level} of {rawBuild.upTo}</span>
+              <progress max={rawBuild.upTo * 9} value={(rawBuild.level - 1) * 9 + rawBuild.done} />
+              <button type="button" data-testid="dp-raw-cancel" aria-label="Cancel" title="Cancel" onClick={cancelRaw}>✕</button>
+            </span>
+          ) : null}
+          {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
         <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} className="dp-meta" />
       </section>
