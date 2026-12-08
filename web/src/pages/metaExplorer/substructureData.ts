@@ -3,6 +3,8 @@
  * (circuit-classes/substructure-sweep.ts, `Substructures` in
  * substructure.ts): public/data/repeating-substructures/substructures.json.
  */
+import { HEX_TYPES } from '../../core';
+import { Substructures, linesOf, sizes } from './substructure';
 
 export interface RecurringData {
   /** The shortest period. */
@@ -56,3 +58,30 @@ export interface SubstructureData {
 }
 
 export const substructuresUrl = (base: string): string => `${base.endsWith('/') ? base : `${base}/`}data/repeating-substructures/substructures.json`;
+
+/** One combination's row: families of levels 0 to `top` and the ones that recur. */
+export function substructureRow(subset: readonly number[], combo: string, top: number): SubstructureRow {
+  const s = new Substructures(subset, combo);
+  const families: number[] = [], lines: number[] = [], largest: number[] = [];
+  for (let L = 0; L <= top; L++) {
+    const f = s.families(L);
+    families.push(f.count);
+    lines.push(f.lines.reduce((a, b) => a + b, 0));
+    largest.push(f.lines.reduce((a, b) => Math.max(a, b), 0));
+  }
+  const recurring = s.recurring(top).map((r) => ({
+    period: r.period,
+    firstLevel: r.firstLevel,
+    sizes: r.tiles.map(sizes),
+    tiles: r.tiles.map((t) => HEX_TYPES.map((T, i) => ({ perEdge: [...t[T].perEdge], lines: linesOf(t)[i] }))),
+    where: s.positions(r.firstLevel, r.family),
+    count: r.at.map((a) => a.length),
+    whole: r.whole,
+    copies: r.copies,
+    settles: r.settles,
+    growth: r.growth,
+    interleaved: r.interleaved,
+    partial: r.partial,
+  }));
+  return { combo, families, lines, largest, recurring };
+}

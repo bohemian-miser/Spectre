@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { HEX_TYPES, childType } from '../../../core';
+import { HEX_TYPES, childType, comboDigitsFromIndex, comboOptionCounts } from '../../../core';
 import { neighboursByEdge } from '../../harmonicProof/adjacency';
 import { offsets } from '../../harmonicProof/simulation';
-import { step } from '../../period/period';
+import { stepBorders } from '../../period/fastStep';
+import { baseState, step } from '../../period/period';
 import { Borders } from '../borders';
 import { LINE_COMBO, LINE_RULE } from '../line';
 import { Substructures, families, proves, restrict, settles, sizes, tileKey } from '../substructure';
@@ -105,6 +106,26 @@ describe('line families', () => {
       expect(s.key(3, c)).toBe(tileKey(s.tile(3, c)));
       expect(s.key(3, c)).toBe(tileKey(restrict(s.state(3), (T, pos) => f.of[T][pos] === c)));
     }
+  });
+
+  it('rule 128: the longest line stops growing exactly in the combinations whose recurring families are the same pieces at every level', () => {
+    const counts = comboOptionCounts('hex', [1, 2, 8]);
+    const all = counts.reduce((a, b) => a * b, 1);
+    let growing = 0;
+    for (let i = 0; i < all; i++) {
+      const combo = comboDigitsFromIndex(counts, i).join('');
+      const longest: number[] = [];
+      let b = baseState([1, 2, 8], [...combo].map(Number));
+      for (let L = 0; L <= 12; L++) {
+        longest.push(Math.max(...HEX_TYPES.map((T) => b[T].chords.reduce((x, y) => Math.max(x, y), 0))));
+        b = stepBorders(b);
+      }
+      const longer = new Substructures([1, 2, 8], combo).recurring(8).some((r) => r.growth > 1);
+      expect(longest[12] > longest[10]).toBe(longer);
+      if (longer) growing++;
+    }
+    expect(growing).toBeGreaterThan(0);
+    expect(growing).toBeLessThan(all);
   });
 
   it('`proves` says no for a tile that does not come back', () => {

@@ -7,24 +7,24 @@
  * Usage: vite-node substructure-sweep.ts [top] [out.json] [rows.jsonl]
  * Defaults: level 8, public/data/repeating-substructures/substructures.json.
  * With rows.jsonl, each combination's row is appended there as it finishes
- * and rows already there are not computed again. SHARD=k/n computes only
- * every n-th combination, from the k-th, into rows.jsonl and writes no
- * out.json; run the shards, join their rows files, and run once more on the
- * joined file.
+ * and rows already there are not computed again. To split the work, run
+ * parts with RULES=a,b (only those rules) or SHARD=k/n (every n-th
+ * combination from the k-th; writes no out.json), each into its own rows
+ * file; then join the rows files and run once more on the joined file.
  */
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEX_TYPES, comboDigitsFromIndex, comboOptionCounts } from '../src/core';
-import { Substructures, linesOf, sizes } from '../src/pages/metaExplorer/substructure';
-import type { SubstructureData, SubstructureRow, SubstructureRule } from '../src/pages/metaExplorer/substructureData';
+import { substructureRow, type SubstructureData, type SubstructureRow, type SubstructureRule } from '../src/pages/metaExplorer/substructureData';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const top = Number(process.argv[2] ?? 8);
 const out = process.argv[3] ?? resolve(here, '../public/data/repeating-substructures/substructures.json');
 const log = process.argv[4];
 const meta = JSON.parse(readFileSync(resolve(here, '../public/data/classifications/meta.json'), 'utf8')) as { blocks: { family: string; rule: string }[] };
-const rules = meta.blocks.filter((b) => b.family === 'hex').map((b) => b.rule);
+const only = process.env.RULES?.split(',');
+const rules = meta.blocks.filter((b) => b.family === 'hex').map((b) => b.rule).filter((r) => !only || only.includes(r));
 
 const [shard, shards] = (process.env.SHARD ?? '0/1').split('/').map(Number);
 let index = 0;
@@ -36,32 +36,6 @@ if (log && existsSync(log)) {
     const { rule, row } = JSON.parse(line) as { rule: string; row: SubstructureRow };
     done.set(`${rule}.${row.combo}`, row);
   }
-}
-
-function rowOf(subset: readonly number[], combo: string): SubstructureRow {
-  const s = new Substructures(subset, combo);
-  const families: number[] = [], lines: number[] = [], largest: number[] = [];
-  for (let L = 0; L <= top; L++) {
-    const f = s.families(L);
-    families.push(f.count);
-    lines.push(f.lines.reduce((a, b) => a + b, 0));
-    largest.push(f.lines.reduce((a, b) => Math.max(a, b), 0));
-  }
-  const recurring = s.recurring(top).map((r) => ({
-    period: r.period,
-    firstLevel: r.firstLevel,
-    sizes: r.tiles.map(sizes),
-    tiles: r.tiles.map((t) => HEX_TYPES.map((T, i) => ({ perEdge: [...t[T].perEdge], lines: linesOf(t)[i] }))),
-    where: s.positions(r.firstLevel, r.family),
-    count: r.at.map((a) => a.length),
-    whole: r.whole,
-    copies: r.copies,
-    settles: r.settles,
-    growth: r.growth,
-    interleaved: r.interleaved,
-    partial: r.partial,
-  }));
-  return { combo, families, lines, largest, recurring };
 }
 
 const t0 = Date.now();
@@ -76,7 +50,7 @@ for (const rule of rules) {
     let row = done.get(`${rule}.${combo}`);
     if (!row && index++ % shards !== shard) continue;
     if (!row) {
-      row = rowOf(subset, combo);
+      row = substructureRow(subset, combo, top);
       if (log) appendFileSync(log, `${JSON.stringify({ rule, row })}\n`);
     }
     rows.push(row);
