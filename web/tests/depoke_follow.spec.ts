@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { LONG, settled } from './thresholdCheck';
+import { looseEnds } from './looseEnds';
 
 /**
  * Meta (depoke), Depoked mode: a tap on a drawn line starts a trail on that
@@ -119,5 +120,59 @@ test('Depoked: a tapped line is traced on the drawn line, and Follow keeps to it
   console.log(`level ${c.level.toFixed(2)}: ${c.points} trail points, ${c.off} off the drawn lines, worst ${c.worst.toFixed(2)} px`);
   expect(c.points).toBeGreaterThan(5);
   expect.soft(c.off, 'trail points off the drawn lines after the level switch').toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('Depoked: the trail is one line at the level walked and at the levels below', async ({ page }) => {
+  test.setTimeout(LONG * 4);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await page.goto('depoke.html?rule=258&combo=001010110');
+  await page.addStyleTag({ content: '[data-testid=mx-host]:not(:fullscreen) { height: 520px !important; min-height: 0 !important; }' });
+  await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await settled(page);
+  const level = (): Promise<number> => page.evaluate(() => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return h.level + h.t; });
+  const zoomTo = async (target: number): Promise<void> => {
+    while (Math.abs((await level()) - target) > 1e-6) {
+      await page.getByTestId((await level()) < target ? 'mx-out' : 'mx-in').click();
+      await page.waitForFunction((x) => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return Math.abs(h.level + h.t - Math.round(2 * (h.level + h.t)) / 2) < 1e-6 || x < 0; }, -1, { timeout: LONG });
+    }
+    await settled(page);
+  };
+  await zoomTo(2);
+  await page.getByTestId('mx-follow').uncheck();
+  await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const box = (await page.getByTestId('mx-canvas').boundingBox())!;
+  const spot = await page.evaluate(() => {
+    const h = (window as never as { __metaExplorer: Hook }).__metaExplorer;
+    const w = document.querySelector('[data-testid=mx-canvas]')!.getBoundingClientRect();
+    let best: { d: number; x: number; y: number } | null = null;
+    for (const s of h.sample(Infinity, 'strand')) {
+      const p = h.toCanvas((s.at[0] + s.at[2]) / 2, (s.at[1] + s.at[3]) / 2);
+      if (!p) continue;
+      const d = Math.hypot(p.x - w.width / 2, p.y - w.height / 2);
+      if (d > 30 && (!best || d < best.d)) best = { d, x: p.x, y: p.y };
+    }
+    return best;
+  });
+  await page.mouse.click(box.x + spot!.x, box.y + spot!.y);
+  await expect.poll(() => page.evaluate(() => !!(window as never as { __metaExplorer: Hook }).__metaExplorer.trail), { timeout: LONG }).toBe(true);
+  // walked at level 2 for a while, then the view is held still
+  await page.getByTestId('mx-follow').check();
+  await page.waitForTimeout(6000);
+  await page.getByTestId('mx-follow').uncheck();
+  const found: string[] = [];
+  for (const L of [2, 1, 0]) {
+    await zoomTo(L);
+    await page.waitForTimeout(1500);
+    const r = await looseEnds(page, 'trail');
+    console.log(`level ${r.level.toFixed(2)}: ${r.ends} trail segment ends, ${r.loose.length} loose${r.loose.length ? ` (${r.loose.slice(0, 6).map((p) => p.join(',')).join(' ')})` : ''}`);
+    if (r.loose.length > 0) {
+      found.push(`level ${L}: ${r.loose.length}`);
+      await page.getByTestId('mx-canvas').screenshot({ path: test.info().outputPath(`trail-${L}.png`) });
+    }
+    expect(r.ends).toBeGreaterThan(20);
+  }
+  expect(found, 'places the trail is broken').toEqual([]);
   expect(errors).toEqual([]);
 });
