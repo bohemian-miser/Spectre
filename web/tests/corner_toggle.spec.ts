@@ -134,7 +134,7 @@ for (const width of WIDTHS) {
     await expect(page.getByTestId('cl-climbing')).toHaveCount(0, { timeout: LONG });
     for (const f of await page.locator('[data-testid^="cl-filter-"]').all()) await f.click();
     await still();
-    if (await page.getByTestId('cl-path-next').isEnabled()) await page.getByTestId('cl-path-next').click();
+    if (await page.getByTestId('cl-path-next').count() && await page.getByTestId('cl-path-next').isEnabled()) await page.getByTestId('cl-path-next').click();
     await page.getByTestId('cl-more').click();
     await expect(page.getByTestId('cl-more')).toBeEnabled({ timeout: LONG });
     await still();
@@ -177,7 +177,7 @@ const TOP = 8;
 /** The depoked levels built to TOP, the circuits of `level`, the crossings of level 4 and the repeat, as the library has them. */
 async function buildupShows(page: Page, b: Borders, level: number): Promise<void> {
   await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', String(TOP), { timeout: LONG });
-  await page.locator(`[data-testid="bu-rung"][data-level="${level}"]`).click();
+  await pickRung(page, level);
   await expect(page.getByTestId('bu-level')).toHaveText(`Level ${level}`);
   await expect.poll(() => listed(page), { timeout: LONG }).toEqual(expected(b, level));
   const crossings = HEX_TYPES.reduce((a, T) => a + b.state(4)[T].mate.length, 0);
@@ -194,6 +194,9 @@ async function buildupShows(page: Page, b: Borders, level: number): Promise<void
     await expect(page.getByTestId('bu-dp-catalogue')).toHaveCount(0);
   }
 }
+
+/** The ladder scrolls sideways on a phone, so the rung is clicked in the page, not at a point on the screen. */
+const pickRung = (page: Page, level: number): Promise<void> => page.locator(`[data-testid="bu-rung"][data-level="${level}"]`).evaluate((el) => (el as HTMLElement).click());
 
 async function buildTo(page: Page): Promise<void> {
   await page.getByTestId('bu-dp-target').fill(String(TOP));
@@ -264,23 +267,24 @@ for (const width of WIDTHS) {
     const still = async (): Promise<void> => { await corners(page, 'bu-corners').on(); await expect(page).toHaveURL(/corners=1/); await noSideways(page, width); };
 
     for (const l of [0, 3, 5, 2]) {
-      await page.locator(`[data-testid="bu-rung"][data-level="${l}"]`).click();
+      await pickRung(page, l);
       await expect(page.getByTestId('bu-level')).toHaveText(l === 0 ? 'Tiles' : `Level ${l}`);
       await still();
     }
     await page.getByTestId('bu-next').click();
+    await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '9', { timeout: LONG });
     await page.getByTestId('bu-dp-grid').locator('path').first().click({ force: true });
     await still();
-    await page.getByTestId('bu-dp-target').fill('9');
+    await page.getByTestId('bu-dp-target').fill('10');
     await page.getByTestId('bu-dp-build').click();
-    await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '9', { timeout: LONG });
+    await expect(page.getByTestId('bu-dp-status')).toHaveAttribute('data-built', '10', { timeout: LONG });
     await still();
 
     // the combination picker: the same combination built again
     await page.locator('details.bu-about summary').click();
     await page.locator('details', { hasText: 'Combination' }).locator('summary').first().click();
     await page.getByTestId('shapes-combo-add').click();
-    await page.locator('[data-testid="bu-rung"][data-level="2"]').click();
+    await pickRung(page, 2);
     await expect.poll(() => listed(page), { timeout: LONG }).toEqual(expected(b, 2));
     await still();
     expect(errors).toEqual([]);
