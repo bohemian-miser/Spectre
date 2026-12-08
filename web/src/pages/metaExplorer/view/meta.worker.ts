@@ -46,10 +46,10 @@ function forget(L: number): void {
 /** The trail over what the page holds, for the given levels (all held if none are given). */
 /** The trail over the levels the page holds (or those given), as a message. */
 function trailMessage(f: Follower, levels?: readonly number[]): TrailMessage {
-  if (!f.has()) return { type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], mark: null, levels: [] };
+  if (!f.has()) return { type: 'trail', id: 0, walk: walked, status: 'walking', lines: 0, tau: [0, 0], mark: null, circuit: null, levels: [] };
   const out = (levels ?? [...viewed.keys()]).filter((l) => viewed.has(l)).map((l) => f.level(l, viewed.get(l)!));
   const s = f.state();
-  return { type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, mark: s.mark, levels: out };
+  return { type: 'trail', id: s.id, walk: walked, status: s.status, lines: s.lines, tau: s.tau, mark: s.mark, circuit: s.circuit, levels: out };
 }
 
 function postTrail(levels?: readonly number[]): void {
@@ -226,7 +226,7 @@ scope.onmessage = (event) => {
       if (engine) post({ type: 'held', id: m.id, ...engine.held() });
     } else if (m.type === 'where') {
       const tile = engine.tileUnder(m.level, m.offset, m.unit);
-      const line = follower?.startLine() ?? null;
+      const line = follower?.tileLine() ?? null;
       post({
         type: 'where', id: m.id,
         view: tile ? { chain: worldChainOf(engine.chain, tile.node), exact: tile.exact } : null,

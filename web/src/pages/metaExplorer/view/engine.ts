@@ -33,7 +33,7 @@ import type { Placed } from '../layout';
 import { fx, fy } from '../lattice';
 import { anchored, fromMaterial, reanchor, resolve, zoomAnchored, type AnchoredCamera, type Camera, type Pt } from '../scene';
 import { SCALE } from '../shape';
-import { next as nextLine, lineKey, seat, up, type Line, type Pos, type StrandSource } from '../follow';
+import { down, next as nextLine, lineKey, seat, up, type Line, type Pos, type StrandSource } from '../follow';
 import { strandId, type StrandId } from '../strandId';
 import { MetaTiling, metatile, type Geometry } from '../tiling';
 import { fromXf, localCluster, toXf } from './local';
@@ -41,7 +41,9 @@ import { likeness } from './metaSame';
 import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
 import { Depoked } from '../../../lib/hierarchy/depokedLevels';
 import { motionAt, motionBack, renode, rerootAt, simPoint } from './reroot';
-import { circuitName } from './circuitName';
+import { circuitName, cycleFrom } from './circuitName';
+import { depokedLines } from '../../../lib/hierarchy/depoke';
+import { NeighbourDependent, depokedTiles } from '../../../lib/hierarchy/tileCount';
 import { frameOffset } from './track';
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
@@ -52,6 +54,17 @@ const offsetsOf = (perEdge: readonly number[]): number[] => {
 
 /** Floats per vertex: from A, from B, to A, to B (x, y each), end (0 | 1), side (−1 | 1), line index. */
 export const VERTEX_FLOATS = 11;
+
+/**
+ * The circuit a depoked line is on, as `MetaEngine.circuitAt` finds it:
+ * closed at a level with its tiles fully expanded (a decimal string, as
+ * the count is a BigInt), closed with a count that depends on neighbours,
+ * or open.
+ */
+export type CircuitStat =
+  | { readonly kind: 'closed'; readonly closesAt: number; readonly lines: number; readonly tiles: string }
+  | { readonly kind: 'neighbour'; readonly closesAt: number }
+  | { readonly kind: 'open' };
 /** To tell circuits apart, borders are worked out one level past the first with more crossings than this. */
 export const ID_BUDGET = 8000;
 /** A drawn curve is within about this many pixels of the true one. */
@@ -359,6 +372,8 @@ export class MetaEngine {
   private samples: Samples;
   private straight: boolean;
   private depoke: boolean;
+  /** Drawn from the depoked metatiles. */
+  get depokeMode(): boolean { return this.depoke; }
   private depoked: Depoked | null = null;
   private drawnFor: number;
 
@@ -685,6 +700,52 @@ export class MetaEngine {
     });
     const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
     return { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open, unknown: 0 };
+  }
+
+  /**
+   * In the Depoked mode, the circuit through a point of a depoked line:
+   * climbed as `depokedInstance` climbs it, to the loop it closes on. Its
+   * tiles fully expanded are the exact counts of its lines one level below
+   * (`depokedTiles`), once round. A line that does not close within the
+   * climb is open; a level whose counts depend on what lies across a pair
+   * (`NeighbourDependent`) gives no count.
+   */
+  circuitAt(start: Pos): CircuitStat {
+    const src = this.followSource();
+    let at: Pos | null = start;
+    for (let k = 0; k <= CLIMB && at; k++) {
+      const s = seat(src, at);
+      if (!s.loop) { at = up(src, at); continue; }
+      const t: Pos | null = src.turnUp?.(at.level, s.parent, s.index) ?? null;
+      if (t) { at = t; continue; }
+      const line: Line = { level: at.level, node: at.node, a: at.a, b: at.b };
+      const cycle = cycleFrom(src, line, Infinity)!;
+      try {
+        const counts = depokedTiles(this.options.rule, this.options.combo, line.level);
+        let tiles = 0n;
+        for (const l of cycle) tiles += counts[l.node.type][l.a];
+        return { kind: 'closed', closesAt: line.level + 1, lines: cycle.length, tiles: tiles.toString() };
+      } catch (e) {
+        if (e instanceof NeighbourDependent) return { kind: 'neighbour', closesAt: line.level + 1 };
+        throw e;
+      }
+    }
+    return { kind: 'open' };
+  }
+
+  /**
+   * A tile on the strand through a point of a depoked line, found top down
+   * along one branch: the depoked line below it at each level (`down`), then
+   * at level 0 the full line of the tile that the depoked one starts with
+   * (`depokedLines`). The line is that tile's, in its full border positions.
+   */
+  tileOn(start: Pos): Line {
+    const src = this.followSource();
+    let at = start;
+    while (at.level > 0) at = down(src, { ...at, u: 0.5 });
+    const full = depokedLines(this.options.rule, this.options.combo, 0, at.node.type).at;
+    const a = full[at.a], mate = this.borders.state(0)[at.node.type].mate;
+    return { level: 0, node: at.node, a, b: mate[a] };
   }
 
   /** The lines a trail walks in a level-(L + 1) supertile of a type: the depoked ones in the Depoked mode. */

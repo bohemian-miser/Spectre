@@ -13,7 +13,7 @@ import { chainNode, childOf, nodeKey, type Node } from '../address';
 import { Trail, posAt, reversed, seat, type Line, type Lit, type StrandSource, type TrailStatus } from '../follow';
 import type { Placed } from '../layout';
 import type { Pt } from '../scene';
-import { VERTEX_FLOATS, type MetaEngine } from './engine';
+import { VERTEX_FLOATS, type CircuitStat, type MetaEngine } from './engine';
 import type { CacheLit, ChainLine } from './protocol';
 import { fromXf, toXf, xfX, xfY, type Xf } from './local';
 
@@ -35,6 +35,8 @@ export interface TrailState {
   readonly tau: readonly [number, number];
   /** The part drawn wider, as trail coordinates; null for none. */
   readonly mark: readonly [number, number] | null;
+  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.circuitAt`); null otherwise. */
+  readonly circuit: CircuitStat | null;
 }
 
 /** One segment of `TrailLevel.verts`: both ends at t = 0 and at t = 1 (ax, ay, bx, by) and the trail coordinate at each end. */
@@ -57,6 +59,9 @@ export class Follower {
   /** The line drawn wider. */
   private mark: Line | null = null;
   private id = 0;
+  /** In the Depoked mode, for the line picked: its circuit (`MetaEngine.circuitAt`) and a tile on it (`tileOn`). */
+  private circuit: CircuitStat | null = null;
+  private tile: Line | null = null;
   /** The raw lines, for a lit line of the chain (`light`). */
   private readonly src: StrandSource;
   /** What the trail walks: the source it was started on (`MetaEngine.followSource`). */
@@ -88,6 +93,9 @@ export class Follower {
     this.trail = new Trail(src, at.u >= 0.5 ? at : { ...reversed(at), u: 1 - at.u });
     this.mark = null;
     this.id++;
+    // in the Depoked mode: the circuit it is on, and a tile of it for the Explorer
+    this.circuit = this.engine.depokeMode ? this.engine.circuitAt(at) : null;
+    this.tile = this.engine.depokeMode ? this.engine.tileOn(at) : null;
     return true;
   }
 
@@ -106,6 +114,8 @@ export class Follower {
     else lines(c.top, top, c.index);
     const at = out.findIndex((l) => nodeKey(l.node) === '' && Math.min(l.a, l.b) === c.mark);
     this.walked = this.src;
+    this.circuit = null;
+    this.tile = null;
     this.trail = Trail.over(this.src, out, Math.max(0, at), c.closes);
     // counted in the lines of the top level, so that zooming up to it does not renumber the trail
     this.trail.keepAt(c.closes ? c.top - 1 : c.top);
@@ -113,7 +123,10 @@ export class Follower {
     this.id++;
   }
 
-  clear(): void { this.trail = null; this.mark = null; }
+  clear(): void { this.trail = null; this.mark = null; this.circuit = null; this.tile = null; }
+
+  /** A tile of the strand picked in the Depoked mode and its full line there; otherwise the trail's start (`startLine`). */
+  tileLine(): Line | null { return this.tile ?? this.startLine(); }
 
   /** The line of a tile the trail starts on, walked the way the trail goes; null with no trail. */
   startLine(): Line | null {
@@ -130,7 +143,7 @@ export class Follower {
 
   state(): TrailState {
     const t = this.trail;
-    return t ? { id: this.id, status: t.status, lines: t.lines, tau: t.tauRange(), mark: this.mark ? t.tauOf(this.mark) : null } : { id: this.id, status: 'walking', lines: 0, tau: [0, 0], mark: null };
+    return t ? { id: this.id, status: t.status, lines: t.lines, tau: t.tauRange(), mark: this.mark ? t.tauOf(this.mark) : null, circuit: this.circuit } : { id: this.id, status: 'walking', lines: 0, tau: [0, 0], mark: null, circuit: null };
   }
 
   has(): boolean { return this.trail !== null; }

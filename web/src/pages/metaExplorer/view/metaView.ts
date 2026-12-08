@@ -23,7 +23,7 @@ import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
 import { SCALE } from '../shape';
-import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type Focus, type Track } from './engine';
+import { VERTEX_FLOATS, curveUnit, type CachedMetatile, type CircuitStat, type Focus, type Track } from './engine';
 import { trailSegment, type TrailLevel } from './followEngine';
 import { createMetaRenderer, type Look, type MetaRenderer } from './glRenderer';
 import type { CacheLit, ChainLine, FromWorker, ToWorker, TrailMessage } from './protocol';
@@ -69,6 +69,8 @@ export interface TrailView {
   readonly here: boolean;
   /** The walk goes on only while its head is in view, and it is not. */
   readonly offscreen: boolean;
+  /** In the Depoked mode, the circuit the line picked is on (`MetaEngine.circuitAt`). */
+  readonly circuit: CircuitStat | null;
 }
 
 export interface ViewState {
@@ -253,7 +255,7 @@ export class MetaView {
   private pace: number | null = DEFAULT_PACE;
   private hold = 0;
   private damping = 1;
-  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; mark: readonly [number, number] | null; levels: Map<number, TrailLevel> } | null = null;
+  private trail: { id: number; status: TrailStatus; lines: number; tau: readonly [number, number]; mark: readonly [number, number] | null; circuit: CircuitStat | null; levels: Map<number, TrailLevel> } | null = null;
   /** The level the view opens at, and Reset goes back to. */
   private home = 0;
   /** The chain line lit, sent again to each new worker. */
@@ -548,12 +550,14 @@ export class MetaView {
     }
     if (!this.trail || this.trail.id !== m.id) {
       if (this.trail) for (const l of this.trail.levels.keys()) r.setTrail(l, null);
-      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, mark: m.mark, levels: new Map() };
+      this.trail = { id: m.id, status: m.status, lines: m.lines, tau: m.tau, mark: m.mark, circuit: m.circuit, levels: new Map() };
       // a lit line that is not walked is not chased: the view stays where it opened
       this.chasing = this.follow && m.status === 'walking'; this.owed = 0; this.lastFollow = performance.now(); this.lead = { x: 0, y: 0 }; this.headLeft = null;
     }
     const t = this.trail;
     t.status = m.status; t.lines = m.lines; t.tau = m.tau; t.mark = m.mark;
+    // the same circuit comes with every trail message: kept as the same object, so the view's state changes only when it does
+    if (JSON.stringify(t.circuit) !== JSON.stringify(m.circuit)) t.circuit = m.circuit;
     for (const l of m.levels) { t.levels.set(l.level, l); r.setTrail(l.level, l.verts); }
   }
 
@@ -919,7 +923,7 @@ export class MetaView {
       trail: this.trailView(),
     };
     const a = this.state;
-    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen) return;
+    if (a.webgl === next.webgl && a.level === next.level && a.busy === next.busy && a.building === next.building && a.plain === next.plain && a.drawing === next.drawing && a.many === next.many && a.openAt === next.openAt && a.open === next.open && a.closed === next.closed && a.unknown === next.unknown && a.working === next.working && a.error === next.error && a.trail?.status === next.trail?.status && a.trail?.lines === next.trail?.lines && a.trail?.here === next.trail?.here && a.trail?.offscreen === next.trail?.offscreen && a.trail?.circuit === next.trail?.circuit) return;
     this.state = next;
     this.onState(next);
   }
@@ -928,7 +932,7 @@ export class MetaView {
     const tr = this.trail;
     if (!tr) return null;
     const lv = tr.levels.get(Math.floor(this.level));
-    return { status: tr.status, lines: tr.lines, here: !lv || lv.head !== null, offscreen: this.offscreen };
+    return { status: tr.status, lines: tr.lines, here: !lv || lv.head !== null, offscreen: this.offscreen, circuit: tr.circuit };
   }
 
   // ---- what the tests read --------------------------------------------------

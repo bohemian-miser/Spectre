@@ -4,7 +4,7 @@ import type { HexType, WorldChain } from '../../../core';
 import type { State } from '../../period/period';
 import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
-import type { CachedMetatile, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
+import type { CachedMetatile, CircuitStat, Focus, Instance, PackedMesh, Recoloured, Tracks } from './engine';
 import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
@@ -44,7 +44,7 @@ export interface ChainLine { readonly top: number; readonly closes: boolean; rea
 export interface CacheLit { readonly level: number; readonly type: HexType; readonly lows: readonly number[] }
 
 /** The trail as far as it has been walked, over the levels the page holds, in those levels' frames. */
-export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly mark: readonly [number, number] | null; readonly levels: readonly TrailLevel[] };
+export type TrailMessage = { readonly type: 'trail'; readonly id: number; readonly walk: number; readonly status: TrailStatus; readonly lines: number; readonly tau: readonly [number, number]; readonly mark: readonly [number, number] | null; readonly circuit: CircuitStat | null; readonly levels: readonly TrailLevel[] };
 
 export type FromWorker =
   /** `anchor`: the last anchor or reset request answered; `ok` false if that point was out of reach and the anchor is unchanged. */
