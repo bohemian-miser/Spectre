@@ -39,8 +39,8 @@ const spots = (page: Page): Promise<{ x: number; y: number }[]> => page.evaluate
   return out.sort((a, b) => a.d - b.d).map(({ x, y }) => ({ x, y }));
 });
 
-async function board(page: Page, level: number): Promise<void> {
-  await page.goto(`depoke.html?rule=258&combo=${COMBO}`);
+async function board(page: Page, level: number, query = `rule=258&combo=${COMBO}`): Promise<void> {
+  await page.goto(`depoke.html?${query}`);
   await page.addStyleTag({ content: '[data-testid=mx-host]:not(:fullscreen) { height: 420px !important; min-height: 0 !important; }' });
   await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await settled(page);
@@ -94,5 +94,19 @@ test('Depoked: Open in Explorer traces the tapped circuit, with the same number 
   await expect(page.getByTestId('inf-instances')).not.toHaveText('0 instances', { timeout: LONG });
   await expect(page.getByTestId('inf-trace')).toContainText('closed circuit', { timeout: LONG });
   await expect(page.getByTestId('inf-shapes')).toContainText(`${c.tiles.toLocaleString('en-US')} tiles`);
+  expect(errors).toEqual([]);
+});
+
+test('Depoked: a tapped circuit where the possible neighbours\' turns differ in tiles still gets a number', async ({ page }) => {
+  // in 01234568 · 400420040 two neighbours that can lie across one pair hold turns of 7 and 4 tiles from level 1 on;
+  // the board's tiling says which one does
+  test.setTimeout(LONG * 4);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  await board(page, 2, 'rule=01234568&combo=400420040');
+  const c = await tapCircuit(page);
+  expect(c.tiles).toBeGreaterThan(0n);
+  expect(c.text).toContain(`${c.tiles.toLocaleString('en-US')} tiles`);
+  expect(c.text).not.toContain('depends');
   expect(errors).toEqual([]);
 });
