@@ -22,7 +22,7 @@
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { adjacencies } from '../../pages/harmonicProof/adjacency';
-import { baseState, step, type Border, type State } from '../../pages/period/period';
+import { baseState, sameState, step, type Border, type State } from '../../pages/period/period';
 
 /** An edge of a type as it lies in an edge class: `rev` when its crossings run against the class's reference edge. */
 export interface ClassEdge { readonly type: HexType; readonly edge: number; readonly rev: boolean }
@@ -289,16 +289,85 @@ export function certainPokes(state: State): { certain: number; blocked: number }
   return { certain, blocked };
 }
 
-interface Family { readonly raw: State[]; readonly reduced: State[]; readonly direct: Map<number, WholeStep[]> }
+/**
+ * A combination's depoked metatiles, level on level, each built from the
+ * depoked level below (T3); only the tiles are full metatiles. Each level
+ * keeps its own state (its `chords` grow with the level); `id` numbers the
+ * distinct pairings, so `repeat` can say where the levels start to repeat.
+ * Climb, Build-up and the Meta Explorer's Depoked mode all build on this.
+ */
+export class DepokedLevels {
+  private readonly states: State[];
+  /** By level L: the `step` of level L, and the depoking steps from it to level L + 1. */
+  private readonly ups: { composed: ReturnType<typeof step>; steps: WholeStep[] }[] = [];
+  private readonly distinct: State[] = [];
+  private readonly ids: number[] = [];
+
+  constructor(readonly rule: readonly number[], readonly combo: string) {
+    const base = baseState([...rule], [...combo].map(Number));
+    this.states = [depokeAll(base).state];
+    this.distinct.push(this.states[0]);
+    this.ids.push(0);
+  }
+
+  private grow(level: number): void {
+    while (this.states.length <= level) {
+      const L = this.states.length - 1;
+      const composed = step(this.states[L]);
+      const done = depokeAll(composed.state);
+      this.ups[L] = { composed, steps: done.steps };
+      this.states.push(done.state);
+      let hit = this.distinct.findIndex((x) => sameState(x, done.state));
+      if (hit < 0) { this.distinct.push(done.state); hit = this.distinct.length - 1; }
+      this.ids.push(hit);
+    }
+  }
+
+  state(level: number): State { this.grow(level); return this.states[level]; }
+
+  /** Level L + 1 composed of the depoked level-L metatiles, and the circuits closing inside each type. */
+  composed(L: number): ReturnType<typeof step> { this.grow(L + 1); return this.ups[L].composed; }
+
+  /** The depoking steps from the composed level to this level's metatiles; none at level 0. */
+  build(level: number): WholeStep[] { if (level === 0) return []; this.grow(level); return this.ups[level - 1].steps; }
+
+  /** Which distinct pairing the level has. */
+  id(level: number): number { this.grow(level); return this.ids[level]; }
+
+  /** Levels built so far. */
+  built(): number { return this.states.length; }
+
+  /** How many distinct pairings the levels built have. */
+  distinctCount(): number { return this.distinct.length; }
+
+  /** The first level whose metatiles equal an earlier level's, among those built: level l + length has those of level l from `start` on. */
+  repeat(): { readonly start: number; readonly length: number } | null {
+    for (let l = 1; l < this.ids.length; l++) {
+      const first = this.ids.indexOf(this.ids[l]);
+      if (first < l) return { start: first, length: l - first };
+    }
+    return null;
+  }
+}
+
+const stacks = new Map<string, DepokedLevels>();
+
+/** The one stack of depoked levels of a combination. */
+export function depokedLevels(rule: readonly number[], combo: string): DepokedLevels {
+  const key = `${rule.join('')}|${combo}`;
+  let d = stacks.get(key);
+  if (!d) stacks.set(key, (d = new DepokedLevels(rule, combo)));
+  return d;
+}
+
+/** The full metatiles of a combination, for depoking them directly (`depokeSteps`, `depokedLines`). */
+interface Family { readonly raw: State[]; readonly direct: Map<number, WholeStep[]> }
 const families = new Map<string, Family>();
 
 function family(rule: readonly number[], combo: string): Family {
   const key = `${rule.join('')}|${combo}`;
   let f = families.get(key);
-  if (!f) {
-    const base = baseState([...rule], [...combo].map(Number));
-    families.set(key, (f = { raw: [base], reduced: [depokeAll(base).state], direct: new Map() }));
-  }
+  if (!f) families.set(key, (f = { raw: [baseState([...rule], [...combo].map(Number))], direct: new Map() }));
   return f;
 }
 
@@ -332,9 +401,7 @@ export function depokeSteps(rule: readonly number[], combo: string, level: numbe
  * the `chords` of `depokeSteps`, which counts every tile inside the type.
  */
 export function depokedState(rule: readonly number[], combo: string, level: number): State {
-  const f = family(rule, combo);
-  while (f.reduced.length <= level) f.reduced.push(depokeAll(step(f.reduced[f.reduced.length - 1]).state).state);
-  return f.reduced[level];
+  return depokedLevels(rule, combo).state(level);
 }
 
 /**
@@ -343,7 +410,7 @@ export function depokedState(rule: readonly number[], combo: string, level: numb
  * Empty at level 0.
  */
 export function depokedBuild(rule: readonly number[], combo: string, level: number): WholeStep[] {
-  return level === 0 ? [] : depokeAll(step(depokedState(rule, combo, level - 1)).state).steps;
+  return depokedLevels(rule, combo).build(level);
 }
 
 /** Where the lines of a full metatile go in the depoked one. */
