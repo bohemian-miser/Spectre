@@ -135,7 +135,6 @@ export function overlay(n: number, trisA: readonly (readonly number[])[], trisB:
   const inB = new Set(B.map(([i, j]) => i * n + j));
   // per diagonal: the diagonals of the other set that cross it, in order from its lower end
   const hitsA: number[][] = A.map(() => []), hitsB: number[][] = B.map(() => []);
-  // B's diagonals by lower end, to find the ones with an end strictly between i and j
   A.forEach(([i, j], a) => {
     B.forEach(([k, l], b) => {
       const kin = k > i && k < j, lin = l > i && l < j;
