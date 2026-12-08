@@ -109,7 +109,8 @@ export function chainLinks(type: HexType, seed: number): (i: number) => Link {
  *
  * A path that hops to a neighbour leaves its start's chain there: climbing
  * over every parent, the chain is the path's up to the first hop. The view
- * draws full metatiles, so a line of depoked ones is not lit (`line` null).
+ * lights a line by its index in the full metatiles, so a depoked line is not
+ * lit (`line` null).
  */
 export function pathPlace(start: LineAt, steps: readonly PathStep[], end: { readonly level: number; readonly closes: boolean; readonly index: number }, pick: Pick, seed: number, depoked = false): { place: TilingPlace; line: ChainLine | null } {
   const below: Link[] = [];

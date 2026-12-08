@@ -5,10 +5,17 @@ import { Borders } from '../borders';
 import { down, linesOf, parentsOf, slotsOf, ups } from '../climb';
 import { Climb, lineKey } from '../graph';
 
-const RULE = [2, 5, 8];
+/** Rule 258, whose depoked metatiles repeat, and two whose depoked metatiles keep growing (DEPOKE.md). */
+const WORLDS = [
+  { rule: [2, 5, 8], combo: '001010110' },
+  { rule: [2, 5, 8], combo: '000000000' },
+  { rule: [2, 5, 8], combo: '011010110' },
+  { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' },
+  { rule: [0, 1, 2, 3, 4, 5, 6, 8], combo: '400420040' },
+];
 
-describe.each(['001010110', '000000000', '011010110'])('depoked 258 · %s', (combo) => {
-  const borders = new Borders(RULE, combo, { depoked: true });
+describe.each(WORLDS)('depoked $rule · $combo', ({ rule, combo }) => {
+  const borders = new Borders(rule, combo, { depoked: true });
 
   it('down takes a line to its own children\'s lines, and each of those goes up to it with no hop', () => {
     for (let level = 0; level <= 3; level++) for (const P of HEX_TYPES) for (const low of linesOf(borders, level + 1, P)) {
@@ -31,7 +38,10 @@ describe.each(['001010110', '000000000', '011010110'])('depoked 258 · %s', (com
         hops++;
         expect(x.hops[0].from).toBe(link.parent);
         for (let i = 1; i < x.hops.length; i++) expect(x.hops[i].from).toBe(x.hops[i - 1].to);
-        expect(x.type).toBe(x.hops[x.hops.length - 1][x.closes ? 'from' : 'to']);
+        // a line goes on in the last neighbour; a circuit closes there by joins, or against its turn on the near side
+        const last = x.hops[x.hops.length - 1];
+        if (x.closes) expect([last.from, last.to]).toContain(x.type);
+        else expect(x.type).toBe(last.to);
         if (!x.closes) expect(linesOf(borders, level + 1, x.type)).toContain(x.low);
       }
     }

@@ -66,6 +66,7 @@ const stepKey = (s: Step): string => stepText(s);
 function fateText(f: Fate, depoked: boolean): string {
   // on depoked metatiles a line can be handed to a neighbour, and every neighbour that can lie there is taken
   const chains = depoked ? 'chain of parents and neighbours' : 'chain of parents';
+  const some = depoked ? 'chains of parents and neighbours' : 'chains of parents';
   if (f.kind === 'always') return `Closes on every ${chains}, within ${f.within} ${f.within === 1 ? 'level' : 'levels'}.`;
   if (f.kind === 'never') return `Closes on no ${chains}.`;
   const steps = (ls: readonly Step[]): string => ls.map(stepText).join(', ');
@@ -74,7 +75,7 @@ function fateText(f: Fate, depoked: boolean): string {
   const all = f.escape.cycle;
   const p = all.findIndex((_, n) => n > 0 && all.length % n === 0 && all.every((l, i) => stepKey(l) === stepKey(all[i % n])));
   const cycle = p > 0 ? all.slice(0, p) : all;
-  return `Closes on some ${chains}s. One that never closes: ${prefix.length ? `${steps(prefix)}, then ` : ''}${steps(cycle)}, repeating.`;
+  return `Closes on some ${some}. One that never closes: ${prefix.length ? `${steps(prefix)}, then ` : ''}${steps(cycle)}, repeating.`;
 }
 
 export default function ClimbPage(): JSX.Element {
@@ -403,7 +404,7 @@ export default function ClimbPage(): JSX.Element {
               })}
             </ol>
           ) : <p className="cl-note">Finding the path…</p>}
-          {shown ? <MetaCanvas rule={choice.rule} combo={choice.combo} place={shown.place} line={shown.line} follow={follow} onFollow={setFollow} viewRef={viewRef} className="cl-meta" /> : null}
+          {shown ? <MetaCanvas rule={choice.rule} combo={choice.combo} place={shown.place} line={shown.line} depoke={depoked} follow={follow} onFollow={setFollow} viewRef={viewRef} className="cl-meta" /> : null}
         </section>
       ) : null}
     </div>

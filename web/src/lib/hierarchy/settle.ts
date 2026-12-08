@@ -160,8 +160,12 @@ export class Settle {
     const perEdge = k === 0 ? this.perEdge0[u.type] : this.steps[k - 1].types[u.type].state.perEdge;
     const p = offsetsOf(perEdge)[u.edge] + u.i;
     const a = m.orig[k][p], b = m.orig[k][p + 1];
-    if (m.partner[a] !== b || m.step[a] !== k) throw new Error(`${u.type} does not take in the pair across ${T}.${edge}`);
-    return this.walk(u.type, m.mate[a], next);
+    if (m.partner[a] === b && m.step[a] === k) return this.walk(u.type, m.mate[a], next);
+    // An edge class that meets itself, at its middle crossing: the neighbour gives up its own turn at the
+    // pair beside this one, sharing a crossing with it, and the line goes on through the crossing it keeps.
+    const kept = m.step[a] === k ? b : m.step[b] === k ? a : -1;
+    if (kept < 0 || m.step[kept] === k) throw new Error(`${u.type} neither takes in nor sits beside the pair across ${T}.${edge}`);
+    return this.walk(u.type, kept, next);
   }
 
   /** The composed position of crossing `q` at the next level. */
