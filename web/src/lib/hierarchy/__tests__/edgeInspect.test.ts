@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HEX_TYPES } from '../../../core';
+import { HEX_TYPES, type HexType } from '../../../core';
 import { adjacencies } from '../../../pages/harmonicProof/adjacency';
 import { baseState, step, type State } from '../../../pages/period/period';
 import { certainPokes, depokeSteps, depokedState } from '../depoke';
@@ -52,11 +52,21 @@ describe('inspectEdge', () => {
   });
 
   it('counts the pairs every neighbour closes as the certain pokes of D8', () => {
+    // D8 read straight off the mates: a pair where T has no turn and every (U, jj) of adjacencies() has one.
+    // (certainPokes walks edge classes and counts the pairs of an edge that meets itself, Psi.4, once each way round.)
+    const adj = adjacencies();
     for (const [level, k] of [[2, 0], [3, 0], [3, 1], [4, 2]] as const) {
       const st = stateAfter(level, k);
-      let n = 0;
-      for (const T of HEX_TYPES) for (const j of SIDES) n += inspectEdge(st, T, j).removable;
-      expect(n).toBe(certainPokes(st).certain);
+      const off = (T: HexType, j: number): number => st[T].perEdge.slice(0, j).reduce((a, b) => a + b, 0);
+      const turn = (T: HexType, j: number, i: number): boolean => st[T].mate[off(T, j) + i] === off(T, j) + i + 1;
+      let n = 0, want = 0;
+      for (const T of HEX_TYPES) for (const j of SIDES) {
+        n += inspectEdge(st, T, j).removable;
+        const m = st[T].perEdge[j], across = adj.filter((a) => a.T === T && a.j === j);
+        for (let i = 0; i + 1 < m; i++) if (!turn(T, j, i) && across.every((a) => turn(a.U, a.jj, m - 2 - i))) want++;
+      }
+      expect(n).toBe(want);
+      expect(n).toBeLessThanOrEqual(certainPokes(st).certain);
     }
     let left = 0;
     const stable = depokedState(RULE, COMBO, 4);
