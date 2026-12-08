@@ -1,14 +1,31 @@
-# One job per line; see .github/workflows/isotopy-jobs.yml (run 6: ride and arap with the sheet fix)
-ride-128-L1-Psi anim 128 010100000 1 Psi page,ride
-ride-128-L2-Gamma anim 128 010100000 2 Gamma page,ride
-ride-258-L2-Gamma anim 258 001010110 2 Gamma page,ride
-ride-rows-a runner ride 128 010100000 1 1 Psi
-ride-rows-b runner ride 128 010100000 2 2 Gamma
-ride-rows-c runner ride 258 001010110 2 2 Gamma
-arap-128-L1-Psi anim 128 010100000 1 Psi page,arap
-arap-128-L2-Gamma anim 128 010100000 2 Gamma page,arap
-arap-258-L2-Gamma anim 258 001010110 2 Gamma page,arap
-arap-rows-a runner arap 128 010100000 1 1 Psi
-arap-rows-b runner arap 128 010100000 2 2 Gamma
-arap-rows-c runner arap 258 001010110 2 2 Gamma
-ride-258-L2-Delta anim 258 001010110 2 Delta page,flow,ride
+# One job per line; see .github/workflows/isotopy-jobs.yml (run 7: geodesic, spring, repulsive as they stand)
+geodesic-128-L1-Psi anim 128 010100000 1 Psi page,geodesic
+geodesic-128-L2-Gamma anim 128 010100000 2 Gamma page,geodesic
+geodesic-258-L2-Gamma anim 258 001010110 2 Gamma page,geodesic
+geodesic-rows-a runner geodesic 128 010100000 1 1 Psi
+geodesic-rows-b runner geodesic 128 010100000 2 2 Gamma
+geodesic-rows-c runner geodesic 258 001010110 2 2 Gamma
+geodesicB-128-L1-Psi anim 128 010100000 1 Psi page,geodesicB
+geodesicB-128-L2-Gamma anim 128 010100000 2 Gamma page,geodesicB
+geodesicB-258-L2-Gamma anim 258 001010110 2 Gamma page,geodesicB
+geodesicB-rows-a runner geodesicB 128 010100000 1 1 Psi
+geodesicB-rows-b runner geodesicB 128 010100000 2 2 Gamma
+geodesicB-rows-c runner geodesicB 258 001010110 2 2 Gamma
+spring-128-L1-Psi anim 128 010100000 1 Psi page,spring
+spring-128-L2-Gamma anim 128 010100000 2 Gamma page,spring
+spring-258-L2-Gamma anim 258 001010110 2 Gamma page,spring
+spring-rows-a runner spring 128 010100000 1 1 Psi
+spring-rows-b runner spring 128 010100000 2 2 Gamma
+spring-rows-c runner spring 258 001010110 2 2 Gamma
+springReel-128-L1-Psi anim 128 010100000 1 Psi page,springReel
+springReel-128-L2-Gamma anim 128 010100000 2 Gamma page,springReel
+springReel-258-L2-Gamma anim 258 001010110 2 Gamma page,springReel
+springReel-rows-a runner springReel 128 010100000 1 1 Psi
+springReel-rows-b runner springReel 128 010100000 2 2 Gamma
+springReel-rows-c runner springReel 258 001010110 2 2 Gamma
+repulsive-128-L1-Psi anim 128 010100000 1 Psi page,repulsive
+repulsive-128-L2-Gamma anim 128 010100000 2 Gamma page,repulsive
+repulsive-258-L2-Gamma anim 258 001010110 2 Gamma page,repulsive
+repulsive-rows-a runner repulsive 128 010100000 1 1 Psi
+repulsive-rows-b runner repulsive 128 010100000 2 2 Gamma
+repulsive-rows-c runner repulsive 258 001010110 2 2 Gamma

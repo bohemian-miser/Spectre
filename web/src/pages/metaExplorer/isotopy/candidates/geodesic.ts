@@ -426,7 +426,10 @@ export function drawStates(c: MorphCluster, p: Prob, pics: Float64Array[][], nam
   const t0 = p.loops.length ? FADE_END : 0;
   const progress = (t: number): number => Math.max(0, (t - t0) / (1 - t0));
   const ns = p.W.length, nl = p.loops.length;
-  const zAt = (t: number): Float64Array[] => [...pictureAtProgress(rho, pics, progress(t)), ...p.loops.map((l) => l.mesh)];
+  // the picture drawn at a knot time is the hexagon-frame picture the knot was made from, so that a piece
+  // between two knots moves from one picture to the next with nothing skipped
+  const exact = new Map<number, Float64Array[]>();
+  const zAt = (t: number): Float64Array[] => [...(exact.get(t) ?? pictureAtProgress(rho, pics, progress(t))), ...p.loops.map((l) => l.mesh)];
 
   // per strand and segment: the shares at which the picture, at any of a fixed set of times, crosses an edge of the t = 1 mesh
   const probe = 12;
@@ -505,15 +508,37 @@ export function drawStates(c: MorphCluster, p: Prob, pics: Float64Array[][], nam
     sa.forEach((o, J) => lines.push({ from: o, to: sb[J] }));
     return firstContact(lines) === null;
   };
-  let ts: number[] = [];
-  for (let k = 0; k <= start; k++) ts.push(k / start);
-  for (let guard = 0; guard < 200; guard++) {
-    const next: number[] = [];
-    for (let k = 0; k + 1 < ts.length; k++) if (!ok(ts[k], ts[k + 1]) && ts[k + 1] - ts[k] > 1e-4) next.push((ts[k] + ts[k + 1]) / 2);
-    if (!next.length) break;
-    ts = [...ts, ...next].sort((x, y) => x - y);
-    if (ts.length >= maxKnots) break;
+  interface Knot { t: number; pic: Float64Array[]; idx: number | null }
+  const timeOf = (r: number): number => t0 + (1 - t0) * r;
+  let knots: Knot[] = [{ t: 0, pic: pics[0], idx: 0 }];
+  if (nl) knots.push({ t: t0, pic: pics[0], idx: 0 });
+  for (let k = 1; k <= start; k++) {
+    let idx = 0;
+    for (let q = 1; q < pics.length; q++) if (Math.abs(rho[q] - k / start) < Math.abs(rho[idx] - k / start)) idx = q;
+    const t = k === start ? 1 : timeOf(rho[idx]);
+    if (t > knots[knots.length - 1].t) knots.push({ t, pic: pics[k === start ? pics.length - 1 : idx], idx: k === start ? pics.length - 1 : idx });
   }
+  knots.forEach((k) => exact.set(k.t, k.pic));
+  const piece = (a: Knot, b: Knot): boolean => ok(a.t, b.t);
+  for (let guard = 0; guard < 200; guard++) {
+    const next: Knot[] = [];
+    for (let k = 0; k + 1 < knots.length; k++) {
+      const a = knots[k], b = knots[k + 1];
+      if (b.t - a.t < 1e-4 || piece(a, b)) continue;
+      if (a.idx !== null && b.idx !== null && b.idx - a.idx > 1) {
+        const idx = (a.idx + b.idx) >> 1;
+        next.push({ t: timeOf(rho[idx]), pic: pics[idx], idx });
+      } else {
+        next.push({ t: (a.t + b.t) / 2, pic: a.pic.map((x, i) => lerp(x, b.pic[i], 0.5)), idx: null });
+      }
+    }
+    const fresh = next.filter((k) => k.t > 0 && k.t < 1);
+    if (!fresh.length) break;
+    fresh.forEach((k) => exact.set(k.t, k.pic));
+    knots = [...knots, ...fresh].sort((x, y) => x.t - y.t).filter((k, q, all) => q === 0 || k.t > all[q - 1].t);
+    if (knots.length >= maxKnots) break;
+  }
+  const ts = knots.map((k) => k.t);
   const strands = ts.map(strandsAtKnot);
   return {
     name,
