@@ -44,8 +44,9 @@ export function currentRow(borders: Borders, level: number, type: HexType, depok
     fading = raw.loops.map((s, i) => ({ from: s.from, to: s.to, id: strands.length + i }));
   } else {
     const d = new Depoked(borders.rule, combo);
-    const c = ownCluster(d.source(level), level, type, SAMPLES, d.spacing(level, type));
-    const out = depokeCluster(c, d.above(level, type), { lines: raw, at: (t) => d.rawAt(level, t), mate: (t) => borders.state(level)[t].mate }, false);
+    const source = d.source(level);
+    const c = ownCluster(source, level, type, SAMPLES, d.spacing(level, type));
+    const out = depokeCluster(c, d.above(level, type), { lines: raw, at: (t) => d.rawAt(level, t), mate: (t) => borders.state(level)[t].mate }, false, source.composition(level, type));
     // the pieces of one depoked line are one curve
     strands = out.strands.map((s) => ({ from: s.from, to: s.to, id: s.line }));
     fading = out.loops.map((s, i) => ({ from: s.from, to: s.to, id: 1e6 + i }));
