@@ -5,7 +5,6 @@
  * A view is answered level by level, the level shown first, pausing between
  * meshes so that an anchor request or a newer view is not kept waiting.
  */
-import { HEX_TYPES } from '../../../core';
 import { traceSeedOf, worldChainOf } from '../explorerLink';
 import type { Placed } from '../layout';
 import { MetaEngine, REROOT_AT } from './engine';
@@ -109,9 +108,10 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
     }
     const sent = meshes.get(l) ?? new Set<string>();
     meshes.set(l, sent);
-    for (const T of HEX_TYPES) {
-      if (!placed.some((p) => p.node.type === T) || sent.has(e.meshKey(l, T))) continue;
-      const mesh = e.mesh(l, T);
+    // a mesh per type, or in the Depoked mode per type and what lies round it (`meshOf`)
+    for (const p of placed) {
+      if (sent.has(e.meshKeyOf(l, p))) continue;
+      const mesh = e.meshOf(l, p);
       sent.add(mesh.key);
       post({ type: 'mesh', level: l, mesh, drops });
       await pause();

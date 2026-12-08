@@ -5,11 +5,11 @@
  */
 import { VERTEX_FLOATS, type Instance, type PackedMesh, type Range } from './engine';
 
-export type Kind = 'inner' | 'loop' | 'outline' | 'strand';
-export const KINDS: readonly Kind[] = ['inner', 'loop', 'outline', 'strand'];
+export type Kind = 'inner' | 'loop' | 'outline' | 'strand' | 'turn';
+export const KINDS: readonly Kind[] = ['inner', 'loop', 'outline', 'strand', 'turn'];
 
 export const rangeOf = (m: PackedMesh, kind: Kind): Range =>
-  kind === 'inner' ? m.inner : kind === 'loop' ? m.loops : kind === 'outline' ? m.outline : m.strands;
+  kind === 'inner' ? m.inner : kind === 'loop' ? m.loops : kind === 'outline' ? m.outline : kind === 'turn' ? m.turns : m.strands;
 
 export interface SegmentSample {
   readonly cluster: string;

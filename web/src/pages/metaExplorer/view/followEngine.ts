@@ -203,8 +203,10 @@ export class Follower {
     for (const { lit, from, to, p } of runs) {
       const lines = this.walked.lines(level, p.node.type);
       const line = (lit.loop ? lines.loops : lines.strands)[lit.index];
+      // a turn drawn to where the line it joins is (`turnsOf`)
+      const goal = lit.loop ? this.engine.turnsOf(level, p).get(lit.index) : undefined;
       const point = (f: number, out: number[]): void => {
-        const x0 = lerp(line.from, f, 0), y0 = lerp(line.from, f, 1), x1 = lerp(line.to, f, 0), y1 = lerp(line.to, f, 1);
+        const x0 = lerp(line.from, f, 0), y0 = lerp(line.from, f, 1), x1 = goal ? goal.x : lerp(line.to, f, 0), y1 = goal ? goal.y : lerp(line.to, f, 1);
         out[0] = xfX(from, x0, y0); out[1] = xfY(from, x0, y0); out[2] = xfX(to, x1, y1); out[3] = xfY(to, x1, y1);
       };
       const tauAt = (f: number): number => (lit.f1 > lit.f0 ? lit.tau0 + ((f - lit.f0) / (lit.f1 - lit.f0)) * (lit.tau1 - lit.tau0) : lit.tau0);
@@ -240,7 +242,8 @@ export class Follower {
     const lines = this.walked.lines(level, s.parent.type);
     const line = (s.loop ? lines.loops : lines.strands)[s.index];
     const from = fromXf(p), to = toXf(m.sim, p);
-    const x0 = lerp(line.from, s.f, 0), y0 = lerp(line.from, s.f, 1), x1 = lerp(line.to, s.f, 0), y1 = lerp(line.to, s.f, 1);
+    const goal = s.loop ? this.engine.turnsOf(level, p).get(s.index) : undefined;
+    const x0 = lerp(line.from, s.f, 0), y0 = lerp(line.from, s.f, 1), x1 = goal ? goal.x : lerp(line.to, s.f, 0), y1 = goal ? goal.y : lerp(line.to, s.f, 1);
     return { from: { x: xfX(from, x0, y0), y: xfY(from, x0, y0) }, to: { x: xfX(to, x1, y1), y: xfY(to, x1, y1) } };
   }
 }
