@@ -5,7 +5,7 @@
  * the rasterizer's single inequality.
  */
 import { describe, expect, it } from 'vitest';
-import { COUNT_CAP, coversExact, emptyPicture, newStats, pixelGrid, rasterize, ruleAt, strokeRule, TRAIL_RADIUS, type Picture, type PixelGrid } from '../raster';
+import { COUNT_CAP, coversExact, emptyPicture, newStats, pixelGrid, rasterize, ruleAt, strokeRule, strokeSegments, TRAIL_RADIUS, type Picture, type PixelGrid } from '../raster';
 import { SQRT3 } from '../store';
 import { add, coversBrute, dyadic, latticePt, sign, sub } from './q3';
 
@@ -152,6 +152,49 @@ describe('exact trail rasterizer', () => {
     // The two rows touching y = 0 are both drawn, their centres exactly half a pixel away.
     expect(want.idx.filter((v) => v === 0).length).toBeGreaterThanOrEqual(2 * 6);
   }, 60000);
+
+  it('draws runs of segments as drawing them one over another does', () => {
+    // Long polylines at levels from a pixel a tile edge to 64 tile edges a
+    // pixel, where dozens of segments fall in one run, near and far from the origin.
+    let pictures = 0;
+    let runsVisited = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const rand = rng(100 + seed);
+      const far = seed % 2 === 0 ? 0 : 1;
+      const start: [number, number] = [2 * Math.floor(rand() * 4e6 * far), 2 * Math.floor(rand() * 2e6 * far)];
+      const count = 40 + Math.floor(rand() * 80);
+      const pts = randomPolyline(rand, count, start);
+      const s = Math.floor(rand() * 7);
+      const radius = [TRAIL_RADIUS, { num: 1, den: 2 }, { num: 2520, den: 1000 }][seed % 3];
+      const p = 2 ** s;
+      const g = pixelGrid(s, Math.floor(pts[0] / 4 / p) - 10, Math.floor((pts[1] * SQRT3) / 4 / p) - 10, 20, 20, strokeRule(radius));
+      const got = emptyPicture(g);
+      const seen = new Set<number>();
+      strokeSegments(pts, count, 0, g, { mLo: g.m0, mHi: g.m0 + g.w - 1, nLo: g.n0, nHi: g.n0 + g.h - 1 }, (m, n, k) => {
+        const o = (n - g.n0) * g.w + (m - g.m0);
+        if (k >= got.idx[o]) got.idx[o] = k;
+        else throw new Error(`pixel ${m},${n} went back from ${got.idx[o]} to ${k}`);
+        seen.add(o);
+      });
+      const want = brutePicture(pts, count, g);
+      expect(Array.from(got.idx), `seed ${seed}, level ${s}`).toEqual(Array.from(want.idx));
+      pictures++;
+      runsVisited += seen.size;
+    }
+    expect(pictures).toBe(30);
+    expect(runsVisited).toBeGreaterThan(500);
+  }, 60000);
+
+  it('strokes every level at no less than the least radius', () => {
+    for (let s = -4; s <= 14; s++) {
+      const rule = ruleAt(s, 0.2, TRAIL_RADIUS);
+      const p = 2 ** s;
+      expect(rule.mode).toBe('stroke');
+      expect(rule.radius.num / rule.radius.den).toBeCloseTo(Math.max(0.2 / p / 2, TRAIL_RADIUS.num / TRAIL_RADIUS.den), 3);
+    }
+    // No least radius: coverage below a pixel, as before.
+    expect(ruleAt(3, 0.2).mode).toBe('coverage');
+  });
 
   it('counts the crossings under coverage, and strokes where the line is a pixel or more', () => {
     const rand = rng(21);

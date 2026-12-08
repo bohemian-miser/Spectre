@@ -386,8 +386,13 @@ export const LINK_FLAGS = DEFAULT_FLAGS & ~FLAG.BACKGROUNDS;
 
 /** Tiles a chase has before it is drawn from its pyramid. */
 export const DEFAULT_PYRAMID_AT = 1_000_000;
-/** The width, in tile edges, of a chase drawn from its pyramid. */
-export const DEFAULT_TRAIL_WIDTH = 0.2;
+/**
+ * The width, in tile edges, of a chase drawn from its pyramid, where that is
+ * wider than the trail's stroke (the pyramid never draws it thinner). The
+ * least the slider takes: under the trail's stroke at every zoom short of
+ * 250 pixels a tile edge, so the chase keeps its look through the switch.
+ */
+export const DEFAULT_TRAIL_WIDTH = 0.01;
 export const clampPyramidAt = (n: number): number => (Number.isFinite(n) && n > 0 ? Math.min(1e9, Math.max(1000, Math.round(n))) : 0);
 export const clampTrailWidth = (w: number): number => (Number.isFinite(w) ? Math.min(3, Math.max(0.01, Math.round(w * 100) / 100)) : DEFAULT_TRAIL_WIDTH);
 
