@@ -61,6 +61,7 @@ export default defineConfig({
         climb: resolve(__dirname, 'climb.html'),
         depoke: resolve(__dirname, 'depoke.html'),
         circuit: resolve(__dirname, 'circuit.html'),
+        proof: resolve(__dirname, 'proof.html'),
         repeating: resolve(__dirname, 'repeating.html'),
         line: resolve(__dirname, 'line.html'),
         limit: resolve(__dirname, 'limit.html'),
