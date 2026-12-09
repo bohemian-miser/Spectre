@@ -5,7 +5,7 @@
  * takes in, grey lines are removed by depoking; the other lines have the colour
  * of the line they become on the right.
  *
- *   NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/corners-figure.ts -- 023468 110000001 6 rings out.svg
+ *   NODE_OPTIONS=--max-old-space-size=2500 node_modules/.bin/vite-node circuit-classes/corners-figure.ts -- 023468 110000001 6 cornerLoops out.svg
  */
 import { writeFileSync } from 'node:fs';
 import { HEX_TYPES, type HexType } from '../src/core';
@@ -15,7 +15,7 @@ import { lineShape, sidesApart } from '../src/pages/metaExplorer/curves';
 import type { Border } from '../src/pages/period/period';
 
 const [rule, combo, levelArg, modeArg, out] = process.argv.slice(2).filter((a) => a !== '--');
-const R = [...rule].map(Number), level = Number(levelArg), mode = modeArg as 'circles' | 'rings';
+const R = [...rule].map(Number), level = Number(levelArg), mode = modeArg as 'circles' | 'cornerLoops';
 const before = depokedState(R, combo, level);
 const { steps, state: after } = reduceAll(before, { corners: mode });
 

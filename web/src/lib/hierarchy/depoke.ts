@@ -258,17 +258,18 @@ export function certainPokes(state: State): { certain: number; blocked: number }
  * Which reduction a stack of levels is built with. `corners` adds corner
  * steps (`corners.ts`) to depoking, the two in turn until neither changes
  * anything: `circles` takes off a ring only where every vertex of its
- * corner class has a closed circle, `rings` also where one of the three
- * types joins its two lines instead. Left out, the levels are depoked only.
+ * corner class has a closed circle, `cornerLoops` also where one of the
+ * three types joins its two lines instead (a corner-loop: a poke round a
+ * vertex). Left out, the levels are depoked only.
  */
-export interface ReduceOptions { readonly corners?: 'circles' | 'rings' }
+export interface ReduceOptions { readonly corners?: 'circles' | 'cornerLoops' }
 
 const reduceKey = (opts: ReduceOptions): string => opts.corners ?? '';
 
 /** Depoking steps, with corner steps if asked for, until nothing is left to take off. */
 export function reduceAll(state: State, opts: ReduceOptions & StepOptions = {}): { steps: WholeStep[]; state: State } {
   if (!opts.corners) return depokeAll(state, opts);
-  return reduceWith(depokeAll, state, { joins: opts.corners === 'rings', order: opts.order });
+  return reduceWith(depokeAll, state, { joins: opts.corners === 'cornerLoops', order: opts.order });
 }
 
 /**

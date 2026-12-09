@@ -471,7 +471,7 @@ Each figure is one level, written by `web/circuit-classes/corners-figure.ts`
 (`… -- 023468 110000001 6 circles out.svg`; PNG with `rsvg-convert -w
 2400`). For each type: the depoked metatile on the left and the reduced one
 on the right. Red arcs are corner arcs that close circles, orange ones are
-taken in by a join (`rings` only), and every other line has the colour of
+taken in by a join (`cornerLoops` only), and every other line has the colour of
 the line it is on the right.
 
 ![023468 · 110000001, level 6, circles](corners-023468-110000001-L6-circles.png)

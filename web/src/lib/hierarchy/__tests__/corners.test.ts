@@ -16,7 +16,7 @@ import { digits, fullStates, patch, tilesOf } from './patches';
 
 vi.setConfig({ testTimeout: 600000 });
 
-const MODES: ReduceOptions[] = [{ corners: 'circles' }, { corners: 'rings' }];
+const MODES: ReduceOptions[] = [{ corners: 'circles' }, { corners: 'cornerLoops' }];
 
 /**
  * The corner of a tile's level-k ancestor that the tile's corner is, for
@@ -197,8 +197,8 @@ describe('a corner step', () => {
   it('leaves no ring and no removable orbit at the end', () => {
     for (const opts of MODES) for (const [rule, combo, top] of CASES) for (const full of fullStates(rule, combo, top)) {
       const end = reduceAll(full, opts).state;
-      expect(rings(end, { joins: opts.corners === 'rings' }).length).toBe(0);
-      expect(cornerStep(end, { joins: opts.corners === 'rings' })).toBeNull();
+      expect(rings(end, { joins: opts.corners === 'cornerLoops' }).length).toBe(0);
+      expect(cornerStep(end, { joins: opts.corners === 'cornerLoops' })).toBeNull();
       expect(removableOrbits(end)).toBe(0);
     }
   });
@@ -229,7 +229,7 @@ describe('a corner step', () => {
 
   it('with joins the order matters: 023468 · 110000001 ends with 46 crossings depoking first and 38, 54 and 50 at levels 2 to 4 with corner steps first', () => {
     const full = fullStates('023468', '110000001', 4);
-    expect([2, 3, 4].map((n) => crossings(reduceAll(full[n], { corners: 'rings' }).state))).toEqual([46, 46, 46]);
+    expect([2, 3, 4].map((n) => crossings(reduceAll(full[n], { corners: 'cornerLoops' }).state))).toEqual([46, 46, 46]);
     expect([2, 3, 4].map((n) => crossings(cornersFirst(full[n], true)))).toEqual([38, 54, 50]);
   });
 
@@ -325,7 +325,7 @@ describe('the interface', () => {
     const plain = depokedLevels([0, 2, 3, 4, 6, 8], '110000001'), full = fullStates('023468', '110000001', 4);
     for (let n = 0; n <= 4; n++) expect(sameState(plain.state(n), depokeAll(full[n]).state)).toBe(true);
     expect(plain.build(4).some((s: WholeStep) => isCornerStep(s))).toBe(false);
-    expect(depokedLevels([0, 2, 3, 4, 6, 8], '110000001', { corners: 'rings' })).not.toBe(plain);
+    expect(depokedLevels([0, 2, 3, 4, 6, 8], '110000001', { corners: 'cornerLoops' })).not.toBe(plain);
   });
 
   it('inspectCorner lists each configuration of a corner with the arcs of its three metatiles, and the circles are what a circles-only step removes', () => {
