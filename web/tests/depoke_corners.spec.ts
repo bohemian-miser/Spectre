@@ -321,12 +321,15 @@ for (const width of WIDTHS) {
         await settled(page);
         const box = (await page.getByTestId('mx-canvas').boundingBox())!;
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-        let level = 0;
         const found: string[] = [];
         for (let L = 1; L <= 7; L++) for (const t of [0.25, 0.75]) {
-          await page.mouse.wheel(0, (L + t - level) / WHEEL);
-          level = L + t;
-          await settled(page);
+          // a wheel turned before the board takes it is lost: turn it again by what is left
+          for (let k = 0; k < 3; k++) {
+            const level = await page.evaluate(() => { const h = (window as never as { __metaExplorer: Hook }).__metaExplorer; return h.level + h.t; });
+            if (Math.abs(level - (L + t)) < 1e-6) break;
+            await page.mouse.wheel(0, (L + t - level) / WHEEL);
+            await settled(page);
+          }
           const r = await looseEnds(page, 'lines');
           console.log(`${query} level ${r.level.toFixed(3)}: ${r.ends} segment ends, ${r.loose.length} loose`);
           expect(Math.abs(r.level - (L + t))).toBeLessThan(1e-3);
