@@ -168,7 +168,7 @@ export default function ProofPage(): JSX.Element {
         <p className="pf-lead">Two that stay in the reduced metatiles.</p>
         <div className="pf-grid3">
           <Clip got={got} name="kept" t0={t0} label="A corner circle at only some configurations" link={{ page: 'depoke.html', q: `${L012}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `Closes at ${f.closes}, not at ${f.open}: kept. 01234568 · 400420040, level ${f.level}.`} />
-          <Clip got={got} name="corner-loop" t0={t0} label="A corner-loop" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `A corner-loop, ${f.config}: taken off, the result depends on the order, so it is kept. 023468 · 110000001, level ${f.level}.`} />
+          <Clip got={got} name="corner-loop" t0={t0} label="A corner-loop" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `A corner-loop, ${f.config}: a poke round a vertex. Not a circuit: the strand goes on into the third supertile. 023468 · 110000001, level ${f.level}.`} />
         </div>
       </Section>
 

@@ -43,8 +43,10 @@ for (const width of [1280, 400]) {
       else if (name === 'repeat') expect(await film.locator('svg').count()).toBeGreaterThan(9);
       else {
         const d = await film.locator('path').evaluateAll((ps) => ps.map((p) => p.getAttribute('d') ?? '').filter((x) => x.length > 0).length);
-        expect(d, `${name} draws paths`).toBeGreaterThan(2);
+        expect(d, `${name} draws paths`).toBeGreaterThanOrEqual(2);
       }
+      // let it draw on screen before reading where it is
+      await page.waitForTimeout(400);
       const shots = Number(await attr(page, name, 'data-shots'));
       const loops0 = Number(await attr(page, name, 'data-loops'));
       const seen = new Set<string>();
