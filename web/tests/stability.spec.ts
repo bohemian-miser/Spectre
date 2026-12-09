@@ -44,7 +44,7 @@ for (const width of [1280, 400]) {
     expect(await shown(page)).toEqual(want({}));
 
     // each sort key, both ways
-    for (const key of ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'infinite', 'commute'] as const) {
+    for (const key of ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'loopsAbove0', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'infinite', 'commute'] as const) {
       await page.getByTestId(`st-sort-${key}`).click();
       const t = page.getByTestId('st-table');
       const first = await t.getAttribute('data-desc') === 'true';
@@ -75,6 +75,22 @@ for (const width of [1280, 400]) {
     await page.getByTestId('st-filter-combo').fill('0001');
     expect(await shown(page)).toEqual(want({ ...sorted, text: '0001' }));
     await page.getByTestId('st-filter-combo').fill('');
+
+    // any combination of a packed rule can be looked up: one that is listed agrees with its row, one that is not is found too
+    for (const r of index.rules.filter((x) => x.packed)) {
+      const listed = all.find((x) => x.rule === r.rule && x.L0 !== null)!;
+      const box = page.locator(`[data-testid="st-lookup"][data-rule="${r.rule}"]`);
+      await box.getByTestId('st-lookup-combo').fill(listed.combo);
+      await expect(box.getByTestId('st-lookup-found')).toHaveAttribute('data-l0', String(listed.L0));
+      await expect(box.getByTestId('st-lookup-found')).toHaveAttribute('data-p', String(listed.p));
+      const other = [...listed.combo].reverse().join('');
+      await box.getByTestId('st-lookup-combo').fill(other);
+      await expect(box.getByTestId('st-lookup-found')).toBeVisible();
+      await page.screenshot({ path: `${OUT}-${width}-lookup.png`, fullPage: false });
+      await box.getByTestId('st-lookup-combo').fill('12');
+      await expect(box.getByTestId('st-lookup-found')).toHaveCount(0);
+      await box.getByTestId('st-lookup-combo').fill('');
+    }
 
     // a rule clicked in the summary filters the table
     await page.locator('[data-testid="st-rule"] button').first().click();

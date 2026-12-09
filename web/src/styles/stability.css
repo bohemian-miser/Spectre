@@ -27,3 +27,7 @@
 .st-obl .is-met { color: var(--accent); }
 .st-obl .is-open { color: var(--muted); opacity: 0.7; }
 .st-obl .is-bad, td.is-bad { color: var(--danger); }
+.st-lookup { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.st-lookup input { font: inherit; }
+.st-lookup__found { font-variant-numeric: tabular-nums; }
+.st-lookup__found a { margin-left: 6px; }

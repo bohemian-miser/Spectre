@@ -1,0 +1,61 @@
+{
+ "rule": "01234568",
+ "total": 1953125,
+ "swept": 1953125,
+ "listed": 8359,
+ "level": 30,
+ "crossings": 200000,
+ "full": 1000000,
+ "commuteEvery": 500,
+ "outcomes": {
+  "stable": 1953125,
+  "unstable": 0,
+  "undecided": 0
+ },
+ "periods": {
+  "0,2": 3,
+  "2,2": 847462,
+  "1,2": 130113,
+  "1,1": 7058,
+  "3,2": 650901,
+  "4,2": 245016,
+  "5,2": 62140,
+  "6,2": 3975,
+  "2,1": 5498,
+  "7,2": 477,
+  "3,1": 481,
+  "4,1": 1
+ },
+ "cornerLoops": 1953125,
+ "cornerLoopsAbove0": 1953125,
+ "cornerLoopsOnly0": 0,
+ "cornerLoopsInCycle": 1953125,
+ "commuteChecked": 3907,
+ "commuteFailed": 0,
+ "orderDiffers": 0,
+ "verify": {
+  "pass": 1787588,
+  "neighbour": 165537,
+  "fail": 0
+ },
+ "infinite": {
+  "yes": 1953125,
+  "no": 0,
+  "open": 0
+ },
+ "packed": true,
+ "record": 16,
+ "counts": [
+  5,
+  5,
+  5,
+  5,
+  5,
+  5,
+  5,
+  5,
+  5
+ ],
+ "chunks": 25,
+ "layout": "src/pages/stability/packed.ts"
+}
