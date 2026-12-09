@@ -69,7 +69,7 @@ function Thumb({ shape }: { shape: Float32Array }): JSX.Element {
   return <canvas ref={ref} className="cv-thumb__shape" style={{ width: 84, height: 84 }} />;
 }
 
-export default function CircuitPage(): JSX.Element {
+export default function CircuitPage(props: { embed?: boolean }): JSX.Element {
   const ref = useMemo(() => readCircuit(window.location.search), []);
   const [steps, setSteps] = useState<StepView[]>([]);
   const [tiles, setTiles] = useState<string | null | undefined>(undefined);
@@ -324,6 +324,17 @@ export default function CircuitPage(): JSX.Element {
   const tested = steps.some((d) => d.strong !== null);
   const back = `${import.meta.env.BASE_URL}depoke.html?rule=${ref.rule.join('')}&combo=${ref.combo}`;
   const fullAt = Array.isArray(full) ? fullFrom(full) : null;
+
+  if (props.embed) {
+    return (
+      <div className="cv-embed">
+        <canvas ref={canvasRef} className="cv-board" data-testid="cv-board" data-steps={steps.length} />
+        <span className="cv-embed-note" data-testid="cv-level" data-level={last?.low ?? ''} data-high={last?.high ?? ''}>
+          {error ?? (last ? `${levelsName(last)} · ${num(last.lines)} lines${busy ? ' · expanding…' : last.high < 0 ? '' : ' · zoom in to expand'}` : '…')}
+        </span>
+      </div>
+    );
+  }
 
   return (
     <div className="cl-page cv-page">

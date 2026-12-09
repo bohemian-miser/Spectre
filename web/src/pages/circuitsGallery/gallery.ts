@@ -31,6 +31,12 @@ import type { Circuit, CircuitParts } from '../../lib/hierarchy/tileCount';
 import type { State } from '../period/period';
 import { linesOf } from '../attractors/data';
 import { coarseWithin } from '../foundations/drawings';
+import { SAME_SHAPE } from './groups';
+import { hausdorff, normalised, sampleClosed } from '../../lib/hierarchy/shapeCompare';
+import { CircuitExpansion, type CircuitRef } from '../../lib/hierarchy/expandCircuit';
+import { chainNode, chainOf, childOf, type ChainSpec, type Node } from '../metaExplorer/address';
+import { cycleFrom } from '../metaExplorer/view/circuitName';
+import type { StrandSource } from '../metaExplorer/follow';
 import { CircuitShapes, type BornCircuit } from '../shapes/circuitShapes';
 
 const CIRCLES = { corners: 'circles' } as const;
@@ -76,6 +82,8 @@ export interface Shape {
   readonly h: number;
   readonly pts: readonly number[];
   readonly first: { readonly path: readonly (readonly [string, number])[]; readonly chord: readonly [number, number, number, number] };
+  /** One line of a circuit of this count in the reduced build, for circuit.html (`findRef`); absent when none was found. */
+  readonly ref?: Omit<CircuitRef, 'rule' | 'combo'>;
 }
 
 export interface ComboGallery {
@@ -93,6 +101,8 @@ export interface ComboGallery {
   readonly metatiles: readonly Metatile[];
   /** By tile count. */
   readonly shapes: Readonly<Record<string, Shape>>;
+  /** Drawn counts whose outlines are near (`nearShapes`). */
+  readonly near?: readonly (readonly [string, string, number])[];
 }
 
 const whereOf = (c: { kind: Kind; type: HexType; across?: Circuit['across']; round?: Circuit['round'] }): string =>
@@ -273,3 +283,109 @@ export function drawShapes(g: ComboGallery, opts: { maxLevel: number; budget?: n
   return found;
 }
 
+
+/** Points per outline when outlines are compared. */
+const OUTLINE = 72;
+
+/** A drawing's outline: `OUTLINE` points evenly spaced along it, centred and scaled to unit root-mean-square radius (`shapeCompare.ts`). */
+export function outlineOf(sh: Shape): Float64Array {
+  const p = sh.pts, n = p.length / 2, c: number[] = [];
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; c.push(p[2 * i], p[2 * i + 1], p[2 * i], p[2 * i + 1], p[2 * j], p[2 * j + 1], p[2 * j], p[2 * j + 1]); }
+  return normalised(sampleClosed(c, OUTLINE));
+}
+
+function turned(a: Float64Array, t: number, flip: boolean): Float64Array {
+  const c = Math.cos(t), s = Math.sin(t), o = new Float64Array(a.length);
+  for (let i = 0; i < a.length; i += 2) { const x = a[i], y = flip ? -a[i + 1] : a[i + 1]; o[i] = c * x - s * y; o[i + 1] = s * x + c * y; }
+  return o;
+}
+
+/** How far apart two outlines are whatever their size, turning and mirroring: the least Hausdorff distance over turns (every 3°, then to ¼°) and both hands. */
+export function outlineDistance(a: Float64Array, b: Float64Array): number {
+  let best = Infinity, bt = 0, bf = false;
+  for (const f of [false, true]) {
+    for (let k = 0; k < 120; k++) {
+      const t = (k * Math.PI) / 60, h = hausdorff(turned(a, t, f), b);
+      if (h < best) { best = h; bt = t; bf = f; }
+    }
+  }
+  for (let k = -12; k <= 12; k++) best = Math.min(best, hausdorff(turned(a, bt + (k * Math.PI) / 720, bf), b));
+  return best;
+}
+
+/** Pairs of drawn counts whose outlines are closer than `within`, with their distance. */
+export function nearShapes(shapes: Readonly<Record<string, Shape>>, within = 2 * SAME_SHAPE): [string, string, number][] {
+  const counts = Object.keys(shapes), outs = counts.map((n) => outlineOf(shapes[n]));
+  const out: [string, string, number][] = [];
+  for (let i = 0; i < counts.length; i++) for (let j = i + 1; j < counts.length; j++) {
+    const d = outlineDistance(outs[i], outs[j]);
+    if (d < within) out.push([counts[i], counts[j], Math.round(d * 1e4) / 1e4]);
+  }
+  return out;
+}
+
+/** The levels' lines walked, in the reduced build, along a chain. */
+function walker(rule: readonly number[], combo: string, spec: ChainSpec): { src: StrandSource; chain: ReturnType<typeof chainOf> } {
+  const chain = chainOf(spec), stack = new DepokedLevels(rule, combo, CIRCLES);
+  return {
+    chain,
+    src: { chain, borders: { state: (l: number) => stack.state(l), composition: () => { throw new Error('not read'); } } as unknown as StrandSource['borders'], lines: () => { throw new Error('not read'); } },
+  };
+}
+
+/**
+ * A line of a circuit closing at `level` with `tiles` tiles, in the reduced
+ * build along the default chain: the lines of the level below under the
+ * chain's supertile two levels up, each walked until it closes, the first
+ * whose circuit has that many tiles. Null if none there.
+ */
+export function findRef(ruleText: string, combo: string, level: number, tiles: string, most = 400): Omit<CircuitRef, 'rule' | 'combo'> | null {
+  const rule = [...ruleText].map(Number), spec: ChainSpec = { leaf: 'Delta', links: [], seed: 7 };
+  const { chain, src } = walker(rule, combo, spec);
+  const below = level - 1;
+  for (const up of [2, 3]) {
+    let nodes: Node[] = [chainNode(chain, below + up)];
+    for (let l = below + up; l > below; l--) nodes = nodes.flatMap((n) => Array.from({ length: 8 }, (_, s) => childOf(chain, l, n, s)).filter((c): c is Node => c !== null));
+    const seen = new Set<string>();
+    for (const node of nodes) {
+      const mate = (src.borders.state(below) as State)[node.type].mate;
+      for (let a = 0; a < mate.length; a++) {
+        if (mate[a] < a) continue;
+        const key = `${node.up.map((x) => x.slot).join('.')}:${a}`;
+        if (seen.has(key)) continue;
+        const cycle = cycleFrom(src, { level: below, node, a, b: mate[a] }, most);
+        if (!cycle) continue;
+        for (const l of cycle) seen.add(`${l.node.up.map((x) => x.slot).join('.')}:${Math.min(l.a, l.b)}`);
+        const ref = { chain: spec, level: below, node: node.up.map((x) => x.slot), a, corners: 'circles' as const };
+        try {
+          const t = new CircuitExpansion({ rule, combo, ...ref }).tiles();
+          if (t !== null && String(t) === tiles) return ref;
+        } catch {
+          // a line whose walk leaves the chain's reach
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** The level each count first closes at in a gallery. */
+function levelsOf(g: ComboGallery): Map<string, number> {
+  const out = new Map<string, number>();
+  const put = (n: string, l: number): void => { if (!out.has(n) || out.get(n)! > l) out.set(n, l); };
+  for (const c of g.classes) { put(c.counts[0], c.first); put(c.counts[1], c.first + g.p); }
+  // a class's own level first; a one-off's where no class has its count
+  for (const o of g.oneOffs) if (!out.has(o.tiles)) put(o.tiles, o.level);
+  return out;
+}
+
+/** The drawings with a line of each in the reduced build (`findRef`), for counts whose circuits close at or below `maxLevel`. */
+export function withRefs(g: ComboGallery, shapes: Readonly<Record<string, Shape>>, maxLevel = 6): Record<string, Shape> {
+  const levels = levelsOf(g), out: Record<string, Shape> = {};
+  for (const [n, sh] of Object.entries(shapes)) {
+    const level = levels.get(n);
+    const ref = level !== undefined && level >= 1 && level <= maxLevel ? findRef(g.rule, g.combo, level, n) : null;
+    out[n] = ref ? { ...sh, ref } : sh;
+  }
+  return out;
+}

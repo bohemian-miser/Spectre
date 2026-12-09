@@ -31,7 +31,7 @@ import { next, type Line, type StrandSource } from '../../pages/metaExplorer/fol
 import { IDENTITY, SQRT3_2, compose as composeMotion, crossingOn, edgeEnds, fx, fy, inwardNormal, mod6, type Motion } from '../../pages/metaExplorer/lattice';
 import { clusterShape, handAt, simInverse, type Sim } from '../../pages/metaExplorer/shape';
 import { lineShape, sidesApart } from '../../pages/metaExplorer/curves';
-import { depokedLevels, depokedLines, type DepokedLevels } from './depoke';
+import { depokedLevels, depokedLines, type DepokedLevels, type ReduceOptions } from './depoke';
 import { depokedTiles, NeighbourDependent } from './tileCount';
 import { Depoked } from './depokedLevels';
 import { Borders } from './borders';
@@ -50,6 +50,8 @@ export interface CircuitRef {
   readonly level: number;
   readonly node: readonly number[];
   readonly a: number;
+  /** The reduction the levels are built with: `circles` takes whole corner circles off too (`depoke.ts`). */
+  readonly corners?: 'circles';
 }
 
 /** The node at a level named by its slots up to the chain. */
@@ -113,13 +115,15 @@ export class CircuitExpansion {
   private readonly base: State;
   private readonly placer: Placer;
   private readonly full = new Map<HexType, Int32Array>();
+  private readonly opts: ReduceOptions;
 
   constructor(readonly ref: CircuitRef) {
     const chain0 = chainOf(ref.chain);
     const start = nodeFromSlots(chain0, ref.level, ref.node);
     this.chain = chainThrough(chain0, ref.level, start);
-    this.stack = depokedLevels(ref.rule, ref.combo);
-    this.depoked = new Depoked(ref.rule, ref.combo);
+    this.opts = ref.corners ? { corners: ref.corners } : {};
+    this.stack = depokedLevels(ref.rule, ref.combo, this.opts);
+    this.depoked = new Depoked(ref.rule, ref.combo, null, Infinity, -1, this.opts);
     this.base = baseState([...ref.rule], [...ref.combo].map(Number));
     this.top = ref.level;
     const state = this.stack.state(ref.level);
@@ -156,7 +160,7 @@ export class CircuitExpansion {
     const l = p.line;
     if (p.level > 0) return firstChild(this.depoked, l, this.chain, this.composition(l.level - 1, l.node.type));
     let at = this.full.get(l.node.type);
-    if (!at) this.full.set(l.node.type, (at = depokedLines(this.ref.rule, this.ref.combo, 0, l.node.type).at));
+    if (!at) this.full.set(l.node.type, (at = depokedLines(this.ref.rule, this.ref.combo, 0, l.node.type, this.opts).at));
     const a = at[l.a];
     return { level: 0, node: l.node, a, b: this.base[l.node.type].mate[a] };
   }
@@ -212,7 +216,7 @@ export class CircuitExpansion {
   pieceTiles(p: Piece): bigint | null {
     if (p.level < 0) return 1n;
     try {
-      return depokedTiles(this.ref.rule, this.ref.combo, p.level)[p.line.node.type][p.line.a];
+      return depokedTiles(this.ref.rule, this.ref.combo, p.level, this.opts)[p.line.node.type][p.line.a];
     } catch (e) {
       if (e instanceof NeighbourDependent) return null;
       throw e;

@@ -22,6 +22,7 @@ export function circuitSearch(ref: CircuitRef): string {
   q.set('level', String(ref.level));
   q.set('node', ref.node.join('.'));
   q.set('a', String(ref.a));
+  if (ref.corners) q.set('corners', ref.corners);
   return q.toString();
 }
 
@@ -43,5 +44,5 @@ export function readCircuit(search: string): CircuitRef | null {
     if (whole(slot) === null || !isType(parent)) return null;
     links.push({ slot: Number(slot), parent });
   }
-  return { rule: [...rule].map(Number), combo, chain: { leaf, links, seed }, level, node: node ? node.split('.').map(Number) : [], a };
+  return { rule: [...rule].map(Number), combo, chain: { leaf, links, seed }, level, node: node ? node.split('.').map(Number) : [], a, ...(q.get('corners') === 'circles' && { corners: 'circles' as const }) };
 }

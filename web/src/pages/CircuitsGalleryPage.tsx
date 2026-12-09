@@ -12,6 +12,8 @@ import type { TileTypeId } from '../core';
 import { loadIndex, parseQuery, type AttractorIndex } from './attractors/data';
 import { CircuitDrawing, FormDrawing } from './circuitsGallery/draw';
 import type { ComboGallery, FormPiece, Kind, Shape } from './circuitsGallery/gallery';
+import { shapeGroups } from './circuitsGallery/groups';
+import { circuitHref } from './circuit/circuitUrl';
 import type { FromGalleryWorker, ToGalleryWorker } from './circuitsGallery/gallery.worker';
 import { explorerCircuitHref } from './shapes/explorerLink';
 import '../styles/buildup.css';
@@ -73,25 +75,38 @@ function itemsOf(n: number, g: ComboGallery, j: number, oneOffs: boolean): Item[
 
 const cmpBig = (a: string, b: string): number => { const x = BigInt(a), y = BigInt(b); return x < y ? -1 : x > y ? 1 : 0; };
 
-/** Classes of one attractor drawn as one shape: the same tile count gives the same drawing (one per count, `gallery.ts`), and a one-off is never grouped with a class. */
+/**
+ * Classes of one attractor drawn as one shape, whatever closes them: a tile
+ * count has one drawing (`gallery.ts`), and counts whose outlines match up
+ * to size, turning and mirroring (`shapeGroups`) are one shape. A one-off
+ * is never grouped with a class.
+ */
 interface Card {
   readonly key: string;
   readonly n: number;
+  /** The largest count, whose drawing the card shows. */
   readonly tiles: string;
+  /** Every count, least first. */
+  readonly counts: readonly string[];
   readonly oneOff: boolean;
   /** In cycle order. */
   readonly items: readonly Item[];
   readonly level: number;
 }
 
-function cardsOf(items: readonly Item[], shapes: Readonly<Record<string, Shape>>): Card[] {
+function cardsOf(items: readonly Item[], shapes: Readonly<Record<string, Shape>>, near: readonly (readonly [string, string, number])[]): Card[] {
+  const drawn = [...new Set(items.map((it) => it.tiles))].filter((n) => shapes[n]);
+  const group = shapeGroups(drawn, near);
   const by = new Map<string, Item[]>();
   for (const it of items) {
-    // the drawing is the shape compared; an undrawn count keeps its classes together by count alone
-    const key = `${it.oneOff ? 'o' : 'c'}|${it.tiles}|${shapes[it.tiles] ? 'drawn' : 'undrawn'}`;
+    // an undrawn count keeps its classes together by count alone
+    const key = `${it.oneOff ? 'o' : 'c'}|${group.get(it.tiles) ?? `undrawn ${it.tiles}`}`;
     (by.get(key) ?? by.set(key, []).get(key)!).push(it);
   }
-  return [...by.values()].map((its) => ({ key: its[0].key, n: its[0].n, tiles: its[0].tiles, oneOff: its[0].oneOff, items: its, level: Math.min(...its.map((x) => x.level)) }));
+  return [...by.values()].map((its) => {
+    const counts = [...new Set(its.map((x) => x.tiles))].sort(cmpBig);
+    return { key: its[0].key, n: its[0].n, tiles: counts[counts.length - 1], counts, oneOff: its[0].oneOff, items: its, level: Math.min(...its.map((x) => x.level)) };
+  });
 }
 
 function sorted(cards: Card[], sort: Sort): Card[] {
@@ -120,22 +135,22 @@ function Lazy(props: { children: () => JSX.Element; size: number; className?: st
 function Members(props: { items: readonly Item[] }): JSX.Element {
   return (
     <ul className="cg-members" data-testid="cg-members">
-      {props.items.map((x) => <li key={x.key}><span className="mono">{x.where || x.type}</span> <span className="cg-muted">{KIND[x.kind]}, level {x.level}</span></li>)}
+      {props.items.map((x) => <li key={x.key}><span className="mono">{x.where || x.type}</span> <span className="cg-muted">{KIND[x.kind]}, {big(x.tiles)} tiles, level {x.level}</span></li>)}
     </ul>
   );
 }
 
 function Tile(props: { card: Card; g: ComboGallery; shapes: Readonly<Record<string, Shape>>; missing: string; onOpen: () => void }): JSX.Element {
   const { card, g } = props;
-  const item = card.items[0], copies = card.items.length;
+  const item = card.items.find((x) => x.tiles === card.tiles) ?? card.items[0], copies = card.items.length;
   const [listed, setListed] = useState(false);
   const levels = [...new Set(card.items.map((x) => x.level))].sort((a, b) => a - b);
   return (
-    <article className={`cg-tile${card.oneOff ? ' is-oneoff' : ''}`} data-testid="cg-tile" data-n={card.n} data-tiles={card.tiles} data-level={card.level} data-copies={copies} data-oneoff={card.oneOff ? 1 : 0}>
+    <article className={`cg-tile${card.oneOff ? ' is-oneoff' : ''}`} data-testid="cg-tile" data-n={card.n} data-tiles={card.tiles} data-counts={card.counts.join(' ')} data-level={card.level} data-copies={copies} data-oneoff={card.oneOff ? 1 : 0}>
       <button type="button" className="cg-open" onClick={props.onOpen} data-testid="cg-open">
         <Lazy size={84}>{() => <CircuitDrawing shape={props.shapes[card.tiles]} size={84} missing={props.missing} />}</Lazy>
         <span className="cg-text">
-          <span className="cg-head"><strong>{big(card.tiles)}</strong> tiles{copies > 1 && <b className="cg-copies" data-testid="cg-copies"> ×{copies}</b>}</span>
+          <span className="cg-head"><strong>{card.counts.map(big).join(', ')}</strong> tiles{copies > 1 && <b className="cg-copies" data-testid="cg-copies"> ×{copies}</b>}</span>
           <span>level {levels.join(', ')} · {label(card.n)}</span>
           <span className="cg-muted">{kindsOf(card.items)}</span>
           {copies === 1 && <span className="cg-muted cg-where">{item.where || item.type}</span>}
@@ -192,6 +207,9 @@ function Big(props: { item: Item; members: readonly Item[]; g: ComboGallery; sha
             <button type="button" aria-pressed={props.up} onClick={() => props.onStep(true)} data-testid="cg-step-1">level {cls.first + g.p} · {big(cls.counts[1])}</button>
           </div>
         )}
+        {shape?.ref && (
+          <iframe className="cg-mini" title="The circuit's lines, taken down a level as you zoom in" src={`${circuitHref(base, { rule: [...g.rule].map(Number), combo: g.combo, ...shape.ref })}&embed=1`} style={{ width: size, height: Math.round(size * 0.75) }} data-testid="cg-mini" />
+        )}
         <div className="cg-big-pics">
           <CircuitDrawing shape={shape} size={size} missing={props.missing} />
           <FormDrawing form={item.form} metatiles={g.metatiles} size={Math.min(260, size)} frame="all" />
@@ -207,6 +225,7 @@ function Big(props: { item: Item; members: readonly Item[]; g: ComboGallery; sha
         </dl>
         <nav className="cg-links">
           {explorer && <a href={explorer} data-testid="cg-explorer">Open in Explorer</a>}
+          {shape?.ref && <a href={circuitHref(base, { rule: [...g.rule].map(Number), combo: g.combo, ...shape.ref })} data-testid="cg-circuit-link">Open in Circuit</a>}
           <a href={`${base}attractors.html#a${item.n}`}>Attractor {label(item.n)}</a>
           <a href={`${base}stability.html?${new URLSearchParams({ rule: g.rule, combo: g.combo })}`}>Stability</a>
         </nav>
@@ -223,6 +242,7 @@ interface Custom {
   readonly level: number;
   readonly done: boolean;
   readonly error: string | null;
+  readonly near?: readonly (readonly [string, string, number])[];
 }
 
 function useCustom(text: string, index: AttractorIndex | null): { custom: Custom | null; note: string | null } {
@@ -256,7 +276,7 @@ function useCustom(text: string, index: AttractorIndex | null): { custom: Custom
         if (!c) return c;
         if ('error' in m) return { ...c, error: m.error, done: true };
         if ('gallery' in m) return { ...c, gallery: m.gallery };
-        if ('done' in m) return { ...c, done: true, level: m.level };
+        if ('done' in m) return { ...c, done: true, level: m.level, shapes: m.shapes, near: m.near };
         return { ...c, shapes: { ...c.shapes, ...m.shapes }, level: m.level };
       });
       if ('done' in m || 'error' in m) w.terminate();
@@ -304,7 +324,8 @@ export default function CircuitsGalleryPage(): JSX.Element {
         const shapes = own ? custom!.shapes : g?.shapes ?? {};
         const missing = own && !custom!.done ? 'drawing…' : own ? `above level ${custom!.level}` : '';
         const items = g ? itemsOf(a.n, g, j, view.oneOffs) : [];
-        return { a, g, own: !!own, shapes, missing, items, cards: sorted(cardsOf(items, shapes), view.sort) };
+        const near = (own ? custom!.near : g?.near) ?? [];
+        return { a, g, own: !!own, shapes, missing, items, cards: sorted(cardsOf(items, shapes, near), view.sort) };
       });
   }, [index, file, view, custom, customN, j]);
   const classes = sections.reduce((s, x) => s + x.items.filter((it) => !it.oneOff).length, 0);

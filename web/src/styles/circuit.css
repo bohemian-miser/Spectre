@@ -15,3 +15,7 @@
 .cv-thumbs { display: flex; gap: 8px; margin: 0; padding: 0 0 4px; list-style: none; overflow-x: auto; }
 .cv-thumb { display: grid; justify-items: center; flex: none; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); font: 11px/1.5 var(--mono); }
 .cv-thumb[data-strong='true'] b { color: var(--accent); }
+/* embedded (circuit.html?embed=1): the board fills the frame */
+.cv-embed { position: fixed; inset: 0; background: var(--panel); }
+.cv-embed .cv-board { width: 100%; height: 100%; min-height: 0; border: 0; border-radius: 0; }
+.cv-embed-note { position: absolute; left: 6px; bottom: 4px; font: 11px/1.4 var(--mono); color: var(--muted); background: color-mix(in srgb, var(--panel) 80%, transparent); padding: 0 4px; pointer-events: none; }
