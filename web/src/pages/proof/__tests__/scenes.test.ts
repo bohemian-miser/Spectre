@@ -7,6 +7,7 @@ import { offsetsOf } from '../../depoke/model';
 import { filmMs, type Film } from '../film';
 import { slowed } from '../film';
 import { depokeStep } from '../../../lib/hierarchy/depoke';
+import { cornerClasses, configName } from '../../../lib/hierarchy/corners';
 import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, vertexFilm } from '../scenes';
 
 const C258 = { rule: [2, 5, 8], combo: '001010110' };
@@ -47,6 +48,17 @@ describe('proof films', () => {
       expect(Math.hypot(got[0] - cl.to[2 * v], got[1] - cl.to[2 * v + 1])).toBeLessThan(1e-9);
       expect(o[J] + k).toBeLessThan(hi.mate.length);
     }));
+  });
+
+  it('shows every configuration of the corner circle\'s class, each in place, its tiles filled', () => {
+    const c = cornerFilm(C023, 2);
+    const cls = cornerClasses().find((k) => k.configs.some((g) => configName(g) === c.configs[0]))!;
+    expect(c.configs).toEqual(cls.configs.map(configName));
+    // nothing slides until the arcs go: every shot before it is still or a cross-fade
+    const before = c.shots.filter((s) => !s.note?.includes('taken off'));
+    for (const s of before) for (const it of s.items) expect(it.to).toBeUndefined();
+    for (const s of c.shots) expect(s.items.filter((it) => it.ink === 'hex').every((it) => it.fill)).toBe(true);
+    expect(c.shots.flatMap((s) => s.items).some((it) => it.ink === 'dim')).toBe(false);
   });
 
   it('builds every film from the library', () => {

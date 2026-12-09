@@ -435,23 +435,38 @@ function cornerStepAt(c: Combo, level: number): { before: State; its: Record<Hex
   return { before, its: Object.fromEntries(HEX_TYPES.map((T) => [T, steps[T][k]])) as Record<HexType, DepokeIteration> };
 }
 
-/** Every configuration of the class of the first circle a corner step takes off, its arcs lit; then the arcs go. `most` configurations at most. */
-export function cornerFilm(c: Combo, level: number, most = 4): Film & { configs: string[] } {
+/** A configuration's three metatiles round their vertex, filled with their types' colours, the case's arcs lit. */
+function assembled(at: { before: State }, cs: CornerCase): Item[] {
+  const { maps } = vertexMaps(cs.config), states = cs.config.map((y) => at.before[y.type]), lines = caseLines(states, cs);
+  return cs.config.flatMap((y, i) => [{ ...hexItem(maps[i]), fill: tileColor(y.type) }, ...metaItems(states[i], maps[i], (low) => (lines[i].has(low) ? 'lit' : null))]);
+}
+
+/** The items faded from `a` to `b` over a shot. */
+const faded = (items: readonly Item[], a: number, b: number): Item[] => items.map((it) => ({ ...it, fade: [a, b] as const }));
+
+/** Every configuration of the class of the first circle a corner step takes off, each round its vertex with its arcs lit, one after another; then the arcs go. */
+export function cornerFilm(c: Combo, level: number, holdMs = 4200): Film & { configs: string[] } {
   const at = cornerStepAt(c, level);
   if (!at) throw new Error(`${name(c)} ${levelName(level)}: no corner step`);
-  const first = HEX_TYPES.flatMap((T) => at.its[T].corners ?? [])[0];
+  // the class of the first corner taken off, and what each of its configurations has at the ring
+  const T0 = HEX_TYPES.find((T) => at.its[T].corners?.length)!, c0 = at.its[T0].corners![0].corner;
+  const cls = cornerClasses().find((k) => k.corners.some((x) => x.type === T0 && x.corner === c0))!;
+  const mine = (T: HexType, corner: number): boolean => cls.corners.some((x) => x.type === T && x.corner === corner);
   const seen = new Map<string, CornerCase>();
-  for (const cs of first.cases) if (!seen.has(configName(cs.config))) seen.set(configName(cs.config), cs);
-  const cases = [...seen.values()].slice(0, most);
-  const shots: Omit<Shot, 'box'>[] = [];
-  for (const cs of cases) {
-    const states = cs.config.map((y) => at.before[y.type]), lines = caseLines(states, cs);
-    shots.push(...vertexShots(states, cs.config, (i, low) => (lines[i].has(low) ? 'lit' : null), configName(cs.config)));
-  }
+  for (const T of HEX_TYPES) for (const r of at.its[T].corners ?? []) if (mine(T, r.corner)) for (const cs of r.cases) if (!seen.has(configName(cs.config))) seen.set(configName(cs.config), cs);
+  const cases = cls.configs.map((g) => seen.get(configName(g))!);
+  // a configuration holds for a share of `holdMs`, from 500 to 1400 ms, and gives way to the next by a cross-fade
+  const each = Math.min(1400, Math.max(500, Math.round(holdMs / cases.length))), shots: Omit<Shot, 'box'>[] = [];
+  cases.forEach((cs, k) => {
+    const items = assembled(at, cs), note = configName(cs.config);
+    if (k > 0) shots.push({ ms: 450, items: [...faded(assembled(at, cases[k - 1]), 1, 0), ...faded(items, 0, 1)], note });
+    shots.push({ ms: each, items, note });
+  });
   // the arcs go: each metatile's step, at the first configuration
   const cs = cases[0], { maps } = vertexMaps(cs.config), lines = caseLines(cs.config.map((y) => at.before[y.type]), cs);
+  shots.push({ ms: 450, items: [...faded(assembled(at, cases[cases.length - 1]), 1, 0), ...faded(assembled(at, cs), 0, 1)], note: configName(cs.config) });
   const go = cs.config.flatMap((y, i) => stepItems(at.before[y.type], at.its[y.type], maps[i], lines[i], false).items);
-  const gone: Omit<Shot, 'box'> = { ms: 1300, items: [...maps.map((f) => hexItem(f)), ...go], note: 'closed at every configuration: taken off' };
+  const gone: Omit<Shot, 'box'> = { ms: 1300, items: [...cs.config.map((y, i) => ({ ...hexItem(maps[i]), fill: tileColor(y.type) })), ...go], note: 'closed at every configuration: taken off' };
   shots.push(gone, { ...hold({ ...gone, box: [0, 0, 1, 1] }, 900) });
   return { shots: framed(shots), configs: cases.map((x) => configName(x.config)) };
 }

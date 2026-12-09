@@ -74,6 +74,31 @@ test('depoke draws two rows of the counts its caption gives, runs forward throug
   expect(errors).toEqual([]);
 });
 
+test('corner circles: every configuration the caption lists, three filled metatiles round the vertex in each', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.clock.install();
+  await page.goto('proof.html');
+  const film = page.locator('[data-testid=pf-film][data-name="corner"]');
+  await expect(film).toBeVisible({ timeout: 300_000 });
+  await film.scrollIntoViewIfNeeded();
+  const clip = page.locator('[data-testid=pf-clip][data-name="corner"]');
+  const configs = (JSON.parse((await clip.getAttribute('data-facts'))!) as { configs: string[] }).configs;
+  await page.clock.pauseAt(Date.now() + 1000);
+  const ms = Number(await film.getAttribute('data-ms'));
+  const notes = new Set<string>();
+  for (let t = 0; t < ms; t += 100) {
+    const note = (await film.getByTestId('pf-note').textContent())!;
+    if (configs.includes(note) && (await film.locator('path[opacity]').count()) === 0) {
+      // held: one configuration, its three metatiles filled
+      expect(await film.locator('path[data-fill]').count(), note).toBe(3);
+      notes.add(note);
+    }
+    await page.clock.runFor(100);
+  }
+  expect([...notes].sort()).toEqual([...configs].sort());
+});
+
 for (const width of [1280, 400]) {
   test(`at ${width} px every animation renders and loops: depoke, corner circles, commutation, the three closings, kept circle, infinite and depends lines`, async ({ page }) => {
     test.setTimeout(900_000);
