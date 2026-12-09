@@ -78,6 +78,18 @@ export interface Circuit<C = bigint> {
   /** For `corners`: the configuration the circle goes round; `type` is its first type. */
   readonly round?: VertexConfig;
   readonly tiles: C;
+  /**
+   * The lines it is made of and the metatiles that hold them: for `inside`,
+   * child lines (`slot`) of the level below; otherwise lines of the
+   * metatiles as they are at the step that closes it (`state`).
+   */
+  readonly parts?: CircuitParts;
+}
+
+/** A circuit's lines, each by the type and border position of one end, in the metatiles of `state`. */
+export interface CircuitParts {
+  readonly state: State;
+  readonly lines: readonly { readonly type: HexType; readonly pos: number; readonly slot?: number }[];
 }
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {
@@ -140,7 +152,7 @@ export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, step
             const key = a < b ? `${a}|${b}` : `${b}|${a}`;
             if (seenTurns.has(key)) continue;
             seenTurns.add(key);
-            circuits.push({ kind: 'turns', type: T, across: { edge: r.edge, type: c.type, toEdge: c.edge }, tiles: ar.add(cur[T][p], turnTiles(c.type, c.edge, c.i)!) });
+            circuits.push({ kind: 'turns', type: T, across: { edge: r.edge, type: c.type, toEdge: c.edge }, tiles: ar.add(cur[T][p], turnTiles(c.type, c.edge, c.i)!), parts: { state: st, lines: [{ type: T, pos: p }, { type: c.type, pos: offs[c.type][c.edge] + c.i }] } });
             continue;
           }
           // the neighbour takes the turn in: by a join there, counted on its side; or, at the middle of a class
@@ -164,7 +176,7 @@ export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, step
           const key = c.config.map((y, i) => `${y.type}.${c.at[i][0]}`).join('|');
           if (seenCircles.has(key)) continue;
           seenCircles.add(key);
-          circuits.push({ kind: 'corners', type: c.config[0].type, round: c.config, tiles: c.config.reduce((a, y, i) => ar.add(a, cur[y.type][c.at[i][0]]), ar.zero) });
+          circuits.push({ kind: 'corners', type: c.config[0].type, round: c.config, tiles: c.config.reduce((a, y, i) => ar.add(a, cur[y.type][c.at[i][0]]), ar.zero), parts: { state: st, lines: c.config.map((y, i) => ({ type: y.type, pos: c.at[i][0] })) } });
         }
       }
     }
@@ -191,7 +203,7 @@ export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, step
       }
       for (let q = 0; q < n; q++) if (it.state.mate[q] < q) out[q] = out[it.state.mate[q]];
       next[T] = out;
-      for (const t of closedTiles) circuits.push({ kind: 'joins', type: T, tiles: t });
+      closedTiles.forEach((t, k) => circuits.push({ kind: 'joins', type: T, tiles: t, parts: { state: st, lines: it.closed[k].lines.map((pos) => ({ type: T, pos })) } }));
     }
     cur = next;
     st = s.state;
@@ -213,7 +225,7 @@ export function tilesComposed<C = bigint>(state: State, tiles: LineTiles<C>, ar:
       t[r.from] = t[r.to] = n;
     }
     out[T] = t;
-    for (const w of c.circuits) circuits.push({ kind: 'inside', type: T, tiles: w.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero) });
+    for (const w of c.circuits) circuits.push({ kind: 'inside', type: T, tiles: w.reduce((a, e) => ar.add(a, tiles[typeOf.get(e.slot)!][e.pos]), ar.zero), parts: { state, lines: w.map((e) => ({ type: typeOf.get(e.slot)!, pos: e.pos, slot: e.slot })) } });
   }
   return { state: next, tiles: out, circuits };
 }

@@ -1,0 +1,275 @@
+/**
+ * The circuits of one combination for the Circuits gallery: the circuit
+ * classes of the cycle its reduced metatiles fall into (`catalogue.ts`,
+ * in the order of `attractor-inventory.ts`), the one-off circuits closing
+ * before the cycle, each class's reduced-metatile form, and real drawings
+ * of the circuits from the renormalisation (`CircuitShapes`).
+ *
+ * The form is the metatiles that hold the circuit's lines as they are when
+ * it closes (`CircuitParts`): the children of the supertile it closes in,
+ * the three metatiles round the vertex of a corner circle, the two that
+ * meet across the edge of two turns, or the one metatile whose joins close
+ * it. They are glued edge to edge, same way round, as in the tiling.
+ *
+ * A drawing is a circuit of the renormalisation with the class's tile
+ * count, preferring one born in the class's type at its level. The
+ * renormalisation does not know the depoked classes, so classes with the
+ * same count in one combination get the same drawing; for every
+ * representative the circuits of the renormalisation with a class's count
+ * all have one shape (`circuits-gallery.ts` checks).
+ *
+ * Pure: no DOM. The page's worker and `circuit-classes/circuits-gallery.ts`
+ * both run it.
+ */
+import { childType, gluedPairs, type HexType } from '../../core';
+import { attractorOf } from '../../lib/hierarchy/attractor';
+import { Borders } from '../../lib/hierarchy/borders';
+import { catalogue, circuitsAt, classCount, type Catalogue } from '../../lib/hierarchy/catalogue';
+import { configName } from '../../lib/hierarchy/corners';
+import { DepokedLevels } from '../../lib/hierarchy/depoke';
+import type { Circuit, CircuitParts } from '../../lib/hierarchy/tileCount';
+import type { State } from '../period/period';
+import { linesOf } from '../attractors/data';
+import { coarseWithin } from '../foundations/drawings';
+import { CircuitShapes, type BornCircuit } from '../shapes/circuitShapes';
+
+const CIRCLES = { corners: 'circles' } as const;
+
+export type Kind = Circuit['kind'];
+
+/** A metatile: crossings per side and its lines as (side, crossing, side, crossing), as `drawMetatile` takes them. */
+export interface Metatile { readonly e: readonly number[]; readonly l: readonly number[] }
+
+/** One metatile of a form: index into `metatiles`, its placement (turned r sixths, then moved to cx, cy) and the lines of the circuit in it. */
+export type FormPiece = readonly [m: number, r: number, cx: number, cy: number, hi: readonly number[]];
+
+export interface ClassRow {
+  readonly kind: Kind;
+  readonly type: HexType;
+  /** The vertex configuration of a corner circle, the edges of two turns; '' otherwise. */
+  readonly where: string;
+  /** The state of the cycle it closes from. */
+  readonly step: number;
+  /** The level it first closes at; again every period. */
+  readonly first: number;
+  /** Tiles at first, first + p, first + 2p. */
+  readonly counts: readonly string[];
+  /** Per level, from the counts twelve periods up. */
+  readonly growth: number | null;
+  readonly form: readonly FormPiece[];
+}
+
+export interface OneOffRow {
+  readonly level: number;
+  readonly kind: Kind;
+  readonly type: HexType;
+  readonly where: string;
+  readonly tiles: string;
+  readonly form: readonly FormPiece[];
+}
+
+/** A circuit drawn: points scaled into 0..4095 over the larger side of its box, and where it is, for the Explorer. */
+export interface Shape {
+  readonly level: number;
+  readonly type: string;
+  readonly w: number;
+  readonly h: number;
+  readonly pts: readonly number[];
+  readonly first: { readonly path: readonly (readonly [string, number])[]; readonly chord: readonly [number, number, number, number] };
+}
+
+export interface ComboGallery {
+  readonly rule: string;
+  readonly combo: string;
+  /** The attractor's id (`attractor.ts`). */
+  readonly id: string;
+  readonly L0: number;
+  readonly p: number;
+  readonly phase: number;
+  /** The catalogue's first repeating level. */
+  readonly start: number;
+  readonly classes: readonly ClassRow[];
+  readonly oneOffs: readonly OneOffRow[];
+  readonly metatiles: readonly Metatile[];
+  /** By tile count. */
+  readonly shapes: Readonly<Record<string, Shape>>;
+}
+
+const whereOf = (c: { kind: Kind; type: HexType; across?: Circuit['across']; round?: Circuit['round'] }): string =>
+  c.across ? `${c.type}.${c.across.edge}|${c.across.type}.${c.across.toEdge}` : c.round ? configName(c.round) : '';
+
+/** Metatiles kept once each. */
+class Table {
+  readonly list: Metatile[] = [];
+  private readonly at = new Map<string, number>();
+  add(b: State[HexType]): number {
+    const key = `${b.perEdge.join(',')}/${Array.from(b.mate).join(',')}`;
+    let i = this.at.get(key);
+    if (i === undefined) {
+      this.at.set(key, (i = this.list.length));
+      this.list.push({ e: [...b.perEdge], l: linesOf(b) });
+    }
+    return i;
+  }
+}
+
+/** The index, among a border's lines by lower end (`linesOf` order), of the line through `pos`. */
+function lineIndex(b: State[HexType], pos: number): number {
+  const low = Math.min(pos, b.mate[pos]);
+  let k = 0;
+  for (let q = 0; q < low; q++) if (b.mate[q] > q) k++;
+  return k;
+}
+
+type Motion = [r: number, cx: number, cy: number];
+const K = (j: number): [number, number] => [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)];
+const place = (m: Motion, p: [number, number]): [number, number] => {
+  const a = (m[0] * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
+  return [c * p[0] - s * p[1] + m[1], s * p[0] + c * p[1] + m[2]];
+};
+
+/** Piece B placed so that its side `sb` lies on side `sa` of A, the other way along, both the same way round. */
+function glue(a: Motion, sa: number, sb: number): Motion {
+  const r = (((sa + a[0] + 3 - sb) % 6) + 6) % 6;
+  const target = place(a, K(sa + 1)), mine = place([r, 0, 0], K(sb));
+  return [r, target[0] - mine[0], target[1] - mine[1]];
+}
+
+const round4 = (x: number): number => Math.round(x * 1e4) / 1e4 + 0;
+
+/** The form of a circuit: its metatiles placed and its lines in them. */
+function formOf(c: { kind: Kind; type: HexType; across?: Circuit['across']; round?: Circuit['round']; parts?: CircuitParts }, table: Table): FormPiece[] {
+  const parts = c.parts;
+  if (!parts) return [];
+  const st = parts.state;
+  const piece = (T: HexType, m: Motion, lines: readonly { pos: number }[]): FormPiece => [table.add(st[T]), m[0], round4(m[1]), round4(m[2]), lines.map((l) => lineIndex(st[T], l.pos))];
+  if (c.kind === 'inside') {
+    // the children of the supertile it closes in, placed by their gluing
+    const kids: { slot: number; type: HexType }[] = [];
+    for (let s = 0; s < 8; s++) { const t = childType(c.type, s); if (t) kids.push({ slot: s, type: t }); }
+    const at = new Map<number, Motion>([[kids[0].slot, [0, 0, 0]]]);
+    const glues = gluedPairs(c.type);
+    for (let changed = true; changed;) {
+      changed = false;
+      for (const [x, y] of glues) {
+        for (const [u, v] of [[x, y], [y, x]] as const) {
+          const mu = at.get(u.s);
+          if (mu && !at.has(v.s)) { at.set(v.s, glue(mu, u.e, v.e)); changed = true; }
+        }
+      }
+    }
+    return kids.map((k) => piece(k.type, at.get(k.slot)!, parts.lines.filter((l) => l.slot === k.slot)));
+  }
+  if (c.kind === 'corners' && c.round) {
+    // each corner's next edge against the next corner's edge
+    const g = c.round, ms: Motion[] = [[0, 0, 0]];
+    for (let i = 1; i < 3; i++) ms.push(glue(ms[i - 1], g[i - 1].corner + 1, g[i].corner));
+    return g.map((y, i) => piece(y.type, ms[i], [parts.lines[i]]));
+  }
+  if (c.kind === 'turns' && c.across) {
+    const m: Motion = [0, 0, 0];
+    return [piece(c.type, m, [parts.lines[0]]), piece(c.across.type, glue(m, c.across.edge, c.across.toEdge), [parts.lines[1]])];
+  }
+  return [piece(c.type, [0, 0, 0], parts.lines)];
+}
+
+/** The combination's levels to the cycle, its attractor and catalogue; throws `NeighbourDependent` where counts depend on the neighbours. */
+export function cycleOf(rule: readonly number[], combo: string, maxLevels = 40): { stack: DepokedLevels; borders: Borders; cat: Catalogue; L0: number; p: number; phase: number; id: string } {
+  const stack = new DepokedLevels(rule, combo, CIRCLES);
+  for (let l = 0; !stack.repeat() && l <= maxLevels; l++) stack.state(l);
+  const at = attractorOf(stack);
+  if (!at) throw new Error(`the reduced levels of ${combo} do not repeat by level ${maxLevels}`);
+  const borders = new Borders(rule, combo, { depoked: true, ...CIRCLES, stack });
+  const cat = catalogue(borders)!;
+  return { stack, borders, cat, L0: at.L0, p: at.p, phase: at.phase, id: at.id };
+}
+
+/** Classes, one-offs and forms of a combination; no drawings yet (`drawShapes`). */
+export function galleryOf(ruleText: string, combo: string): ComboGallery {
+  const rule = [...ruleText].map(Number);
+  const { borders, cat, L0, p, phase, id } = cycleOf(rule, combo);
+  const table = new Table();
+  const stateOf = (L: number): number => (L + phase) % p;
+  const J = 12;
+  const rows = cat.classes.map((c): ClassRow => {
+    const x = classCount(cat, c, J), y = classCount(cat, c, J + 1);
+    return {
+      kind: c.kind,
+      type: c.type,
+      where: whereOf(c),
+      step: stateOf(c.first - 1),
+      first: c.first,
+      counts: [0, 1, 2].map((j) => String(classCount(cat, c, j))),
+      growth: x === 0n ? null : (Number((y * 1000000n) / x) / 1000000) ** (1 / cat.period),
+      form: formOf(c, table),
+    };
+  });
+  // the classes in the order of the cycle's states, as the inventory lists them
+  const classes = rows.map((_, i) => i).sort((a, b) => rows[a].step - rows[b].step || a - b).map((i) => rows[i]);
+  const oneOffs: OneOffRow[] = [];
+  for (let level = 0; level <= cat.start; level++) {
+    for (const c of circuitsAt(borders, level)) oneOffs.push({ level, kind: c.kind, type: c.type, where: whereOf(c), tiles: String(c.tiles), form: formOf(c, table) });
+  }
+  return { rule: ruleText, combo, id, L0, p, phase, start: cat.start, classes, oneOffs, metatiles: table.list, shapes: {} };
+}
+
+/** Tile counts a gallery draws: every class one period apart (j = 0, 1) and every one-off. */
+export function wantedCounts(g: ComboGallery): string[] {
+  const out = new Set<string>();
+  for (const c of g.classes) { out.add(c.counts[0]); out.add(c.counts[1]); }
+  for (const o of g.oneOffs) out.add(o.tiles);
+  return [...out];
+}
+
+export const SHAPE_BUDGET = 600;
+
+function shapeOf(cs: CircuitShapes, b: BornCircuit, budget: number): Shape {
+  const { pts } = coarseWithin(cs, b, budget);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of pts) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+  const s = Math.max(x1 - x0, y1 - y0) || 1;
+  const out: number[] = [];
+  for (const q of pts) out.push(Math.round(((q.x - x0) / s) * 4095), Math.round(((q.y - y0) / s) * 4095));
+  const first = cs.firstTile(b);
+  return {
+    level: b.level,
+    type: b.type,
+    w: round4((x1 - x0) / s),
+    h: round4((y1 - y0) / s),
+    pts: out,
+    first: { path: first.path.map((x) => [x.type, x.pos] as const), chord: [round4(first.chord[0].x), round4(first.chord[0].y), round4(first.chord[1].x), round4(first.chord[1].y)] },
+  };
+}
+
+/**
+ * Drawings for the counts wanted, building the renormalisation a level at a
+ * time up to `maxLevel` or until every count is found; `each` hears the
+ * shapes found at each level. For a count, the circuit born in the type
+ * and at the level of the first class with that count is preferred, then
+ * the lowest level.
+ */
+export function drawShapes(g: ComboGallery, opts: { maxLevel: number; budget?: number; each?: (level: number, found: Record<string, Shape>) => void; stop?: () => boolean }): Record<string, Shape> {
+  const want = new Set(wantedCounts(g));
+  const prefer = new Map<string, { type: HexType; level: number }>();
+  for (const c of g.classes) if (c.kind === 'inside' && !prefer.has(c.counts[0])) prefer.set(c.counts[0], { type: c.type, level: c.first });
+  const found: Record<string, Shape> = {};
+  const digits = [...g.combo].map((d) => parseInt(d, 36));
+  const cs = new CircuitShapes('hex', [...g.rule].map(Number), digits, 1, 1, true);
+  for (let L = 1; L <= opts.maxLevel && want.size; L++) {
+    if (opts.stop?.()) break;
+    if (L > 1) cs.extend(L);
+    const here = new Map<string, BornCircuit>();
+    for (const b of cs.born) {
+      if (b.level !== L) continue;
+      const n = String(b.length);
+      if (!want.has(n)) continue;
+      const pf = prefer.get(n), had = here.get(n);
+      if (!had || (pf && b.type === pf.type && had.type !== pf.type)) here.set(n, b);
+    }
+    const now: Record<string, Shape> = {};
+    for (const [n, b] of here) { now[n] = found[n] = shapeOf(cs, b, opts.budget ?? SHAPE_BUDGET); want.delete(n); }
+    opts.each?.(L, now);
+  }
+  return found;
+}
+

@@ -110,6 +110,7 @@ export default function FamiliesPage(props: { forceSync?: boolean }): JSX.Elemen
     <div className="fd-page fm-page" data-testid="families-page">
       <header className="fd-intro">
         <h1>Families</h1>
+        <a href={`${base}circuits-gallery.html`} data-testid="fm-gallery">Circuits gallery</a>
         <ComboPicker
           key={pickerCombo}
           busy={false}

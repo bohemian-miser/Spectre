@@ -44,7 +44,7 @@ for (const width of [1280, 400]) {
     expect(await shown(page)).toEqual(want({}));
 
     // each sort key, both ways
-    for (const key of ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'loopsAbove0', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'infinite', 'commute'] as const) {
+    for (const key of ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'infinite', 'commute'] as const) {
       await page.getByTestId(`st-sort-${key}`).click();
       const t = page.getByTestId('st-table');
       const first = await t.getAttribute('data-desc') === 'true';
@@ -55,7 +55,7 @@ for (const width of [1280, 400]) {
     }
     const sorted = { sort: 'commute' as const, desc: (await page.getByTestId('st-table').getAttribute('data-desc')) === 'true' };
 
-    // each rule, then each outcome, then the two checkboxes and the combination box
+    // each rule, then each outcome, then the checkbox and the combination box
     for (const r of index.rules) {
       await page.getByTestId('st-filter-rule').selectOption(r.rule);
       expect(await shown(page)).toEqual(want({ ...sorted, rule: r.rule }));
@@ -66,9 +66,6 @@ for (const width of [1280, 400]) {
       await page.getByTestId('st-filter-outcome').selectOption(o);
       expect(await shown(page)).toEqual(want({ ...sorted, outcome: o }));
     }
-    await page.getByTestId('st-filter-loops').check();
-    expect(await shown(page)).toEqual(want({ ...sorted, loops: true }));
-    await page.getByTestId('st-filter-loops').uncheck();
     await page.getByTestId('st-filter-flagged').check();
     expect(await shown(page)).toEqual(want({ ...sorted, flagged: true }));
     await page.getByTestId('st-filter-flagged').uncheck();

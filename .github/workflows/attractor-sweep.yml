@@ -1,0 +1,116 @@
+name: Attractor sweep
+
+# Run by hand: for every combination of every hexagon rule, the cycle its
+# reduced metatiles fall into (web/circuit-classes/attractor-sweep.ts).
+# Each job's shards are uploaded as `attractor-shards-<job>`; gather them
+# with web/circuit-classes/attractor-index.ts.
+#
+# One job for the small rules, and rule 01234568 (1,953,125 combinations)
+# in `big_shards` shards, `processes` to a job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Level cap K
+        default: '30'
+        type: string
+      crossings:
+        description: Stop after a level of more reduced crossings than this
+        default: '200000'
+        type: string
+      big_shards:
+        description: Shards for rule 01234568 (0 to leave it out)
+        default: '64'
+        type: string
+      processes:
+        description: Shards each job runs at once
+        default: '4'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan the jobs
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - id: plan
+        env:
+          BIG: ${{ inputs.big_shards }}
+          PROCESSES: ${{ inputs.processes }}
+        run: |
+          set -e
+          jobs="{\"name\":\"small\",\"rule\":\"small\",\"first\":0,\"count\":1,\"shards\":1},"
+          j=0
+          while [ $(( j * PROCESSES )) -lt "$BIG" ]; do
+            first=$(( j * PROCESSES ))
+            jobs="$jobs{\"name\":\"01234568-$j\",\"rule\":\"01234568\",\"first\":$first,\"count\":$PROCESSES,\"shards\":$BIG},"
+            j=$(( j + 1 ))
+          done
+          echo "jobs=[${jobs%,}]" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    name: Sweep ${{ matrix.job.name }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web
+
+      - name: Sweep the job's shards
+        working-directory: web
+        env:
+          RULE: ${{ matrix.job.rule }}
+          FIRST: ${{ matrix.job.first }}
+          COUNT: ${{ matrix.job.count }}
+          SHARDS: ${{ matrix.job.shards }}
+          LEVEL: ${{ inputs.level }}
+          CROSSINGS: ${{ inputs.crossings }}
+        run: |
+          set -e
+          mkdir -p logs
+          if [ "$RULE" = small ]; then
+            for r in 15 128 258 01346 03456 023468; do
+              node --max-old-space-size=6000 node_modules/.bin/vite-node circuit-classes/attractor-sweep.ts -- "$r" --level "$LEVEL" --crossings "$CROSSINGS" > "logs/$r.log" 2>&1
+            done
+            tail -n 20 logs/*.log
+            exit 0
+          fi
+          mem=$(( 14000 / COUNT ))
+          pids=""
+          for s in $(seq "$FIRST" $(( FIRST + COUNT - 1 ))); do
+            [ "$s" -lt "$SHARDS" ] || continue
+            timeout 340m node --max-old-space-size=$mem node_modules/.bin/vite-node circuit-classes/attractor-sweep.ts -- "$RULE" "$s" "$SHARDS" --level "$LEVEL" --crossings "$CROSSINGS" > "logs/$RULE-$s.log" 2>&1 &
+            pids="$pids $!"
+          done
+          status=0
+          for pid in $pids; do wait "$pid" || status=1; done
+          tail -n 20 logs/*.log
+          exit $status
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: attractor-shards-${{ matrix.job.name }}
+          path: |
+            web/circuit-classes/data/attractors
+            web/logs
+          retention-days: 30

@@ -1,0 +1,17 @@
+/* Attractors (pages/AttractorsPage.tsx) */
+.at-card { max-width: 100%; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; min-width: 0; }
+.at-card > summary { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; cursor: pointer; }
+.at-card > summary h2 { margin: 0; font-size: 1.2rem; display: inline; }
+.at-card h3 { margin: 12px 0 4px; font-size: 1rem; }
+.at-body { display: grid; gap: 10px; padding-top: 8px; min-width: 0; }
+.at-controls { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.at-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 0.85rem; }
+.at-key::before { content: ''; display: inline-block; width: 18px; height: 3px; margin-right: 5px; vertical-align: middle; background: var(--text); }
+.at-key.is-always::before { background: var(--accent); }
+.at-key.is-never::before { background: var(--cl-below); }
+.at-lookup { display: grid; gap: 8px; min-width: 0; }
+.at-lookup input { font: inherit; }
+.at-found { margin: 0; }
+.at-rep select { font: inherit; }
+.at-nowrap { white-space: nowrap; }
+.at-where { min-width: 36ch; }

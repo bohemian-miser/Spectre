@@ -1,0 +1,284 @@
+/* Circuits gallery. Tiles in the Families page's card style: circuits in its
+   chain blue, one-offs in its nugget orange; the reduced metatiles faint,
+   with the circuit's lines in the accent. */
+
+.cg-page {
+  --cg-circuit: #2a78d6;
+  --cg-oneoff: #eb6834;
+}
+@media (prefers-color-scheme: dark) {
+  .cg-page {
+    --cg-circuit: #3987e5;
+    --cg-oneoff: #d95926;
+  }
+}
+.cg-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.cg-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  font-size: 13px;
+  position: sticky;
+  top: var(--site-header-h, 0);
+  z-index: 2;
+  background: var(--bg);
+  padding: 6px 0;
+}
+.cg-controls select,
+.cg-controls input[type='search'] {
+  font: inherit;
+  max-width: 100%;
+}
+.cg-combo input {
+  font-family: var(--mono);
+}
+.cg-steps {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.cg-steps button {
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 9px;
+  border: 0;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+}
+.cg-steps button + button {
+  border-left: 1px solid var(--line);
+}
+.cg-steps button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+.cg-status {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cg-section {
+  margin-top: 18px;
+  scroll-margin-top: calc(var(--site-header-h, 0px) + 56px);
+}
+.cg-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: baseline;
+  font-size: 13px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 8px;
+}
+.cg-section-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.cg-feeds {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.cg-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 8px;
+}
+.cg-tile {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  font-size: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.cg-tile:hover,
+.cg-tile:focus-within {
+  border-color: var(--accent);
+}
+.cg-open {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 52px;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+}
+.cg-copies {
+  color: var(--cg-circuit);
+}
+.cg-list {
+  justify-self: start;
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.cg-members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.cg-tile.is-oneoff {
+  border-style: dashed;
+}
+.cg-text {
+  overflow: hidden;
+  white-space: normal;
+  display: grid;
+  gap: 2px;
+  align-content: start;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cg-head {
+  font-size: 13px;
+}
+.cg-tag {
+  justify-self: start;
+  font-size: 11px;
+  color: var(--cg-circuit);
+}
+.cg-tag.is-oneoff {
+  color: var(--cg-oneoff);
+}
+.cg-form-box {
+  align-self: start;
+}
+.cg-circuit polygon {
+  fill: color-mix(in srgb, var(--cg-circuit) 10%, transparent);
+  stroke: var(--cg-circuit);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.is-oneoff .cg-circuit polygon {
+  fill: color-mix(in srgb, var(--cg-oneoff) 10%, transparent);
+  stroke: var(--cg-oneoff);
+}
+.cg-wait {
+  border-radius: 6px;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 10px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.cg-form .cg-hex {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 1;
+}
+.cg-form .cg-line {
+  fill: none;
+  stroke: color-mix(in srgb, var(--muted) 45%, transparent);
+  stroke-width: 0.8;
+}
+.cg-form .cg-line.is-lit {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+/* one tile, big */
+.cg-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  display: grid;
+  place-items: start center;
+  overflow-y: auto;
+  padding: 24px 12px;
+}
+.cg-big {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  max-width: min(860px, 100%);
+  display: grid;
+  gap: 10px;
+  outline: none;
+  min-width: 0;
+}
+.cg-big-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: start;
+}
+.cg-big-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.cg-close {
+  font: inherit;
+  font-size: 20px;
+  line-height: 1;
+  border: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  padding: 0 4px;
+}
+.cg-big-pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: start;
+}
+.cg-facts {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  font-size: 13px;
+}
+.cg-facts div {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  gap: 8px;
+}
+.cg-facts dt {
+  color: var(--muted);
+}
+.cg-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.cg-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .cg-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cg-controls {
+    position: static;
+  }
+}

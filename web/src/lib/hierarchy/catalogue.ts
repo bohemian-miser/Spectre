@@ -72,6 +72,7 @@ export interface CircuitClass {
   readonly type: HexType;
   readonly across?: Circuit['across'];
   readonly round?: Circuit['round'];
+  readonly parts?: Circuit['parts'];
   readonly counts: readonly bigint[];
 }
 
@@ -137,7 +138,7 @@ export function catalogue(borders: Borders): Catalogue | null {
     let at = powers.map((x) => x);
     for (let i = 0; i < r0; i++) at = at.map((x) => apply(maps[i].lines, x));
     for (const c of maps[r0].circuits) {
-      classes.push({ first: start + r0 + 1, kind: c.kind, type: c.type, across: c.across, round: c.round, counts: at.map((x) => c.tiles.reduce((a, w, i) => a + w * x[i], 0n)) });
+      classes.push({ first: start + r0 + 1, kind: c.kind, type: c.type, across: c.across, round: c.round, parts: c.parts, counts: at.map((x) => c.tiles.reduce((a, w, i) => a + w * x[i], 0n)) });
     }
   }
   return { start, period, below, classes, recurrence, lines: v.length };
