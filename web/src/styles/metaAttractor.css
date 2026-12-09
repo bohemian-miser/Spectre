@@ -1,0 +1,17 @@
+/* Meta attractor (pages/MetaAttractorPage.tsx); the opened metatile and the canvas use depoke.css */
+.ma-page h2 { margin: 0; font-size: 1rem; }
+.ma-picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.ma-pick { display: grid; justify-items: start; gap: 1px; padding: 4px 9px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: 11px/1.35 var(--mono); cursor: pointer; text-align: left; }
+.ma-pick b { font-size: 0.82rem; }
+.ma-pick span { color: var(--muted); }
+.ma-pick[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ma-pick[aria-pressed='true'] b { color: var(--accent); }
+.ma-tiles { display: grid; gap: 8px; min-width: 0; }
+.ma-state { display: grid; gap: 4px; min-width: 0; }
+.ma-state__head { font: 0.82rem var(--mono); color: var(--muted); }
+.ma-state__head small { margin-left: 8px; font-size: 0.72rem; }
+.ma-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.ma-tile { display: grid; gap: 2px; padding: 3px; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); cursor: pointer; }
+.ma-tile[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ma-tile__name { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font: 11px/1.4 var(--mono); }
+.ma-big { max-width: min(520px, 100%); }

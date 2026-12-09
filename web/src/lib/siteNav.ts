@@ -419,6 +419,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Every one of the 141 circuit classes of the attractors, drawn in the tiling and in its reduced metatiles; type a combination to draw its own.',
   },
   {
+    id: 'meta-attractor',
+    label: 'Meta attractor',
+    short: 'Meta attractor',
+    entry: 'meta-attractor.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'Pick one of the 13 attractors: its metatiles, each opened large, and the depoked tiling of a combination that reaches it.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
