@@ -5,7 +5,9 @@
  * its levels from the rule's file.
  */
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { DEFAULT_FILTERS, linksFor, loadIndex, loadRule, readRows, shownRows, type Filters, type RuleDetail, type SortKey, type StabilityIndex, type StabilityRow } from './stability/data';
+import { DEFAULT_FILTERS, linksFor, loadIndex, loadRule, lookUp, readRows, shownRows, type Filters, type RuleDetail, type SortKey, type StabilityIndex, type StabilityRow } from './stability/data';
+import type { Packed } from './stability/packed';
+import { comboOptionCounts } from '../core';
 import '../styles/buildup.css';
 import '../styles/stability.css';
 
@@ -20,6 +22,7 @@ const COLUMNS: readonly { key: SortKey; label: string; title: string }[] = [
   { key: 'p', label: 'p', title: 'Levels until it comes back' },
   { key: 'crossings', label: 'Crossings', title: 'Reduced crossings, all nine metatiles, at the last level built' },
   { key: 'cornerLoops', label: 'Corner-loops', title: 'Most corner-loops at any level built' },
+  { key: 'loopsAbove0', label: 'Above level 0', title: 'Most corner-loops at a reduced level above 0' },
   { key: 'keptCircles', label: 'Kept circles', title: 'Most circles round a vertex kept at any level built' },
   { key: 'facingTurns', label: 'Facing turns', title: 'Most pairs of turns facing each other kept at any level built' },
   { key: 'catalogue', label: 'Catalogue', title: 'Circuits closing up to L0, plus one class per circuit closing over one period' },
@@ -95,6 +98,37 @@ function Levels({ row, base }: { row: StabilityRow; base: string }): JSX.Element
   );
 }
 
+/** Any combination of a rule too large to list, read from its packed chunk. */
+function LookUp({ rule, base }: { rule: string; base: string }): JSX.Element {
+  const counts = useMemo(() => comboOptionCounts('hex', [...rule].map(Number)).map((c) => Math.max(1, c)), [rule]);
+  const [text, setText] = useState('');
+  const [found, setFound] = useState<{ combo: string; x: Packed } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const ready = text.length === counts.length && [...text].every((d, i) => Number(d) < counts[i]);
+  useEffect(() => {
+    if (!ready) { setFound(null); setError(null); return; }
+    let live = true;
+    lookUp(base, rule, text, counts).then((x) => { if (live) { setFound({ combo: text, x }); setError(null); } }, (e: unknown) => { if (live) setError(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [base, rule, text, ready, counts]);
+  const x = found?.combo === text ? found.x : null, l = linksFor(base, rule, text);
+  return (
+    <div className="st-lookup" data-testid="st-lookup" data-rule={rule}>
+      <label>Any combination of {rule}{' '}
+        <input type="search" value={text} onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, '').slice(0, counts.length))} placeholder={'0'.repeat(counts.length)} size={11} data-testid="st-lookup-combo" />
+      </label>
+      {text && !ready && <span className="bu-muted">{counts.length} digits{counts.every((c) => c === counts[0]) ? `, each 0 to ${counts[0] - 1}` : `, at most ${counts.map((c) => c - 1).join('')} digit by digit`}</span>}
+      {error && <span className="bu-error">{error}</span>}
+      {x && (
+        <span className="st-lookup__found" data-testid="st-lookup-found" data-l0={x.L0 ?? ''} data-p={x.p ?? ''}>
+          {x.L0 === null ? 'undecided' : `stable, L0 ${x.L0}, p ${x.p}`} · {x.crossings} crossings · corner-loops at levels {x.loopLevels.length ? x.loopLevels.join(', ') : 'none'} · catalogue {x.catalogue ?? '·'}, counts {x.verify === 'pass' ? 'checked' : x.verify === 'neighbour' ? 'pending' : x.verify ?? '·'} · lines always {x.always ?? '·'}, never {x.never ?? '·'}, depends {x.depends ?? '·'} ({x.dependsGrowing ?? '·'}) · infinite strands {x.infinite ?? '·'} · full to {x.commute}{x.failed ? ' · a check failed' : ''}
+          {' '}<a href={l.depoke}>Depoke</a> <a href={l.climb}>Climb</a> <a href={l.buildup}>Build-up</a>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export default function StabilityPage(): JSX.Element {
   const base = import.meta.env.BASE_URL;
   const [index, setIndex] = useState<StabilityIndex | null>(null);
@@ -113,7 +147,7 @@ export default function StabilityPage(): JSX.Element {
   const set = (g: Partial<Filters>): void => setF((x) => ({ ...x, ...g }));
   const sortBy = (key: SortKey): void => setF((x) => (x.sort === key ? { ...x, desc: !x.desc } : { ...x, sort: key, desc: key === 'L0' || key === 'p' }));
 
-  const sums = index?.rules.reduce((a, r) => ({ total: a.total + r.total, swept: a.swept + r.swept, stable: a.stable + r.outcomes.stable, unstable: a.unstable + r.outcomes.unstable, undecided: a.undecided + r.outcomes.undecided, loops: a.loops + r.cornerLoops }), { total: 0, swept: 0, stable: 0, unstable: 0, undecided: 0, loops: 0 });
+  const sums = index?.rules.reduce((a, r) => ({ total: a.total + r.total, swept: a.swept + r.swept, stable: a.stable + r.outcomes.stable, unstable: a.unstable + r.outcomes.unstable, undecided: a.undecided + r.outcomes.undecided, loops: a.loops + r.cornerLoops, above: a.above + r.cornerLoopsAbove0 }), { total: 0, swept: 0, stable: 0, unstable: 0, undecided: 0, loops: 0, above: 0 });
 
   return (
     <div className="bu-page st-page">
@@ -125,12 +159,12 @@ export default function StabilityPage(): JSX.Element {
       {index && sums && (
         <>
           <p className="st-total" data-testid="st-total" data-total={sums.total} data-swept={sums.swept} data-stable={sums.stable} data-unstable={sums.unstable} data-undecided={sums.undecided}>
-            {nf(sums.swept)} of {nf(sums.total)} combinations swept: {nf(sums.stable)} stable, {nf(sums.unstable)} unstable, {nf(sums.undecided)} undecided. {nf(sums.loops)} have a corner-loop.
+            {nf(sums.swept)} of {nf(sums.total)} combinations swept: {nf(sums.stable)} stable, {nf(sums.unstable)} unstable, {nf(sums.undecided)} undecided. {nf(sums.loops)} have a corner-loop, {nf(sums.above)} of them above level 0.
           </p>
           <div className="st-table-box">
             <table className="st-rules" data-testid="st-rules">
               <thead>
-                <tr><th>Rule</th><th>Combinations</th><th>Stable</th><th>Unstable</th><th>Undecided</th><th>(L0, p): combinations</th><th>Corner-loops</th><th>Counts checked / pending</th><th>Infinite strands yes / no / open</th><th>Full checked</th><th>Checks failed</th><th>Rows listed</th></tr>
+                <tr><th>Rule</th><th>Combinations</th><th>Stable</th><th>Unstable</th><th>Undecided</th><th>(L0, p): combinations</th><th>Corner-loops: any level / above level 0 / in the repeating levels</th><th>Counts checked / pending</th><th>Infinite strands yes / no / open</th><th>Full checked</th><th>Checks failed</th><th>Rows listed</th></tr>
               </thead>
               <tbody>
                 {index.rules.map((r) => (
@@ -141,7 +175,7 @@ export default function StabilityPage(): JSX.Element {
                     <td className={r.outcomes.unstable ? 'is-flag' : ''}>{nf(r.outcomes.unstable)}</td>
                     <td className={r.outcomes.undecided ? 'is-flag' : ''}>{nf(r.outcomes.undecided)}{r.outcomes.undecided ? ` to level ${r.level}` : ''}</td>
                     <td className="st-periods">{Object.entries(r.periods).sort((a, b) => { const [x0, x1] = a[0].split(',').map(Number), [y0, y1] = b[0].split(',').map(Number); return x0 - y0 || x1 - y1; }).map(([k, n]) => `(${k.replace(',', ', ')}): ${nf(n)}`).join('  ')}</td>
-                    <td>{nf(r.cornerLoops)}</td>
+                    <td data-testid="st-rule-loops" data-above={r.cornerLoopsAbove0}>{nf(r.cornerLoops)} / {nf(r.cornerLoopsAbove0)} / {nf(r.cornerLoopsInCycle)}</td>
                     <td>{nf(r.verify.pass)} / {nf(r.verify.neighbour)}</td>
                     <td>{nf(r.infinite.yes)} / {nf(r.infinite.no)} / {nf(r.infinite.open)}</td>
                     <td>{nf(r.commuteChecked)}{r.commuteEvery > 1 ? ` (every ${nf(r.commuteEvery)}th)` : ''}</td>
@@ -160,7 +194,7 @@ export default function StabilityPage(): JSX.Element {
             <dt>Undecided</dt>
             <dd>No level repeated up to the level cap, or a level passed the crossing cap. A row would be unstable only with a proof that the crossings grow without bound, and no such proof is checked yet.</dd>
             <dt>Corner-loop</dt>
-            <dd>A poke that wraps round a vertex: two of the three metatiles there have the innermost corner arc and the third passes the strand through. Counted per configuration and level, never taken off.</dd>
+            <dd>A poke that wraps round a vertex: two of the three metatiles there have the innermost corner arc and the third passes the strand through. Counted per configuration and level, never taken off. Level 0 is the tiles themselves; above it they are in the reduced metatiles, and in the repeating levels they come back for ever.</dd>
             <dt>Kept circles, facing turns</dt>
             <dd>Whole circuits the reduction leaves in because its condition fails elsewhere in the class: a circle round a vertex, or two turns facing each other across an edge. Counted beside the catalogue, not in it.</dd>
             <dt>Catalogue</dt>
@@ -174,6 +208,7 @@ export default function StabilityPage(): JSX.Element {
             <dt>Shown</dt>
             <dd>The proof obligations the row meets: repeat (level L0 + p equals level L0), orders (each level rebuilt in the other order of moves and one move at a time gives the same metatiles; full when the full metatiles were compared up to L0 + p), counts, strands. Grey ones are not met.</dd>
           </dl>
+          {index.rules.filter((r) => r.packed).map((r) => <LookUp key={r.rule} rule={r.rule} base={base} />)}
           <div className="st-controls">
             <label>Rule{' '}
               <select value={f.rule} onChange={(e) => set({ rule: e.target.value })} data-testid="st-filter-rule">
@@ -222,6 +257,7 @@ export default function StabilityPage(): JSX.Element {
                         <td>{r.p ?? '·'}</td>
                         <td>{nf(r.crossings)}</td>
                         <td className={r.cornerLoops ? 'is-loop' : ''}>{r.cornerLoops}</td>
+                        <td className={r.loopsAbove0 ? 'is-loop' : ''}>{r.loopsAbove0}</td>
                         <td>{r.keptCircles}</td>
                         <td>{r.facingTurns}</td>
                         <td>{r.catalogue ?? '·'}</td>

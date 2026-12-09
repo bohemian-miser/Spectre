@@ -4,6 +4,7 @@
  * combination, and `<rule>.json` with each listed combination's levels,
  * loaded when a row is opened.
  */
+import { RECORD, chunkOf, unpackBytes, unpackRecord, type Packed } from './packed';
 
 export type Outcome = 'stable' | 'unstable' | 'undecided';
 
@@ -20,8 +21,13 @@ export interface StabilityRuleSummary {
   readonly outcomes: Readonly<Record<Outcome, number>>;
   /** By "L0,p": how many combinations. */
   readonly periods: Readonly<Record<string, number>>;
-  /** Combinations with a corner-loop at some level built. */
+  /** Combinations with a corner-loop at some level built, at some level above 0 (in the reduced levels), at level 0 only, and in the repeating levels. */
   readonly cornerLoops: number;
+  readonly cornerLoopsAbove0: number;
+  readonly cornerLoopsOnly0: number;
+  readonly cornerLoopsInCycle: number;
+  /** Every combination is in packed chunks (`packed.ts`), so any can be looked up. */
+  readonly packed: boolean;
   readonly commuteChecked: number;
   readonly commuteFailed: number;
   /** Combinations where another order of moves gave different levels. */
@@ -51,6 +57,8 @@ export interface StabilityRow {
   readonly crossings: number;
   /** Most corner-loops, kept circles and facing turns at any level built. */
   readonly cornerLoops: number;
+  /** Most corner-loops at a level above 0. */
+  readonly loopsAbove0: number;
   readonly keptCircles: number;
   readonly facingTurns: number;
   readonly catalogue: number | null;
@@ -82,12 +90,12 @@ export function readRows(index: StabilityIndex): StabilityRow[] {
     if (k < 0) throw new Error(`index.json has no column ${name}`);
     return k;
   };
-  const names = ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'dependsGrowing', 'infinite', 'commute', 'guardsTo', 'checks', 'levels'] as const;
+  const names = ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'loopsAbove0', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'dependsGrowing', 'infinite', 'commute', 'guardsTo', 'checks', 'levels'] as const;
   const cols = names.map(at);
   return index.rows.map((r) => Object.fromEntries(names.map((n, i) => [n, r[cols[i]]])) as unknown as StabilityRow);
 }
 
-export type SortKey = 'rule' | 'combo' | 'outcome' | 'L0' | 'p' | 'crossings' | 'cornerLoops' | 'keptCircles' | 'facingTurns' | 'catalogue' | 'verify' | 'always' | 'never' | 'depends' | 'infinite' | 'commute';
+export type SortKey = 'rule' | 'combo' | 'outcome' | 'L0' | 'p' | 'crossings' | 'cornerLoops' | 'loopsAbove0' | 'keptCircles' | 'facingTurns' | 'catalogue' | 'verify' | 'always' | 'never' | 'depends' | 'infinite' | 'commute';
 
 export interface Filters {
   readonly rule: string;
@@ -135,6 +143,27 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export const loadIndex = (base: string, signal?: AbortSignal): Promise<StabilityIndex> => getJson(`${dataDir(base)}index.json`, signal);
+
+const chunks = new Map<string, Promise<DataView>>();
+
+/** Any combination of a packed rule, from the chunk of its first two digits. */
+export async function lookUp(base: string, rule: string, combo: string, counts: readonly number[]): Promise<Packed> {
+  const { chunk, at } = chunkOf(combo, counts);
+  const key = `${rule}/${chunk}`;
+  let v = chunks.get(key);
+  if (!v) {
+    v = getBytes(`${dataDir(base)}${rule}/${chunk}.bin.gz`).then((b) => unpackBytes(b)).then((b) => new DataView(b));
+    v.catch(() => chunks.delete(key));
+    chunks.set(key, v);
+  }
+  return unpackRecord(await v, at * RECORD);
+}
+
+async function getBytes(url: string): Promise<ArrayBuffer> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url.split('/').pop()}: the server answered ${res.status}`);
+  return res.arrayBuffer();
+}
 
 const details = new Map<string, Promise<RuleDetail>>();
 export function loadRule(base: string, rule: string): Promise<RuleDetail> {
