@@ -10,7 +10,7 @@ import type { TrailLevel } from './followEngine';
 
 export type ToWorker =
   /** The next step of depoking from `at`, drawn on the level-`level` supertiles the page holds (`MetaEngine.stepOverlay`). Answered with `stepOverlay`. */
-  | { readonly type: 'stepOverlay'; readonly id: number; readonly level: number; readonly at: DepokeStep }
+  | { readonly type: 'stepOverlay'; readonly id: number; readonly level: number; readonly at: DepokeStep; readonly waits?: boolean }
   /** The page has dropped these levels: the worker forgets what it sent of them. `n` counts the page's drops. */
   | { readonly type: 'dropped'; readonly levels: readonly number[]; readonly n: number }
   | { readonly type: 'init'; readonly rule: readonly number[]; readonly combo: string; readonly unit: number; readonly chain?: ChainSpec; readonly focus?: Focus; readonly depoke?: boolean; readonly corners?: boolean }

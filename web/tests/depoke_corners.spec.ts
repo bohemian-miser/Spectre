@@ -80,9 +80,12 @@ for (const width of WIDTHS) {
         k++;
         await expect(iter).toHaveAttribute('data-iter', String(k));
       }
-      expect(lib.Delta[k].corners).toBeDefined();
+      // the iterations take every level's pokes off first: level 2's own step is its first corner step
       await expect(head(page, 2)).toHaveAttribute('data-kind', 'corner');
-      const want = HEX_TYPES.map((T) => lib[T][k].corners!.length);
+      const j = Number(await head(page, 2).getAttribute('data-at'));
+      expect(lib.Delta[j].corners).toBeDefined();
+      expect(lib.Delta[j - 1].corners).toBeUndefined();
+      const want = HEX_TYPES.map((T) => lib[T][j].corners!.length);
       await expect(head(page, 2)).toHaveAttribute('data-corners', String(want.reduce((a, b) => a + b, 0)));
       await expect(head(page, 2)).toHaveAttribute('data-pairs', '0');
       // the morph ends, then the cells mark the arcs: one lit line for each
@@ -95,7 +98,7 @@ for (const width of WIDTHS) {
       // the focus panel on a type that has corner arcs
       const T = HEX_TYPES.find((x, i) => want[i] > 0)!;
       await page.locator(`[data-testid="lg-cell"][data-type="${T}"][data-level="2"]`).click();
-      const removals = lib[T][k].corners!;
+      const removals = lib[T][j].corners!;
       await expect(page.getByTestId('dp-pair')).toHaveAttribute('data-of', String(removals.length));
       await expect(page.getByTestId('dp-pair-kind')).toHaveAttribute('data-kind', 'corner');
       for (let i = 0; i < removals.length; i++) {
@@ -132,9 +135,9 @@ for (const width of WIDTHS) {
       await button.click();
       await expect(button).toHaveAttribute('aria-pressed', 'false');
       await expect(page).not.toHaveURL(/corners=1/);
-      await expect(page.getByTestId('dp-iter')).toHaveAttribute('data-iter', '0', { timeout: LONG });
+      // the grid was stable, so it stays stable with the toggle off
       await expect(head(page, 3)).toHaveCount(1, { timeout: LONG });
-      await page.getByTestId('dp-stable').click();
+      await expect(page.getByTestId('dp-iter')).toHaveAttribute('data-stable', 'yes', { timeout: LONG });
       await expect(head(page, 3)).toHaveAttribute('data-crossings', String(crossings(3, {})), { timeout: LONG });
       expect(crossings(3, {})).toBe(128);
       // Raw: the button cannot be used
@@ -204,12 +207,24 @@ for (const width of WIDTHS) {
       for (const spot of tried) {
         await page.mouse.click(box.x + spot.x, box.y + spot.y);
         const stat = page.getByTestId('dp-circuit');
+        // the line shown can still be the previous tap's, then climbing, then this one's: read the three
+        // attributes at once, and only when two reads a moment apart agree and it is not climbing
+        const read = (): Promise<string> => stat.evaluate((e) => ['data-kind', 'data-tiles', 'data-closes'].map((a) => e.getAttribute(a) ?? '').join('|'));
+        let snap = '';
         try {
           await expect(stat).toBeVisible({ timeout: 20_000 });
-          await expect(stat).not.toHaveAttribute('data-kind', 'climbing', { timeout: LONG });
+          await expect.poll(async () => {
+            const a = await read();
+            await page.waitForTimeout(1000);
+            const b = await read();
+            snap = a;
+            return a === b && !a.startsWith('climbing|');
+          }, { timeout: LONG }).toBe(true);
         } catch { continue; }
-        if ((await stat.getAttribute('data-kind')) !== 'closed') continue;
-        const tiles = BigInt((await stat.getAttribute('data-tiles'))!), at = Number(await stat.getAttribute('data-closes'));
+        const [kind, tilesText, closesText] = snap.split('|');
+        if (kind !== 'closed') continue;
+        expect(closesText, `the level a ${tilesText}-tile circuit closes at`).not.toBe('');
+        const tiles = BigInt(tilesText), at = Number(closesText);
         const circuits = depokedCircuits(RULE, COMBO, at, C);
         expect(circuits.map((x) => x.tiles)).toContain(tiles);
         closed++;

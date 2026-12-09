@@ -72,3 +72,13 @@
   .dp-glued__svg, .dp-glued figcaption, .dp-row-scroll { grid-column: 1; grid-row: auto; }
   .dp-glued__svg { max-width: 240px; justify-self: center; }
 }
+.dp-circle-arc { fill: none; stroke: #1b78b8; stroke-width: 4px; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.dp-circle-arc.is-tapped { stroke-width: 6px; }
+.dp-circle { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--line); border-left: 4px solid #1b78b8; border-radius: var(--radius); display: grid; gap: 4px; max-width: 100%; font: 12px/1.5 var(--mono); }
+.dp-circle__configs button { padding: 2px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; cursor: pointer; }
+.dp-circle__configs button[aria-pressed='true'] { border-color: #1b78b8; box-shadow: 0 0 0 1px #1b78b8; }
+.dp-circle__head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.dp-circle__line { margin: 0; }
+.dp-circle__configs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.dp-circle__open { opacity: 0.75; font-size: 0.9em; overflow-wrap: anywhere; }
+.dp-circle__head b { display: inline-flex; align-items: center; gap: 4px; }
