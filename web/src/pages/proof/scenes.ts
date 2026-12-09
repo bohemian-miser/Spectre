@@ -249,12 +249,44 @@ export interface PokeCase {
   readonly label: string;
   readonly top: readonly Side[];
   readonly bottom: readonly Side[];
+  /** The metatiles the pair is on. */
+  readonly state: State;
 }
 
 const signOf = (T: HexType, j: number): { neg: boolean; major: string } => {
   const l = HEX_EDGE_LABELS[T][j], neg = l.startsWith('-');
   return { neg, major: l.slice(neg ? 1 : 0).split('.')[0] };
 };
+
+/** The score `pokeCase` ranks candidates by, highest first. */
+const pokeScore = (pc: PokeCase): number[] => [Math.min(pc.top.length, pc.bottom.length), pc.top.length + pc.bottom.length, pc.bottom.filter((x) => !x.turn).length, -pc.level];
+
+/**
+ * Every pair of a state whose orbit `depoke.ts` takes off with every side of
+ * one sign holding a turn there and some side of the other sign joining.
+ */
+export function pokeCases(st: State, combo: Combo, level: number): PokeCase[] {
+  const out: PokeCase[] = [];
+  for (const cls of edgeClasses()) {
+    if (cls.twoWay) continue;
+    const ref = cls.edges[0], m = st[ref.type].perEdge[ref.edge], refNeg = signOf(ref.type, ref.edge).neg;
+    for (const e of cls.edges) if (signOf(e.type, e.edge).neg !== (refNeg !== e.rev)) throw new Error(`${e.type}.${e.edge}: sign and direction disagree`);
+    for (let i = 0; i + 1 < m; i++) {
+      const sides: Side[] = cls.edges.map((e) => {
+        const li = e.rev ? m - 2 - i : i, p = offsetsOf(st[e.type].perEdge)[e.edge] + li;
+        return { type: e.type, edge: e.edge, i: li, turn: st[e.type].mate[p] === p + 1 };
+      });
+      // the orbit comes off when every two sides that can meet have a turn between them
+      if (!cls.meets.every(([x, y]) => sides[x].turn || sides[y].turn)) continue;
+      for (const neg of [false, true]) {
+        const t = cls.edges.flatMap((e, k) => (signOf(e.type, e.edge).neg === neg ? [k] : [])), b = cls.edges.flatMap((_, k) => (t.includes(k) ? [] : [k]));
+        if (!t.every((k) => sides[k].turn) || b.every((k) => sides[k].turn)) continue;
+        out.push({ combo, level, state: st, label: `${neg ? '−' : '+'}${signOf(ref.type, ref.edge).major}`, top: t.map((k) => sides[k]), bottom: b.map((k) => sides[k]) });
+      }
+    }
+  }
+  return out;
+}
 
 /**
  * The pair, over the combinations and levels given, whose orbit `depoke.ts`
@@ -264,35 +296,20 @@ const signOf = (T: HexType, j: number): { neg: boolean; major: string } => {
  */
 export function pokeCase(combos: readonly Combo[], levels: readonly number[]): PokeCase {
   let best: PokeCase | null = null, bestScore: number[] = [];
-  for (const c of combos) for (const level of levels) {
-    const st = new Borders(c.rule, c.combo).state(level);
-    for (const cls of edgeClasses()) {
-      if (cls.twoWay) continue;
-      const ref = cls.edges[0], m = st[ref.type].perEdge[ref.edge], refNeg = signOf(ref.type, ref.edge).neg;
-      for (const e of cls.edges) if (signOf(e.type, e.edge).neg !== (refNeg !== e.rev)) throw new Error(`${e.type}.${e.edge}: sign and direction disagree`);
-      for (let i = 0; i + 1 < m; i++) {
-        const sides: Side[] = cls.edges.map((e) => {
-          const li = e.rev ? m - 2 - i : i, p = offsetsOf(st[e.type].perEdge)[e.edge] + li;
-          return { type: e.type, edge: e.edge, i: li, turn: st[e.type].mate[p] === p + 1 };
-        });
-        // the orbit comes off when every two sides that can meet have a turn between them
-        if (!cls.meets.every(([a, b]) => sides[a].turn || sides[b].turn)) continue;
-        for (const neg of [false, true]) {
-          const t = cls.edges.flatMap((e, k) => (signOf(e.type, e.edge).neg === neg ? [k] : [])), b = cls.edges.flatMap((_, k) => (t.includes(k) ? [] : [k]));
-          if (!t.every((k) => sides[k].turn)) continue;
-          const joins = b.filter((k) => !sides[k].turn).length;
-          if (joins === 0) continue;
-          const score = [Math.min(t.length, b.length), t.length + b.length, joins, -level];
-          const k = score.findIndex((x, n) => x !== bestScore[n]);
-          if (best && !(k >= 0 && score[k] > bestScore[k])) continue;
-          best = { combo: c, level, label: `${neg ? '−' : '+'}${signOf(ref.type, ref.edge).major}`, top: t.map((k) => sides[k]), bottom: b.map((k) => sides[k]) };
-          bestScore = score;
-        }
-      }
-    }
+  for (const c of combos) for (const level of levels) for (const pc of pokeCases(new Borders(c.rule, c.combo).state(level), c, level)) {
+    const score = pokeScore(pc), k = score.findIndex((x, n) => x !== bestScore[n]);
+    if (best && !(k >= 0 && score[k] > bestScore[k])) continue;
+    best = pc; bestScore = score;
   }
   if (!best) throw new Error('no pair comes off with every side of one sign holding a turn');
   return best;
+}
+
+/** The state once a poke's pair is taken off every side of its class. */
+export function afterPoke(pc: PokeCase): State {
+  const st = { ...pc.state } as Record<HexType, Border>;
+  for (const x of [...pc.top, ...pc.bottom]) st[x.type] = pairOff(st[x.type], x.edge, x.i).state;
+  return st as State;
 }
 
 /** A metatile's step taking off only the pair at crossings i and i + 1 of side `edge`. */
@@ -328,7 +345,7 @@ function turnPoints(j: number, i: number, m: number): number[] {
  * between them shrink as one line into the line they become.
  */
 export function depokeFilm(pc: PokeCase): Film & { top: number; bottom: number } {
-  const st = new Borders(pc.combo.rule, pc.combo.combo).state(pc.level);
+  const st = pc.state;
   const nt = pc.top.length, nb = pc.bottom.length, dx = 2.3, h = Math.sqrt(3) / 2, mid = (Math.max(nt, nb) - 1) / 2;
   const at = (x: Side): { b: Border; p: number; m: number } => { const b = st[x.type]; return { b, p: offsetsOf(b.perEdge)[x.edge] + x.i, m: b.perEdge[x.edge] }; };
   const topMap = (a: number): Map2 => facing(pc.top[a].edge, -Math.PI / 2, (a - mid) * dx, h);
