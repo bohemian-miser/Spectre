@@ -410,6 +410,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'The 13 cycles the reduced metatiles of all 1,953,569 hexagon combinations fall into, each drawn with its circuits and line fates; look up any combination.',
   },
   {
+    id: 'circuits-gallery',
+    label: 'Circuits gallery',
+    short: 'Gallery',
+    entry: 'circuits-gallery.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'Every one of the 141 circuit classes of the attractors, drawn in the tiling and in its reduced metatiles; type a combination to draw its own.',
+  },
+  {
     id: 'meta-attractor',
     label: 'Meta attractor',
     short: 'Meta attractor',
