@@ -42,12 +42,14 @@ function useWorker(): Got {
 }
 
 const list = (x: unknown): string => (Array.isArray(x) ? x.join(', ') : String(x ?? ''));
+/** An edge label with its sign turned over: `+1` to `−1`. */
+const neg = (l: string): string => (l.startsWith('−') ? `+${l.slice(1)}` : `−${l.slice(1)}`);
 
 /** One film with its caption and the page that shows it live. */
 function Clip({ got, name, group, t0, caption, link, label }: { got: Got; name: string; group?: string; t0: number; caption: (f: Facts) => ReactNode; link: { page: string; q: string; text: string }; label: string }): JSX.Element {
   const x = got.films.get(name), miss = got.missing.get(name) ?? got.missing.get(group ?? '');
   return (
-    <figure className="pf-clip" data-testid="pf-clip" data-name={name} data-state={x ? 'ready' : miss ? (miss.none ? 'none' : 'error') : 'working'}>
+    <figure className={x?.film.wide ? 'pf-clip pf-clip--wide' : 'pf-clip'} data-testid="pf-clip" data-name={name} data-state={x ? 'ready' : miss ? (miss.none ? 'none' : 'error') : 'working'} data-facts={x ? JSON.stringify(x.facts) : undefined}>
       {x ? <FilmView film={x.film} name={name} t0={t0} label={label} /> : <div className="pf-wait">{miss ? (miss.none ? 'None found.' : `Could not be drawn: ${miss.message}`) : 'Working it out…'}</div>}
       <figcaption>
         <span data-testid="pf-caption">{x ? caption(x.facts) : ' '}</span>{' '}
@@ -128,6 +130,7 @@ export default function ProofPage(): JSX.Element {
   const got = useWorker();
   const [t0] = useState(() => performance.now());
   const commuteCaption = (f: Facts): string => `${f.type}, ${f.equal ? 'equal' : 'not equal'}`;
+  const poke = got.films.get('depoke')?.facts;
   return (
     <div className="pf-page">
       <h1>Proof</h1>
@@ -137,8 +140,8 @@ export default function ProofPage(): JSX.Element {
         <MetaZoom />
       </Section>
 
-      <Section n={2} title="Depoke" lead="A line that crosses an edge and turns straight back, whatever lies across, is a poke. It comes off and the two lines join.">
-        <Clip got={got} name="depoke" t0={t0} label="A poke taken off" link={{ page: 'depoke.html', q: L258, text: 'Meta (depoke)' }} caption={(f) => `${f.type} side ${f.edge}. 258 · 001010110, level 1.`} />
+      <Section n={2} title="Depoke" lead="Where every side of one sign turns straight back at a pair of crossings, the turns come off, and on every side of the other sign the two lines there join.">
+        <Clip got={got} name="depoke" t0={t0} label="A poke taken off" link={{ page: 'depoke.html', q: poke ? `rule=${poke.rule}&combo=${poke.combo}` : L258, text: 'Meta (depoke)' }} caption={(f) => `Top: the ${f.top} ${f.label} sides, crossings ${Number(f.topPair)}–${Number(f.topPair) + 1}; bottom: the ${f.bottom} ${neg(String(f.label))} sides. ${f.rule} · ${f.combo}, level ${f.level}.`} />
       </Section>
 
       <Section n={3} title="Corner circles" lead="Three arcs round a vertex make a circle. Closed at every vertex of its class, it comes off.">
