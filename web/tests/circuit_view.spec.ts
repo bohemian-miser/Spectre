@@ -57,7 +57,7 @@ async function tapLarge(page: Page): Promise<string> {
   await page.getByTestId('mx-follow').uncheck();
   await page.getByTestId('mx-canvas').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const box = (await page.getByTestId('mx-canvas').boundingBox())!;
-  for (const spot of (await spots(page)).slice(0, 16)) {
+  for (const spot of (await spots(page)).slice(0, 48)) {
     await page.mouse.click(box.x + spot.x, box.y + spot.y);
     const stat = page.getByTestId('dp-circuit');
     try {
