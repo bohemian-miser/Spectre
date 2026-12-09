@@ -410,6 +410,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'The 13 cycles the reduced metatiles of all 1,953,569 hexagon combinations fall into, each drawn with its circuits and line fates; look up any combination.',
   },
   {
+    id: 'meta-attractor',
+    label: 'Meta attractor',
+    short: 'Meta attractor',
+    entry: 'meta-attractor.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'Pick one of the 13 attractors: its metatiles, each opened large, and the depoked tiling of a combination that reaches it.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',

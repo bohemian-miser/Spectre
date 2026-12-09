@@ -62,6 +62,7 @@ export default defineConfig({
         depoke: resolve(__dirname, 'depoke.html'),
         stability: resolve(__dirname, 'stability.html'),
         attractors: resolve(__dirname, 'attractors.html'),
+        'meta-attractor': resolve(__dirname, 'meta-attractor.html'),
         circuit: resolve(__dirname, 'circuit.html'),
         proof: resolve(__dirname, 'proof.html'),
         repeating: resolve(__dirname, 'repeating.html'),
