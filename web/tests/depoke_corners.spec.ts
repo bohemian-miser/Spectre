@@ -207,12 +207,24 @@ for (const width of WIDTHS) {
       for (const spot of tried) {
         await page.mouse.click(box.x + spot.x, box.y + spot.y);
         const stat = page.getByTestId('dp-circuit');
+        // the line shown can still be the previous tap's, then climbing, then this one's: read the three
+        // attributes at once, and only when two reads a moment apart agree and it is not climbing
+        const read = (): Promise<string> => stat.evaluate((e) => ['data-kind', 'data-tiles', 'data-closes'].map((a) => e.getAttribute(a) ?? '').join('|'));
+        let snap = '';
         try {
           await expect(stat).toBeVisible({ timeout: 20_000 });
-          await expect(stat).not.toHaveAttribute('data-kind', 'climbing', { timeout: LONG });
+          await expect.poll(async () => {
+            const a = await read();
+            await page.waitForTimeout(1000);
+            const b = await read();
+            snap = a;
+            return a === b && !a.startsWith('climbing|');
+          }, { timeout: LONG }).toBe(true);
         } catch { continue; }
-        if ((await stat.getAttribute('data-kind')) !== 'closed') continue;
-        const tiles = BigInt((await stat.getAttribute('data-tiles'))!), at = Number(await stat.getAttribute('data-closes'));
+        const [kind, tilesText, closesText] = snap.split('|');
+        if (kind !== 'closed') continue;
+        expect(closesText, `the level a ${tilesText}-tile circuit closes at`).not.toBe('');
+        const tiles = BigInt(tilesText), at = Number(closesText);
         const circuits = depokedCircuits(RULE, COMBO, at, C);
         expect(circuits.map((x) => x.tiles)).toContain(tiles);
         closed++;
