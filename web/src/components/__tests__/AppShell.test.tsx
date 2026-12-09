@@ -26,15 +26,15 @@ describe('AppShell', () => {
       .slice(0, 5)
       .map((i) => i.id);
     expect(ids).toEqual(['explorer', 'pages', ...recent]);
-    expect(recent).toEqual(['depoke', 'climb', 'repeating', 'meta', 'routing']);
+    expect(recent).toEqual(['proof', 'depoke', 'climb', 'repeating', 'meta']);
     expect(container.querySelector('.site-more, .site-more-menu')).toBeNull();
 
     expect(container.querySelector('a[data-nav-id="explorer"]')?.getAttribute('href')).toBe('/Spectre/');
     expect(container.querySelector('a[data-nav-id="pages"]')?.getAttribute('href')).toBe(
       '/Spectre/pages.html',
     );
-    expect(container.querySelector('a[data-nav-id="routing"]')?.getAttribute('href')).toBe(
-      '/Spectre/routing.html',
+    expect(container.querySelector('a[data-nav-id="proof"]')?.getAttribute('href')).toBe(
+      '/Spectre/proof.html',
     );
     // Older pages are reached through All pages, not the bar.
     expect(container.querySelector('.site-nav [data-nav-id="tails"]')).toBeNull();

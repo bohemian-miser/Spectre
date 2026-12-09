@@ -11,16 +11,9 @@ import { inspectEdge, type EdgeInspection, type GluedEdge, type Join } from '../
 import { drawMetatile, sidePoint } from '../../lib/hierarchy/metatileDrawing';
 import type { Border, State } from '../period/period';
 import { TypeIcon } from '../strongHarmonics/SupertilePicture';
-import { POINTS, drawnOf, offsetsOf, pathOf } from './model';
+import { POINTS, across, drawnOf, offsetsOf, pathOf } from './model';
 
 const corner = (j: number): [number, number] => [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)];
-
-/** Where a point of the neighbour's own drawing lies when its side jj is glued onto side j: turned, then half a turn about the side's middle. */
-function across(j: number, jj: number): (x: number, y: number) => [number, number] {
-  const a = ((j - jj) * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
-  const p = corner(j), q = corner(j + 1), mx = p[0] + q[0], my = p[1] + q[1];
-  return (x, y) => [mx - (c * x - s * y), my - (s * x + c * y)];
-}
 
 /** Path data of a metatile's lines (as `drawnOf` lists them), split into those in `lit` and the rest, each point moved by `at`. */
 function lines(b: Border, lit: ReadonlySet<number>, at: (x: number, y: number) => [number, number]): { rest: string; on: string } {

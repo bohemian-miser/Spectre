@@ -383,6 +383,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Step through taking the pokes out of the metatiles, then see the whole tiling drawn from what is left.',
   },
   {
+    id: 'proof',
+    label: 'Proof',
+    short: 'Proof',
+    entry: 'proof.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'The whole argument in short looping films: metatiles, depoking, corner circles, commutation, where circuits close, and infinite lines.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',

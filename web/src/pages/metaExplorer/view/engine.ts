@@ -69,15 +69,16 @@ function still(b: Border): Tween {
   const from: number[][] = [];
   const o = offsetsOf(b.perEdge);
   const place = (p: number): [number, number] => { let j = 0; while (p >= o[j + 1]) j++; return [j, (p - o[j] + 1) / (b.perEdge[j] + 1)]; };
-  const pt = [0, 0];
+  const pt = [0, 0], lows: number[] = [];
   for (let p = 0; p < b.mate.length; p++) {
     const q = b.mate[p];
     if (!(q > p)) continue;
     const [ja, ua] = place(p), [jb, ub] = place(q), line = sideLine(ja, ua, jb, ub), xy: number[] = [];
     for (let k = 0; k < POINTS; k++) { linePoint(line, k / (POINTS - 1), pt, 0); xy.push(pt[0], pt[1]); }
     from.push(xy);
+    lows.push(p);
   }
-  return { from, to: from, moved: from.map(() => false) };
+  return { from, to: from, moved: from.map(() => false), lows };
 }
 
 const offsetsOf = (perEdge: readonly number[]): number[] => {

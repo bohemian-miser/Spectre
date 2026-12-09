@@ -109,6 +109,13 @@ function lineOf(b: Border, p: number): LineShape {
   return sideLine(ja, ua, jb, ub);
 }
 
+/** Where a point of the neighbour's own drawing lies when its side jj is glued onto side j: turned, then half a turn about the side's middle. */
+export function across(j: number, jj: number): (x: number, y: number) => [number, number] {
+  const a = ((j - jj) * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
+  const p = sidePoint(j, 0), q = sidePoint(j, 1), mx = p[0] + q[0], my = p[1] + q[1];
+  return (x, y) => [mx - (c * x - s * y), my - (s * x + c * y)];
+}
+
 /** Corner c of the hexagon: where side c ends and side c + 1 starts. */
 export const cornerPoint = (c: number): [number, number] => sidePoint(c, 1);
 
@@ -131,6 +138,8 @@ export interface Tween {
   readonly to: readonly number[][];
   /** Per line: whether the step changes it (joined, or taken off). */
   readonly moved: readonly boolean[];
+  /** Per line: its lower border position in the metatile before the step. */
+  readonly lows: readonly number[];
 }
 
 /** One step of one type, from the metatile `before` to `it.state`. */
@@ -152,7 +161,7 @@ export function tween(before: Border, it: DepokeIteration): Tween {
     return sidePoint(j, (left + 0.5) / (after.perEdge[j] + 1));
   };
   const seen = new Set<number>();
-  const from: number[][] = [], to: number[][] = [], moved: boolean[] = [];
+  const from: number[][] = [], to: number[][] = [], moved: boolean[] = [], lows: number[] = [];
   for (let d = 0; d < after.mate.length; d++) {
     const e = after.mate[d];
     if (!(e > d)) continue;
@@ -171,7 +180,7 @@ export function tween(before: Border, it: DepokeIteration): Tween {
       const f: number[] = [], t: number[] = [];
       sample(sideLine(ja, ua, jb, ub), 0, 1, f);
       sample(big, k / run.length, (k + 1) / run.length, t);
-      from.push(f); to.push(t); moved.push(run.length > 1);
+      from.push(f); to.push(t); moved.push(run.length > 1); lows.push(Math.min(x, y));
     });
   }
   for (let p = 0; p < before.mate.length; p++) {
@@ -194,9 +203,9 @@ export function tween(before: Border, it: DepokeIteration): Tween {
       for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; }
       t = f.map((_, i) => (i % 2 ? cy : cx) / POINTS);
     }
-    from.push(f); to.push(t); moved.push(true);
+    from.push(f); to.push(t); moved.push(true); lows.push(p);
   }
-  return { from, to, moved };
+  return { from, to, moved, lows };
 }
 
 /** SVG path data of points (y up), each list one polyline. */
