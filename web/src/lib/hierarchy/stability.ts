@@ -98,8 +98,9 @@ export function stability(rule: string, combo: string, opts: StabilityOptions): 
       tiles = t.tiles;
       circuits = t.circuits;
     } else {
-      const c = tilesComposed<bigint | null>(stack.state(level - 1), tiles!, PARTIAL);
-      const t = tilesThrough<bigint | null>(c.state, c.tiles, stack.build(level), PARTIAL);
+      const below: LineTiles<bigint | null> = tiles!;
+      const c: ReturnType<typeof tilesComposed<bigint | null>> = tilesComposed<bigint | null>(stack.state(level - 1), below, PARTIAL);
+      const t: ReturnType<typeof tilesThrough<bigint | null>> = tilesThrough<bigint | null>(c.state, c.tiles, stack.build(level), PARTIAL);
       tiles = t.tiles;
       circuits = [...c.circuits, ...t.circuits];
     }
