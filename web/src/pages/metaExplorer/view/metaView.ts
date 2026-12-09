@@ -19,7 +19,7 @@
  * at every level, so this goes on through level switches. Zooming stays
  * with the wheel; a pointer held down pauses both the walk and the pan.
  */
-import { STABLE, type DepokeStep } from '../depokeStep';
+import { STABLE, stepsAt, type DepokeStep } from '../depokeStep';
 import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
@@ -412,7 +412,7 @@ export class MetaView {
     if (this.stepping) this.renderer.setStep(this.stepping.level, null);
     this.stepping = { id: ++this.stepId, level, back, ready: false, start: -1 };
     this.stepMs = ms;
-    this.send({ type: 'stepOverlay', id: this.stepping.id, level, at: back ? to : from });
+    this.send({ type: 'stepOverlay', id: this.stepping.id, level, at: back ? to : from, waits: stepsAt(from, level) === stepsAt(to, level) });
     if (Math.abs(this.level - level) > 1e-9) this.zoomTo(level);
     this.setDepoke(true, to, this.corners);
   }

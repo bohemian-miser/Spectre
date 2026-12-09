@@ -55,20 +55,84 @@ export function stateAt(r: LevelRun, k: number, T: HexType): Border {
 }
 
 /** The pairs step k takes off a type (positions of `stateAt(r, k, T)`). */
-export const pairsAt = (r: LevelRun, k: number, T: HexType): readonly DepokePair[] => r.steps[T][k]?.removed ?? [];
+export const pairsAt = (r: LevelRun, k: number, T: HexType): readonly DepokePair[] => (k < 0 ? [] : r.steps[T][k]?.removed ?? []);
 
 /**
  * The corner arcs step k takes off a type (positions of `stateAt(r, k, T)`).
  * Pages take circles only: every removal is an arc.
  */
 export function cornersAt(r: LevelRun, k: number, T: HexType): readonly CornerRemoval[] {
-  const out = r.steps[T][k]?.corners ?? [];
+  const out = (k < 0 ? undefined : r.steps[T][k]?.corners) ?? [];
   for (const c of out) if (c.kind !== 'arc' || c.cases.some((x) => !x.circle)) throw new Error(`${T} corner ${c.corner}: not a circle`);
   return out;
 }
 
 /** Whether step k of a level is a corner step. */
 export const isCornerAt = (r: LevelRun, k: number): boolean => r.steps[HEX_TYPES[0]][k]?.corners !== undefined;
+
+/**
+ * The page's iterations over every level together. A level's steps are runs
+ * of poke steps and corner steps in turn, pokes first (`reduceWith`). Phase
+ * i of the page is the i-th run of every level, as long as the longest: all
+ * levels take their pokes off, then their corner circles, then pokes again
+ * if a corner step made any.
+ */
+export interface Schedule { readonly phases: readonly { readonly kind: 'poke' | 'corner'; readonly length: number }[]; readonly total: number }
+
+const runLengths = new WeakMap<LevelRun, number[]>();
+
+/** A level's runs of poke steps and corner steps, pokes first (the first run may be empty). */
+function runsOf(r: LevelRun): number[] {
+  let out = runLengths.get(r);
+  if (out) return out;
+  out = [0];
+  let corner = false;
+  for (let k = 0; k < stepCount(r); k++) {
+    if (isCornerAt(r, k) !== corner) { out.push(0); corner = !corner; }
+    out[out.length - 1]++;
+  }
+  runLengths.set(r, out);
+  return out;
+}
+
+export function scheduleOf(runs: Iterable<LevelRun>): Schedule {
+  const lengths: number[] = [];
+  for (const r of runs) runsOf(r).forEach((n, i) => { lengths[i] = Math.max(lengths[i] ?? 0, n); });
+  while (lengths.length && lengths[lengths.length - 1] === 0) lengths.pop();
+  return { phases: lengths.map((length, i) => ({ kind: i % 2 ? 'corner' : 'poke', length })), total: lengths.reduce((a, b) => a + b, 0) };
+}
+
+/** Steps a level has taken after k of the page's iterations. */
+export function localStep(s: Schedule, r: LevelRun, k: number): number {
+  const own = runsOf(r);
+  let base = 0, done = 0;
+  for (let i = 0; i < s.phases.length; i++) {
+    const len = s.phases[i].length, mine = own[i] ?? 0;
+    if (k <= base + len) return done + Math.min(k - base, mine);
+    base += len;
+    done += mine;
+  }
+  return done;
+}
+
+/** The level's step taken by iteration k of the page (from k to k + 1), or null if the level waits then. */
+export function stepTaken(s: Schedule, r: LevelRun, k: number): number | null {
+  const a = localStep(s, r, k);
+  return localStep(s, r, k + 1) > a ? a : null;
+}
+
+/** The kind of iteration k of the page, or null when there is none. */
+export function phaseAt(s: Schedule, k: number): 'poke' | 'corner' | null {
+  let base = 0;
+  for (const p of s.phases) { if (k < base + p.length) return p.kind; base += p.length; }
+  return null;
+}
+
+/** The page's iteration in which a level takes its step j. */
+export function iterationOf(s: Schedule, r: LevelRun, j: number): number {
+  for (let k = 0; k < s.total; k++) if (stepTaken(s, r, k) === j) return k;
+  return s.total;
+}
 
 /** What step k takes off a type, pairs or corner arcs: the lines through them. */
 export const markedAt = (r: LevelRun, k: number, T: HexType): readonly { readonly lines: readonly [number, number] }[] => [...pairsAt(r, k, T), ...cornersAt(r, k, T)];

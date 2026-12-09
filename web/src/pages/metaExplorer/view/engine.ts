@@ -41,7 +41,7 @@ import { fromXf, localCluster, toXf } from './local';
 import { likeness } from './metaSame';
 import { depokeCluster, type DepokedCluster, type DepokedLine } from '../depokeCluster';
 import { Depoked } from '../../../lib/hierarchy/depokedLevels';
-import { STABLE, type DepokeStep } from '../depokeStep';
+import { STABLE, stepsAt, type DepokeStep } from '../depokeStep';
 import { POINTS, tween, type Tween } from '../../depoke/model';
 import { sideLine } from '../../../lib/hierarchy/metatileDrawing';
 import type { Border } from '../../period/period';
@@ -601,7 +601,7 @@ export class MetaEngine {
   setDepoke(on: boolean, at: DepokeStep = STABLE, level = 0, corners = false): boolean {
     // part way through, only the level in view is drawn part way (`depokedLevels.ts`), and only up to `at.top`
     const stepLevel = at.iteration < Infinity && level <= at.top ? level : -1;
-    if (on === this.depoke && corners === this.corners && at.iteration === this.depokeAt.iteration && stepLevel === this.stepLevel) return false;
+    if (on === this.depoke && corners === this.corners && stepsAt(at, stepLevel) === stepsAt(this.depokeAt, this.stepLevel) && stepLevel === this.stepLevel) return false;
     // the records of the other reduction's metatiles are not these
     if (corners !== this.corners) this.records.clear();
     this.depoke = on;
@@ -817,7 +817,7 @@ export class MetaEngine {
   /** The reduction the depoked levels are built with. */
   private reduce(): ReduceOptions { return this.corners ? { corners: 'circles' } : {}; }
 
-  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo, this.borders, this.depokeAt.iteration, this.stepLevel, this.reduce())); }
+  private depokedLevels(): Depoked { return (this.depoked ??= new Depoked(this.options.rule, this.options.combo, this.borders, stepsAt(this.depokeAt, this.stepLevel), this.stepLevel, this.reduce())); }
 
   /**
    * What a trail walks: in the Depoked mode the depoked lines, level by
@@ -861,15 +861,16 @@ export class MetaEngine {
    * (instances of level L), at t = 0, in the level's frame: four vertices
    * per segment as the meshes have them, the t = 0 ends where the line is
    * before the step and the t = 1 ends where it goes (`depoke/model.ts`,
-   * `tween`). A supertile whose type takes no step there keeps its lines.
+   * `tween`). A supertile whose type takes no step there keeps its lines, as
+   * does every one when the level `waits` (takes no step at this iteration).
    */
-  stepOverlay(L: number, placed: readonly Placed[], at: DepokeStep): Float32Array {
-    const d = new Depoked(this.options.rule, this.options.combo, this.borders, at.iteration, L <= at.top ? L : -1, this.reduce()), state = d.state(L);
+  stepOverlay(L: number, placed: readonly Placed[], at: DepokeStep, waits = false): Float32Array {
+    const d = new Depoked(this.options.rule, this.options.combo, this.borders, stepsAt(at, L), L <= at.top ? L : -1, this.reduce()), state = d.state(L);
     const tweens = new Map<HexType, Tween>();
     const tweenOf = (T: HexType): Tween => {
       let tw = tweens.get(T);
       if (!tw) {
-        const it = d.nextStep(L, T);
+        const it = waits ? null : d.nextStep(L, T);
         tweens.set(T, (tw = it ? tween(state[T], it) : still(state[T])));
       }
       return tw;

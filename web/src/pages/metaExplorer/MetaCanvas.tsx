@@ -152,7 +152,7 @@ export function MetaCanvas({ rule, combo, place = null, line = null, depoke = fa
   }, [rule, combo, placeKey, lineKey]);
 
   useEffect(() => { own.current?.setFollow(follow); }, [follow]);
-  useEffect(() => { own.current?.setDepoke(depoke, depokeStep, corners); }, [depoke, corners, depokeStep.iteration, depokeStep.top]);
+  useEffect(() => { own.current?.setDepoke(depoke, depokeStep, corners); }, [depoke, corners, depokeStep.iteration, depokeStep.top, depokeStep.levels?.join()]);
   useEffect(() => { own.current?.setPlain(plain); }, [plain]);
   useEffect(() => { own.current?.setStraight(straight); }, [straight]);
 

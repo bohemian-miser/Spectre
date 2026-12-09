@@ -255,7 +255,7 @@ scope.onmessage = (event) => {
       follower?.light(m.line);
       postTrail();
     } else if (m.type === 'stepOverlay') {
-      const verts = engine.stepOverlay(m.level, viewed.get(m.level) ?? [], m.at);
+      const verts = engine.stepOverlay(m.level, viewed.get(m.level) ?? [], m.at, m.waits);
       scope.postMessage({ type: 'stepOverlay', id: m.id, level: m.level, verts }, [verts.buffer]);
     } else if (m.type === 'clearTrail') {
       follower?.clear();
