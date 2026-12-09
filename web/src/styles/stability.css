@@ -14,7 +14,6 @@
 .st-link { border: 0; padding: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .st-row.is-undecided, .st-row.is-unstable, .st-row.is-failed { background: color-mix(in srgb, var(--danger) 14%, transparent); }
 .st-rules td.is-flag { color: var(--danger); font-weight: 700; }
-.is-loop { color: var(--accent); font-weight: 700; }
 .st-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 9px; font-size: 0.75rem; border: 1px solid currentColor; color: var(--danger); white-space: nowrap; }
 .st-links { display: flex; gap: 10px; white-space: nowrap; }
 .st-periods { white-space: pre-wrap; max-width: 40ch; }

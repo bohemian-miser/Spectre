@@ -21,11 +21,6 @@ export interface StabilityRuleSummary {
   readonly outcomes: Readonly<Record<Outcome, number>>;
   /** By "L0,p": how many combinations. */
   readonly periods: Readonly<Record<string, number>>;
-  /** Combinations with a corner-loop at some level built, at some level above 0 (in the reduced levels), at level 0 only, and in the repeating levels. */
-  readonly cornerLoops: number;
-  readonly cornerLoopsAbove0: number;
-  readonly cornerLoopsOnly0: number;
-  readonly cornerLoopsInCycle: number;
   /** Every combination is in packed chunks (`packed.ts`), so any can be looked up. */
   readonly packed: boolean;
   readonly commuteChecked: number;
@@ -55,10 +50,7 @@ export interface StabilityRow {
   readonly p: number | null;
   /** Reduced crossings at the last level built. */
   readonly crossings: number;
-  /** Most corner-loops, kept circles and facing turns at any level built. */
-  readonly cornerLoops: number;
-  /** Most corner-loops at a level above 0. */
-  readonly loopsAbove0: number;
+  /** Most kept circles and facing turns at any level built. */
   readonly keptCircles: number;
   readonly facingTurns: number;
   readonly catalogue: number | null;
@@ -79,7 +71,7 @@ export interface StabilityRow {
   readonly levels: number;
 }
 
-/** A level: [crossings, corner-loops, kept circles, facing turns, corner circles taken off, circuits, {tile count: circuits}]. */
+/** A level: [crossings, (unused here), kept circles, facing turns, corner circles taken off, circuits, {tile count: circuits}]. */
 export type StabilityLevel = readonly [number, number, number, number, number, number, Readonly<Record<string, number>>];
 
 export type RuleDetail = Readonly<Record<string, { readonly stop: string; readonly levels: readonly StabilityLevel[] }>>;
@@ -90,18 +82,16 @@ export function readRows(index: StabilityIndex): StabilityRow[] {
     if (k < 0) throw new Error(`index.json has no column ${name}`);
     return k;
   };
-  const names = ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'cornerLoops', 'loopsAbove0', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'dependsGrowing', 'infinite', 'commute', 'guardsTo', 'checks', 'levels'] as const;
+  const names = ['rule', 'combo', 'outcome', 'L0', 'p', 'crossings', 'keptCircles', 'facingTurns', 'catalogue', 'verify', 'always', 'never', 'depends', 'dependsGrowing', 'infinite', 'commute', 'guardsTo', 'checks', 'levels'] as const;
   const cols = names.map(at);
   return index.rows.map((r) => Object.fromEntries(names.map((n, i) => [n, r[cols[i]]])) as unknown as StabilityRow);
 }
 
-export type SortKey = 'rule' | 'combo' | 'outcome' | 'L0' | 'p' | 'crossings' | 'cornerLoops' | 'loopsAbove0' | 'keptCircles' | 'facingTurns' | 'catalogue' | 'verify' | 'always' | 'never' | 'depends' | 'infinite' | 'commute';
+export type SortKey = 'rule' | 'combo' | 'outcome' | 'L0' | 'p' | 'crossings' | 'keptCircles' | 'facingTurns' | 'catalogue' | 'verify' | 'always' | 'never' | 'depends' | 'infinite' | 'commute';
 
 export interface Filters {
   readonly rule: string;
   readonly outcome: Outcome | 'all';
-  /** Only combinations with a corner-loop. */
-  readonly loops: boolean;
   /** Only combinations with a failed check. */
   readonly flagged: boolean;
   /** Part of the combination. */
@@ -110,11 +100,11 @@ export interface Filters {
   readonly desc: boolean;
 }
 
-export const DEFAULT_FILTERS: Filters = { rule: 'all', outcome: 'all', loops: false, flagged: false, text: '', sort: 'L0', desc: true };
+export const DEFAULT_FILTERS: Filters = { rule: 'all', outcome: 'all', flagged: false, text: '', sort: 'L0', desc: true };
 
 /** Rows the filters keep, sorted; rows with no value for the sort key go last either way. */
 export function shownRows(rows: readonly StabilityRow[], f: Filters): StabilityRow[] {
-  const kept = rows.filter((r) => (f.rule === 'all' || r.rule === f.rule) && (f.outcome === 'all' || r.outcome === f.outcome) && (!f.loops || r.cornerLoops > 0) && (!f.flagged || r.checks !== '') && (!f.text || r.combo.includes(f.text.trim())));
+  const kept = rows.filter((r) => (f.rule === 'all' || r.rule === f.rule) && (f.outcome === 'all' || r.outcome === f.outcome) && (!f.flagged || r.checks !== '') && (!f.text || r.combo.includes(f.text.trim())));
   const sign = f.desc ? -1 : 1;
   return kept.sort((a, b) => {
     const x = a[f.sort], y = b[f.sort];

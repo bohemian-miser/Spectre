@@ -5,7 +5,7 @@ import { sidePoint } from '../../../lib/hierarchy/metatileDrawing';
 import { crossingOn, edgeEnds } from '../../metaExplorer/lattice';
 import { offsetsOf } from '../../depoke/model';
 import { filmMs, type Film } from '../film';
-import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, cornerLoopFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, vertexFilm } from '../scenes';
+import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, vertexFilm } from '../scenes';
 
 const C258 = { rule: [2, 5, 8], combo: '001010110' };
 const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -52,7 +52,6 @@ describe('proof films', () => {
     const c = cornerFilm(C023, 2); drawn(c); expect(c.configs.length).toBeGreaterThan(1);
     drawn(vertexFilm(C258, 1));
     const k = keptFilm(C012); drawn(k); expect(k.closes).not.toBe(k.open);
-    const r = cornerLoopFilm(C023); expect(r).not.toBeNull(); drawn(r!);
     drawn(insideFilm(C258));
     drawn(acrossFilm(C258, 2));
     const cat = catalogueFilm(C023); drawn(cat);

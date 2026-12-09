@@ -14,14 +14,14 @@ test.use({
 const FILMS = [
   'metatiles', 'depoke', 'corner',
   'commute-depoke-left', 'commute-depoke-right', 'commute-corner-left', 'commute-corner-right', 'repeat',
-  'inside', 'across', 'vertex', 'kept', 'corner-loop',
+  'inside', 'across', 'vertex', 'kept',
   'catalogue', 'infinite', 'depends-closes', 'depends-never',
 ];
 
 const attr = (page: Page, name: string, a: string): Promise<string | null> => page.locator(`[data-testid=pf-film][data-name="${name}"]`).getAttribute(a);
 
 for (const width of [1280, 400]) {
-  test(`at ${width} px every animation renders and loops: depoke, corner circles, commutation, the three closings, kept circle, corner-loop, infinite and depends lines`, async ({ page }) => {
+  test(`at ${width} px every animation renders and loops: depoke, corner circles, commutation, the three closings, kept circle, infinite and depends lines`, async ({ page }) => {
     test.setTimeout(900_000);
     await page.setViewportSize({ width, height: 900 });
     const errors: string[] = [];

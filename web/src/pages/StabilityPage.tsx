@@ -21,8 +21,6 @@ const COLUMNS: readonly { key: SortKey; label: string; title: string }[] = [
   { key: 'L0', label: 'L0', title: 'First level that comes back' },
   { key: 'p', label: 'p', title: 'Levels until it comes back' },
   { key: 'crossings', label: 'Crossings', title: 'Reduced crossings, all nine metatiles, at the last level built' },
-  { key: 'cornerLoops', label: 'Corner-loops', title: 'Most corner-loops at any level built' },
-  { key: 'loopsAbove0', label: 'Above level 0', title: 'Most corner-loops at a reduced level above 0' },
   { key: 'keptCircles', label: 'Kept circles', title: 'Most circles round a vertex kept at any level built' },
   { key: 'facingTurns', label: 'Facing turns', title: 'Most pairs of turns facing each other kept at any level built' },
   { key: 'catalogue', label: 'Catalogue', title: 'Circuits closing up to L0, plus one class per circuit closing over one period' },
@@ -43,7 +41,6 @@ function readFilters(): Filters {
   return {
     rule: q.get('rule') ?? 'all',
     outcome: outcome === 'stable' || outcome === 'unstable' || outcome === 'undecided' ? outcome : 'all',
-    loops: q.get('loops') === '1',
     flagged: q.get('flagged') === '1',
     text: q.get('combo') ?? '',
     sort,
@@ -55,7 +52,6 @@ function writeFilters(f: Filters): void {
   const q = new URLSearchParams();
   if (f.rule !== 'all') q.set('rule', f.rule);
   if (f.outcome !== 'all') q.set('outcome', f.outcome);
-  if (f.loops) q.set('loops', '1');
   if (f.flagged) q.set('flagged', '1');
   if (f.text) q.set('combo', f.text);
   if (f.sort !== DEFAULT_FILTERS.sort || f.desc !== DEFAULT_FILTERS.desc) { q.set('sort', f.sort); q.set('desc', f.desc ? '1' : '0'); }
@@ -74,7 +70,7 @@ function Levels({ row, base }: { row: StabilityRow; base: string }): JSX.Element
   return (
     <table className="st-levels" data-testid="st-levels" data-count={d.levels.length}>
       <thead>
-        <tr><th>Level</th><th>Crossings</th><th>Corner-loops</th><th>Kept circles</th><th>Facing turns</th><th>Circles taken off</th><th>Circuits closing</th><th>Tiles per circuit (× circuits)</th></tr>
+        <tr><th>Level</th><th>Crossings</th><th>Kept circles</th><th>Facing turns</th><th>Circles taken off</th><th>Circuits closing</th><th>Tiles per circuit (× circuits)</th></tr>
       </thead>
       <tbody>
         {d.levels.map((l, L) => {
@@ -84,7 +80,6 @@ function Levels({ row, base }: { row: StabilityRow; base: string }): JSX.Element
             <tr key={L} className={inCycle ? 'is-cycle' : ''} data-testid="st-level">
               <td>{L}{row.L0 !== null && L === row.L0 + row.p! ? ` = ${row.L0}` : ''}</td>
               <td>{nf(l[0])}</td>
-              <td className={l[1] ? 'is-loop' : ''}>{l[1]}</td>
               <td>{l[2]}</td>
               <td>{l[3]}</td>
               <td>{l[4]}</td>
@@ -121,7 +116,7 @@ function LookUp({ rule, base }: { rule: string; base: string }): JSX.Element {
       {error && <span className="bu-error">{error}</span>}
       {x && (
         <span className="st-lookup__found" data-testid="st-lookup-found" data-l0={x.L0 ?? ''} data-p={x.p ?? ''}>
-          {x.L0 === null ? 'undecided' : `stable, L0 ${x.L0}, p ${x.p}`} · {x.crossings} crossings · corner-loops at levels {x.loopLevels.length ? x.loopLevels.join(', ') : 'none'} · catalogue {x.catalogue ?? '·'}, counts {x.verify === 'pass' ? 'checked' : x.verify === 'neighbour' ? 'pending' : x.verify ?? '·'} · lines always {x.always ?? '·'}, never {x.never ?? '·'}, depends {x.depends ?? '·'} ({x.dependsGrowing ?? '·'}) · infinite strands {x.infinite ?? '·'} · full to {x.commute}{x.failed ? ' · a check failed' : ''}
+          {x.L0 === null ? 'undecided' : `stable, L0 ${x.L0}, p ${x.p}`} · {x.crossings} crossings · catalogue {x.catalogue ?? '·'}, counts {x.verify === 'pass' ? 'checked' : x.verify === 'neighbour' ? 'pending' : x.verify ?? '·'} · lines always {x.always ?? '·'}, never {x.never ?? '·'}, depends {x.depends ?? '·'} ({x.dependsGrowing ?? '·'}) · infinite strands {x.infinite ?? '·'} · full to {x.commute}{x.failed ? ' · a check failed' : ''}
           {' '}<a href={l.depoke}>Depoke</a> <a href={l.climb}>Climb</a> <a href={l.buildup}>Build-up</a>
         </span>
       )}
@@ -147,7 +142,7 @@ export default function StabilityPage(): JSX.Element {
   const set = (g: Partial<Filters>): void => setF((x) => ({ ...x, ...g }));
   const sortBy = (key: SortKey): void => setF((x) => (x.sort === key ? { ...x, desc: !x.desc } : { ...x, sort: key, desc: key === 'L0' || key === 'p' }));
 
-  const sums = index?.rules.reduce((a, r) => ({ total: a.total + r.total, swept: a.swept + r.swept, stable: a.stable + r.outcomes.stable, unstable: a.unstable + r.outcomes.unstable, undecided: a.undecided + r.outcomes.undecided, loops: a.loops + r.cornerLoops, above: a.above + r.cornerLoopsAbove0 }), { total: 0, swept: 0, stable: 0, unstable: 0, undecided: 0, loops: 0, above: 0 });
+  const sums = index?.rules.reduce((a, r) => ({ total: a.total + r.total, swept: a.swept + r.swept, stable: a.stable + r.outcomes.stable, unstable: a.unstable + r.outcomes.unstable, undecided: a.undecided + r.outcomes.undecided }), { total: 0, swept: 0, stable: 0, unstable: 0, undecided: 0 });
 
   return (
     <div className="bu-page st-page">
@@ -159,12 +154,12 @@ export default function StabilityPage(): JSX.Element {
       {index && sums && (
         <>
           <p className="st-total" data-testid="st-total" data-total={sums.total} data-swept={sums.swept} data-stable={sums.stable} data-unstable={sums.unstable} data-undecided={sums.undecided}>
-            {nf(sums.swept)} of {nf(sums.total)} combinations swept: {nf(sums.stable)} stable, {nf(sums.unstable)} unstable, {nf(sums.undecided)} undecided. {nf(sums.loops)} have a corner-loop, {nf(sums.above)} of them above level 0.
+            {nf(sums.swept)} of {nf(sums.total)} combinations swept: {nf(sums.stable)} stable, {nf(sums.unstable)} unstable, {nf(sums.undecided)} undecided.
           </p>
           <div className="st-table-box">
             <table className="st-rules" data-testid="st-rules">
               <thead>
-                <tr><th>Rule</th><th>Combinations</th><th>Stable</th><th>Unstable</th><th>Undecided</th><th>(L0, p): combinations</th><th>Corner-loops: any level / above level 0 / in the repeating levels</th><th>Counts checked / pending</th><th>Infinite strands yes / no / open</th><th>Full checked</th><th>Checks failed</th><th>Rows listed</th></tr>
+                <tr><th>Rule</th><th>Combinations</th><th>Stable</th><th>Unstable</th><th>Undecided</th><th>(L0, p): combinations</th><th>Counts checked / pending</th><th>Infinite strands yes / no / open</th><th>Full checked</th><th>Checks failed</th><th>Rows listed</th></tr>
               </thead>
               <tbody>
                 {index.rules.map((r) => (
@@ -175,7 +170,6 @@ export default function StabilityPage(): JSX.Element {
                     <td className={r.outcomes.unstable ? 'is-flag' : ''}>{nf(r.outcomes.unstable)}</td>
                     <td className={r.outcomes.undecided ? 'is-flag' : ''}>{nf(r.outcomes.undecided)}{r.outcomes.undecided ? ` to level ${r.level}` : ''}</td>
                     <td className="st-periods">{Object.entries(r.periods).sort((a, b) => { const [x0, x1] = a[0].split(',').map(Number), [y0, y1] = b[0].split(',').map(Number); return x0 - y0 || x1 - y1; }).map(([k, n]) => `(${k.replace(',', ', ')}): ${nf(n)}`).join('  ')}</td>
-                    <td data-testid="st-rule-loops" data-above={r.cornerLoopsAbove0}>{nf(r.cornerLoops)} / {nf(r.cornerLoopsAbove0)} / {nf(r.cornerLoopsInCycle)}</td>
                     <td>{nf(r.verify.pass)} / {nf(r.verify.neighbour)}</td>
                     <td>{nf(r.infinite.yes)} / {nf(r.infinite.no)} / {nf(r.infinite.open)}</td>
                     <td>{nf(r.commuteChecked)}{r.commuteEvery > 1 ? ` (every ${nf(r.commuteEvery)}th)` : ''}</td>
@@ -188,13 +182,11 @@ export default function StabilityPage(): JSX.Element {
           </div>
           <dl className="st-key">
             <dt>Reduced level</dt>
-            <dd>The level&rsquo;s nine metatiles with pokes moved across edges (depoked) and whole corner circles taken off, until neither changes anything. Corner-loops are left in. Each level is built from the reduced level below.</dd>
+            <dd>The level&rsquo;s nine metatiles with pokes moved across edges (depoked) and whole corner circles taken off, until neither changes anything. Each level is built from the reduced level below.</dd>
             <dt>Stable (L0, p)</dt>
             <dd>Level L0 + p has the same crossings and pairing as level L0, so every level from L0 on repeats with period p. The next level is built from the crossings and pairing alone, so this holds for every later level.</dd>
             <dt>Undecided</dt>
             <dd>No level repeated up to the level cap, or a level passed the crossing cap. A row would be unstable only with a proof that the crossings grow without bound, and no such proof is checked yet.</dd>
-            <dt>Corner-loop</dt>
-            <dd>A poke that wraps round a vertex: two of the three metatiles there have the innermost corner arc and the third passes the strand through. Counted per configuration and level, never taken off. Level 0 is the tiles themselves; above it they are in the reduced metatiles, and in the repeating levels they come back for ever.</dd>
             <dt>Kept circles, facing turns</dt>
             <dd>Whole circuits the reduction leaves in because its condition fails elsewhere in the class: a circle round a vertex, or two turns facing each other across an edge. Counted beside the catalogue, not in it.</dd>
             <dt>Catalogue</dt>
@@ -224,7 +216,6 @@ export default function StabilityPage(): JSX.Element {
                 <option value="undecided">undecided</option>
               </select>
             </label>
-            <label><input type="checkbox" checked={f.loops} onChange={(e) => set({ loops: e.target.checked })} data-testid="st-filter-loops" /> with corner-loops</label>
             <label><input type="checkbox" checked={f.flagged} onChange={(e) => set({ flagged: e.target.checked })} data-testid="st-filter-flagged" /> a check failed</label>
             <label>Combination{' '}
               <input type="search" value={f.text} onChange={(e) => set({ text: e.target.value.replace(/[^0-9]/g, '') })} placeholder="digits" size={10} data-testid="st-filter-combo" />
@@ -256,8 +247,6 @@ export default function StabilityPage(): JSX.Element {
                         <td>{r.L0 ?? '·'}</td>
                         <td>{r.p ?? '·'}</td>
                         <td>{nf(r.crossings)}</td>
-                        <td className={r.cornerLoops ? 'is-loop' : ''}>{r.cornerLoops}</td>
-                        <td className={r.loopsAbove0 ? 'is-loop' : ''}>{r.loopsAbove0}</td>
                         <td>{r.keptCircles}</td>
                         <td>{r.facingTurns}</td>
                         <td>{r.catalogue ?? '·'}</td>

@@ -6,7 +6,7 @@
 import { depokedLevels } from '../../lib/hierarchy/depoke';
 import { sameState, type State } from '../period/period';
 import type { Film } from './film';
-import { acrossFilm, catalogueFilm, commuteFilms, cornerFilm, cornerLoopFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, vertexFilm } from './scenes';
+import { acrossFilm, catalogueFilm, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, vertexFilm } from './scenes';
 
 export const C258 = { rule: [2, 5, 8], combo: '001010110' };
 export const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -51,11 +51,6 @@ const jobs: [string, () => void][] = [
   ['across', () => { const f = acrossFilm(C258, 2); scope.postMessage({ type: 'film', key: 'across', film: f, facts: { type: f.type, edge: f.edge, other: f.other } }); }],
   ['vertex', () => { const f = vertexFilm(C258, 1); scope.postMessage({ type: 'film', key: 'vertex', film: f, facts: { config: f.config } }); }],
   ['kept', () => { const f = keptFilm(C012); scope.postMessage({ type: 'film', key: 'kept', film: f, facts: { level: f.level, closes: f.closes, open: f.open } }); }],
-  ['corner-loop', () => {
-    const f = cornerLoopFilm(C023);
-    if (f) scope.postMessage({ type: 'film', key: 'corner-loop', film: f, facts: { level: f.level, config: f.config } });
-    else scope.postMessage({ type: 'none', key: 'corner-loop', message: 'none found' });
-  }],
   ['infinite', () => { const f = infiniteFilm(C128, 1); scope.postMessage({ type: 'film', key: 'infinite', film: f, facts: { cycle: f.cycle } }); }],
   ['depends', () => {
     const x = dependsFilms(C258, { level: 1, type: 'Phi', low: 1 });
