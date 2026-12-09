@@ -49,20 +49,22 @@ test('depoke draws two rows of the counts its caption gives, runs forward throug
   for (let g = 0; g < 1000 && (await film.getAttribute('data-loops')) === l0; g++) await page.clock.runFor(50);
   const loop = await film.getAttribute('data-loops');
   const stages: string[] = [];
+  let counted = false;
   for (let t = 0; t < ms; t += 100) {
     if ((await film.getAttribute('data-loops')) !== loop) break;
     const s = (await film.getAttribute('data-stage'))!;
     if (stages[stages.length - 1] !== s) stages.push(s);
-    if (s === 'line up' && !stages.includes('rows counted')) {
+    if (s === 'line up' && !counted) {
       // lined up: the filled hexagons are the metatiles, in a row above the edge and a row below
       const ys = await film.locator('path[data-fill]').evaluateAll((ps) => ps.map((p) => { const b = (p as SVGGraphicsElement).getBBox(); return b.y + b.height / 2; }));
       expect(ys.filter((y) => y < 0).length, 'top row').toBe(facts.top);
       expect(ys.filter((y) => y > 0).length, 'bottom row').toBe(facts.bottom);
-      stages.push('rows counted');
+      counted = true;
     }
     await page.clock.runFor(100);
   }
-  expect(stages.filter((s) => s !== 'rows counted')).toEqual(['meet', 'line up', 'pull across', 'join']);
+  expect(counted, 'rows counted while lined up').toBe(true);
+  expect(stages).toEqual(['meet', 'line up', 'pull across', 'join']);
 
   for (const [name, before] of Object.entries(COMMUTE_MS_BEFORE)) {
     const f = page.locator(`[data-testid=pf-film][data-name="${name}"]`);
