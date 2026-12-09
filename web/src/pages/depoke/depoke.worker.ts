@@ -11,11 +11,20 @@
  *
  * With `corners` every level is built with the corner circles taken off as
  * well (`ReduceOptions`).
+ *
+ * On request it also gives the circuits closing at a level of the depoked
+ * build (`catalogue.ts`, `circuitsAt`), a drawing of each tile count from the
+ * renormalisation (`circuitsGallery/gallery.ts`) and a line of each for
+ * circuit.html (`findRef`).
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
 import { depokeSteps, depokedBuild, depokedLevels, depokedState, type ReduceOptions } from '../../lib/hierarchy/depoke';
 import { sameBorder, type Border, type State } from '../period/period';
+import { catalogue, circuitsAt, classCount, type Catalogue } from '../../lib/hierarchy/catalogue';
+import type { CircuitRef } from '../../lib/hierarchy/expandCircuit';
+import { drawCounts, findRef, nearShapes, shapesBuild, type Shape } from '../circuitsGallery/gallery';
+import type { CircuitShapes } from '../shapes/circuitShapes';
 import type { LevelRun } from './model';
 import { rawCrossings } from './rawCounts';
 
@@ -35,15 +44,37 @@ export interface Mismatch {
   readonly steps: readonly number[];
 }
 
+/** The highest level of the renormalisation drawings are taken from. */
+export const DRAW_LEVEL = 6;
+
+/** A circuit closing at a level: its tiles, and the count whose drawing stands for it. */
+export interface ClosedCircuit {
+  readonly tiles: string;
+  /**
+   * Its own count, or above `DRAW_LEVEL` the count of its class (`catalogue.ts`)
+   * at the highest level drawn: a class closes once a period, from the same
+   * lines of the same metatiles.
+   */
+  readonly drawn: string;
+}
+
+export type ClosedRef = Omit<CircuitRef, 'rule' | 'combo'>;
+
 export type ToWorker =
   /** `mismatchAt`: a test hook; the check at that level is made against a spoiled copy. */
   | { readonly type: 'combo'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly mismatchAt?: number }
   /** Send the steps of every level up to `upTo`. */
-  | { readonly type: 'build'; readonly upTo: number };
+  | { readonly type: 'build'; readonly upTo: number }
+  /** Send the circuits closing at `level`, then their drawings and lines. */
+  | { readonly type: 'closed'; readonly level: number };
 
 export type FromWorker =
   | { readonly type: 'run'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly level: number; readonly run: LevelRun; readonly ms: number; readonly checked: boolean }
   | { readonly type: 'mismatch'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly mismatch: Mismatch }
+  | { readonly type: 'closed'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly level: number; readonly circuits: readonly ClosedCircuit[] }
+  /** Drawings of counts not drawn before, and the pairs of drawn counts whose outlines are near (`nearShapes`) that take in one of them. */
+  | { readonly type: 'shapes'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly shapes: Record<string, Shape>; readonly near: [string, string, number][] }
+  | { readonly type: 'refs'; readonly rule: string; readonly combo: string; readonly corners: boolean; readonly refs: Record<string, ClosedRef> }
   | { readonly type: 'error'; readonly message: string };
 
 type Scope = { onmessage: ((e: MessageEvent<ToWorker>) => void) | null; postMessage(m: FromWorker): void };
@@ -100,8 +131,63 @@ async function build(): Promise<void> {
   } finally { building = false; }
 }
 
+/** The circuits side of a combination: the depoked build, the renormalisation drawn from, and what has been drawn and looked for. */
+let closed: { borders: Borders; cs: CircuitShapes | null; cat?: Catalogue | null; shapes: Record<string, Shape>; tried: Set<string>; refs: Set<string> } | null = null;
+
+/** The count drawn for circuit i of those closing at `level`, above `DRAW_LEVEL`: its class's at the highest level drawn; null if the levels do not repeat or the class first closes above. */
+function classDrawn(cl: NonNullable<typeof closed>, level: number, i: number): string | null {
+  if (cl.cat === undefined) {
+    for (let l = 0; !cl.borders.repeat() && l <= 40; l++) cl.borders.state(l);
+    cl.cat = catalogue(cl.borders);
+  }
+  const cat = cl.cat;
+  if (!cat || level <= cat.start) return null;
+  const first = cat.start + 1 + ((level - cat.start - 1) % cat.period);
+  const cls = cat.classes.filter((x) => x.first === first)[i];
+  if (!cls) return null;
+  const j = Math.floor((DRAW_LEVEL - cls.first) / cat.period);
+  return j >= 0 ? String(classCount(cat, cls, j)) : null;
+}
+
+function closedAt(level: number): void {
+  const c = choice;
+  if (!c) return;
+  const at = { rule: c.rule, combo: c.combo, corners: c.corners };
+  const cl = closed ??= { borders: new Borders([...c.rule].map(Number), c.combo, { depoked: true, ...c.opts }), cs: null, shapes: {}, tried: new Set(), refs: new Set() };
+  const found = circuitsAt(cl.borders, level);
+  const circuits = found.map((x, i): ClosedCircuit => {
+    const tiles = String(x.tiles);
+    return { tiles, drawn: level <= DRAW_LEVEL ? tiles : classDrawn(cl, level, i) ?? tiles };
+  });
+  scope.postMessage({ type: 'closed', ...at, level, circuits });
+  // drawings: a circuit born in the type the circuit closes in is preferred
+  const want = [...new Set(circuits.map((x) => x.drawn))].filter((n) => !cl.tried.has(n));
+  if (want.length) {
+    want.forEach((n) => cl.tried.add(n));
+    const prefer = new Map(found.flatMap((x, i) => (x.kind === 'inside' ? [[circuits[i].drawn, { type: x.type, level }] as const] : [])));
+    const fresh = drawCounts(cl.cs ??= shapesBuild(c.rule, c.combo), want, prefer, { maxLevel: DRAW_LEVEL });
+    Object.assign(cl.shapes, fresh);
+    scope.postMessage({ type: 'shapes', ...at, shapes: fresh, near: nearShapes(cl.shapes, undefined, new Set(Object.keys(fresh))) });
+  }
+  if (level < 1) return;
+  const refs: Record<string, ClosedRef> = {};
+  for (const n of new Set(circuits.map((x) => x.tiles))) {
+    if (cl.refs.has(n)) continue;
+    cl.refs.add(n);
+    try {
+      const ref = findRef(c.rule, c.combo, level, n, 400, c.corners);
+      if (ref) refs[n] = ref;
+    } catch {
+      // no line found: the entry has no link
+    }
+  }
+  if (Object.keys(refs).length) scope.postMessage({ type: 'refs', ...at, refs });
+}
+
 scope.onmessage = (e) => {
   const m = e.data;
-  if (m.type === 'combo') { choice = { rule: m.rule, combo: m.combo, corners: m.corners, opts: m.corners ? { corners: 'circles' } : {}, mismatchAt: m.mismatchAt ?? -1, borders: new Borders([...m.rule].map(Number), m.combo) }; sent = -1; want = -1; }
+  if (m.type === 'closed') {
+    try { closedAt(m.level); } catch (err) { scope.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) }); }
+  } else if (m.type === 'combo') { closed = null; choice = { rule: m.rule, combo: m.combo, corners: m.corners, opts: m.corners ? { corners: 'circles' } : {}, mismatchAt: m.mismatchAt ?? -1, borders: new Borders([...m.rule].map(Number), m.combo) }; sent = -1; want = -1; }
   else { want = Math.max(want, m.upTo); void build(); }
 };

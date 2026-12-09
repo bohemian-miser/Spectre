@@ -16,7 +16,9 @@
  * The iterations take every level's pokes off first, then the corner circles
  * a layer at a time (`scheduleOf`), and the board draws each level at its
  * own step of the same iteration. Tapping a corner arc lights its circle in
- * the metatiles round the vertex (`depoke/circles.ts`).
+ * the metatiles round the vertex (`depoke/circles.ts`). Beside the canvas,
+ * the circuits that closed at the levels it zoomed out through
+ * (`depoke/ClosedPanel.tsx`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, normalizeMatchingVector, validEdgeSubsets, type HexType } from '../core';
@@ -27,7 +29,9 @@ import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { DepokePair } from '../lib/hierarchy/depoke';
 import { EdgeInspector } from './depoke/EdgeInspector';
 import { SideMark, TileSvg, sideAt } from './depoke/TileSvg';
-import type { FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
+import type { ClosedCircuit, ClosedRef, FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
+import { ClosedPanel, type ClosedLevel } from './depoke/ClosedPanel';
+import type { Shape } from './circuitsGallery/gallery';
 import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
 import { POINTS, cornersAt, crossingPoint, crossingsAt, drawnOf, isCornerAt, iterationOf, linePath, linesThrough, localStep, markedAt, offsetsOf, pairsAt, phaseAt, sameGroups, scheduleOf, stateAt, stepCount, stepTaken, tween, tweenPaths, type LevelRun, type Schedule, type Tween } from './depoke/model';
 import { circleTiles, tapArc, type CircleArc, type TappedArc } from './depoke/circles';
@@ -274,13 +278,29 @@ export default function DepokePage(): JSX.Element {
   const comboRef = useRef({ ...choice, corners });
   comboRef.current = { ...choice, corners };
   const send = (m: ToWorker): void => workerRef.current?.postMessage(m);
+  /** The circuits closing at each level asked for, their drawings, the outlines near each other and a line of each count, for the combination. */
+  const [closedAt, setClosedAt] = useState<ReadonlyMap<number, readonly ClosedCircuit[]>>(new Map());
+  const [shapes, setShapes] = useState<Readonly<Record<string, Shape>>>({});
+  const [near, setNear] = useState<readonly (readonly [string, string, number])[]>([]);
+  const [refs, setRefs] = useState<Readonly<Record<string, ClosedRef>>>({});
+  /** Levels the board has zoomed out through since the list was last emptied, and the level it was at when last looked. */
+  const [passed, setPassed] = useState<ReadonlySet<number>>(new Set());
+  const lastLevel = useRef(-1);
+  const askedClosed = useRef(new Set<number>());
 
   useEffect(() => {
     const w = new Worker(new URL('./depoke/depoke.worker.ts', import.meta.url), { type: 'module' });
     workerRef.current = w;
     w.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
-      if (m.type === 'run') {
+      const ours = m.type !== 'error' && m.rule === comboRef.current.rule && m.combo === comboRef.current.combo && m.corners === comboRef.current.corners;
+      if (m.type === 'closed') {
+        if (ours) setClosedAt((prev) => new Map(prev).set(m.level, m.circuits));
+      } else if (m.type === 'shapes') {
+        if (ours) { setShapes((prev) => ({ ...prev, ...m.shapes })); setNear((prev) => [...prev, ...m.near]); }
+      } else if (m.type === 'refs') {
+        if (ours) setRefs((prev) => ({ ...prev, ...m.refs }));
+      } else if (m.type === 'run') {
         if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo && m.corners === comboRef.current.corners) setRuns((prev) => new Map(prev).set(m.level, m.run));
       } else if (m.type === 'mismatch') {
         if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo && m.corners === comboRef.current.corners) setMismatch((prev) => prev ?? m.mismatch);
@@ -301,7 +321,26 @@ export default function DepokePage(): JSX.Element {
     const mismatchAt = (window as { __depokeMismatchAt?: number }).__depokeMismatchAt;
     send({ type: 'combo', rule: choice.rule, combo: choice.combo, corners, ...(mismatchAt !== undefined ? { mismatchAt } : {}) });
     send({ type: 'build', upTo: FIRST_LEVELS });
+    setClosedAt(new Map()); setShapes({}); setNear([]); setRefs({}); setPassed(new Set());
+    lastLevel.current = -1; askedClosed.current = new Set();
   }, [choice, corners]);
+
+  // the board's level: each level passed on the way out adds the circuits closing at it
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const v = viewRef.current;
+      if (!v) return;
+      const level = Math.max(0, Math.floor(v.shownLevel + 1e-7)), from = lastLevel.current;
+      lastLevel.current = level;
+      if (level <= from) return;
+      const add = Array.from({ length: level - from }, (_, i) => from + 1 + i);
+      for (const l of add) if (!askedClosed.current.has(l)) { askedClosed.current.add(l); send({ type: 'closed', level: l }); }
+      setPassed((prev) => new Set([...prev, ...add]));
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
+  const closedLevels = useMemo<ClosedLevel[]>(() => [...passed].filter((l) => closedAt.has(l)).sort((a, b) => a - b).map((level) => ({ level, circuits: closedAt.get(level)! })), [passed, closedAt]);
+  const closedWaiting = [...passed].filter((l) => !closedAt.has(l)).sort((a, b) => a - b)[0] ?? null;
   useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
 
   useEffect(() => {
@@ -701,7 +740,10 @@ export default function DepokePage(): JSX.Element {
           {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
         {depoked ? <p className="dp-caveat" data-testid="dp-board-note">{stableNow || !boardFollows ? 'Every supertile is drawn from its stable metatile; the stepper above steps it too.' : `The supertiles of the level in view, up to ${levelName(top)}, are drawn at iteration ${iter}, as in the grid; each zooms out to its parent's stable metatile, so the picture changes at a whole level.`}</p> : null}
-        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} depokeStep={boardStep} corners={corners} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
+        <div className="dp-board__body">
+          <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} depokeStep={boardStep} corners={corners} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
+          <ClosedPanel rule={choice.rule} combo={choice.combo} levels={closedLevels} waiting={closedWaiting} shapes={shapes} near={near} refs={refs} onClear={() => setPassed(new Set())} />
+        </div>
       </section>
       {depoked && boardTrail?.circuit
         ? Number.isFinite(boardStep.iteration)

@@ -259,15 +259,26 @@ function shapeOf(cs: CircuitShapes, b: BornCircuit, budget: number): Shape {
  * the lowest level.
  */
 export function drawShapes(g: ComboGallery, opts: { maxLevel: number; budget?: number; each?: (level: number, found: Record<string, Shape>) => void; stop?: () => boolean }): Record<string, Shape> {
-  const want = new Set(wantedCounts(g));
   const prefer = new Map<string, { type: HexType; level: number }>();
   for (const c of g.classes) if (c.kind === 'inside' && !prefer.has(c.counts[0])) prefer.set(c.counts[0], { type: c.type, level: c.first });
+  return drawCounts(shapesBuild(g.rule, g.combo), wantedCounts(g), prefer, opts);
+}
+
+/** The renormalisation drawings are taken from (`drawCounts`), from level 1. */
+export const shapesBuild = (rule: string, combo: string): CircuitShapes => new CircuitShapes('hex', [...rule].map(Number), [...combo].map((d) => parseInt(d, 36)), 1, 1, true);
+
+/**
+ * Drawings of the counts `wanted` from `cs`, extended a level at a time up
+ * to `maxLevel` as needed; a circuit born in the type `prefer` names for its
+ * count is taken over another born at the same level. `cs` keeps the levels
+ * built, for the next call.
+ */
+export function drawCounts(cs: CircuitShapes, wanted: Iterable<string>, prefer: ReadonlyMap<string, { type: HexType; level: number }>, opts: { maxLevel: number; budget?: number; each?: (level: number, found: Record<string, Shape>) => void; stop?: () => boolean }): Record<string, Shape> {
+  const want = new Set(wanted);
   const found: Record<string, Shape> = {};
-  const digits = [...g.combo].map((d) => parseInt(d, 36));
-  const cs = new CircuitShapes('hex', [...g.rule].map(Number), digits, 1, 1, true);
   for (let L = 1; L <= opts.maxLevel && want.size; L++) {
     if (opts.stop?.()) break;
-    if (L > 1) cs.extend(L);
+    if (L > cs.maxLevel) cs.extend(L);
     const here = new Map<string, BornCircuit>();
     for (const b of cs.born) {
       if (b.level !== L) continue;
@@ -282,7 +293,6 @@ export function drawShapes(g: ComboGallery, opts: { maxLevel: number; budget?: n
   }
   return found;
 }
-
 
 /** Points per outline when outlines are compared. */
 const OUTLINE = 72;
@@ -313,20 +323,21 @@ export function outlineDistance(a: Float64Array, b: Float64Array): number {
   return best;
 }
 
-/** Pairs of drawn counts whose outlines are closer than `within`, with their distance. */
-export function nearShapes(shapes: Readonly<Record<string, Shape>>, within = 2 * SAME_SHAPE): [string, string, number][] {
+/** Pairs of drawn counts whose outlines are closer than `within`, with their distance; with `fresh`, only pairs with at least one of those counts. */
+export function nearShapes(shapes: Readonly<Record<string, Shape>>, within = 2 * SAME_SHAPE, fresh?: ReadonlySet<string>): [string, string, number][] {
   const counts = Object.keys(shapes), outs = counts.map((n) => outlineOf(shapes[n]));
   const out: [string, string, number][] = [];
   for (let i = 0; i < counts.length; i++) for (let j = i + 1; j < counts.length; j++) {
+    if (fresh && !fresh.has(counts[i]) && !fresh.has(counts[j])) continue;
     const d = outlineDistance(outs[i], outs[j]);
     if (d < within) out.push([counts[i], counts[j], Math.round(d * 1e4) / 1e4]);
   }
   return out;
 }
 
-/** The levels' lines walked, in the reduced build, along a chain. */
-function walker(rule: readonly number[], combo: string, spec: ChainSpec): { src: StrandSource; chain: ReturnType<typeof chainOf> } {
-  const chain = chainOf(spec), stack = new DepokedLevels(rule, combo, CIRCLES);
+/** The levels' lines walked, in the reduced build (the depoked one without `corners`), along a chain. */
+function walker(rule: readonly number[], combo: string, spec: ChainSpec, corners: boolean): { src: StrandSource; chain: ReturnType<typeof chainOf> } {
+  const chain = chainOf(spec), stack = new DepokedLevels(rule, combo, corners ? CIRCLES : {});
   return {
     chain,
     src: { chain, borders: { state: (l: number) => stack.state(l), composition: () => { throw new Error('not read'); } } as unknown as StrandSource['borders'], lines: () => { throw new Error('not read'); } },
@@ -337,11 +348,12 @@ function walker(rule: readonly number[], combo: string, spec: ChainSpec): { src:
  * A line of a circuit closing at `level` with `tiles` tiles, in the reduced
  * build along the default chain: the lines of the level below under the
  * chain's supertile two levels up, each walked until it closes, the first
- * whose circuit has that many tiles. Null if none there.
+ * whose circuit has that many tiles. Null if none there. Without `corners`,
+ * in the depoked build with the corner circles left in.
  */
-export function findRef(ruleText: string, combo: string, level: number, tiles: string, most = 400): Omit<CircuitRef, 'rule' | 'combo'> | null {
+export function findRef(ruleText: string, combo: string, level: number, tiles: string, most = 400, corners = true): Omit<CircuitRef, 'rule' | 'combo'> | null {
   const rule = [...ruleText].map(Number), spec: ChainSpec = { leaf: 'Delta', links: [], seed: 7 };
-  const { chain, src } = walker(rule, combo, spec);
+  const { chain, src } = walker(rule, combo, spec, corners);
   const below = level - 1;
   for (const up of [2, 3]) {
     let nodes: Node[] = [chainNode(chain, below + up)];
@@ -356,7 +368,7 @@ export function findRef(ruleText: string, combo: string, level: number, tiles: s
         const cycle = cycleFrom(src, { level: below, node, a, b: mate[a] }, most);
         if (!cycle) continue;
         for (const l of cycle) seen.add(`${l.node.up.map((x) => x.slot).join('.')}:${Math.min(l.a, l.b)}`);
-        const ref = { chain: spec, level: below, node: node.up.map((x) => x.slot), a, corners: 'circles' as const };
+        const ref = { chain: spec, level: below, node: node.up.map((x) => x.slot), a, ...(corners && { corners: 'circles' as const }) };
         try {
           const t = new CircuitExpansion({ rule, combo, ...ref }).tiles();
           if (t !== null && String(t) === tiles) return ref;
