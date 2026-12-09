@@ -54,7 +54,7 @@ export interface CornersRow {
 export function cornersRow(rule: string, combo: string, top: number, fullTop: number): CornersRow {
   const r = [...rule].map(Number);
   const plain = new DepokedLevels(r, combo);
-  const modes: { opts: ReduceOptions; stack: DepokedLevels; counted: boolean }[] = (['circles', 'rings'] as const).map((corners) => ({ opts: { corners }, stack: new DepokedLevels(r, combo, { corners }), counted: true }));
+  const modes: { opts: ReduceOptions; stack: DepokedLevels; counted: boolean }[] = (['circles', 'cornerLoops'] as const).map((corners) => ({ opts: { corners }, stack: new DepokedLevels(r, combo, { corners }), counted: true }));
   let full: State = baseState(r, [...combo].map(Number));
   const levels: CornersLevel[] = [];
   for (let level = 0; level <= top; level++) {

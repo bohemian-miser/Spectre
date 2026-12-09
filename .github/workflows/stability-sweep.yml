@@ -1,0 +1,173 @@
+name: Stability sweep
+
+# Run by hand: for every combination of every hexagon rule, the levels until
+# the reduced metatiles repeat (web/circuit-classes/stability-sweep.ts),
+# then gathered for the Stability page (stability-index.ts) into
+# web/public/data/stability/, uploaded as the artifact `stability-data`.
+#
+# One job per small rule (every combination's commutation checked), and
+# rule 01234568 (1,953,125 combinations) in `big_shards` shards, `processes`
+# to a job. At about 0.1 s a combination it is some 54 CPU-hours; 64 shards
+# at 4 a job is 16 jobs of about an hour. Its commutation is checked on
+# every `big_commute_every`-th combination, and on every one that does not
+# repeat.
+
+on:
+  workflow_dispatch:
+    inputs:
+      level:
+        description: Level cap K
+        default: '30'
+        type: string
+      crossings:
+        description: Stop after a level of more reduced crossings than this
+        default: '200000'
+        type: string
+      full:
+        description: Check commutation while the full metatiles have at most this many crossings
+        default: '1000000'
+        type: string
+      big_shards:
+        description: Shards for rule 01234568 (0 to leave it out)
+        default: '64'
+        type: string
+      big_commute_every:
+        description: Check commutation on every n-th combination of rule 01234568
+        default: '500'
+        type: string
+      processes:
+        description: Shards each job runs at once
+        default: '4'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan the jobs
+    runs-on: ubuntu-latest
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - id: plan
+        env:
+          BIG: ${{ inputs.big_shards }}
+          PROCESSES: ${{ inputs.processes }}
+          EVERY: ${{ inputs.big_commute_every }}
+        run: |
+          set -e
+          jobs=""
+          for r in 15 128 258 01346 03456 023468; do
+            jobs="$jobs{\"name\":\"$r\",\"rule\":\"$r\",\"first\":0,\"count\":1,\"shards\":1,\"every\":1},"
+          done
+          j=0
+          while [ $(( j * PROCESSES )) -lt "$BIG" ]; do
+            first=$(( j * PROCESSES ))
+            jobs="$jobs{\"name\":\"01234568-$j\",\"rule\":\"01234568\",\"first\":$first,\"count\":$PROCESSES,\"shards\":$BIG,\"every\":$EVERY},"
+            j=$(( j + 1 ))
+          done
+          echo "jobs=[${jobs%,}]" >> "$GITHUB_OUTPUT"
+
+  sweep:
+    name: Sweep ${{ matrix.job.name }}
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web
+
+      - name: Sweep the job's shards
+        working-directory: web
+        env:
+          RULE: ${{ matrix.job.rule }}
+          FIRST: ${{ matrix.job.first }}
+          COUNT: ${{ matrix.job.count }}
+          SHARDS: ${{ matrix.job.shards }}
+          EVERY: ${{ matrix.job.every }}
+          LEVEL: ${{ inputs.level }}
+          CROSSINGS: ${{ inputs.crossings }}
+          FULL: ${{ inputs.full }}
+        run: |
+          set -e
+          mem=$(( 14000 / COUNT ))
+          mkdir -p logs
+          pids=""
+          for s in $(seq "$FIRST" $(( FIRST + COUNT - 1 ))); do
+            [ "$s" -lt "$SHARDS" ] || continue
+            timeout 340m node --max-old-space-size=$mem node_modules/.bin/vite-node circuit-classes/stability-sweep.ts -- "$RULE" "$s" "$SHARDS" --level "$LEVEL" --crossings "$CROSSINGS" --full "$FULL" --commute-every "$EVERY" > "logs/$RULE-$s.log" 2>&1 &
+            pids="$pids $!"
+          done
+          status=0
+          for pid in $pids; do wait "$pid" || status=1; done
+          tail -n 20 logs/*.log
+          exit $status
+
+      # kept even when a shard fails or runs out of time, to see how far it got
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stability-shards-${{ matrix.job.name }}
+          path: |
+            web/circuit-classes/data/stability
+            web/logs
+          retention-days: 30
+
+  gather:
+    name: Gather
+    needs: sweep
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: web
+
+      # each artifact holds circuit-classes/data/stability/<rule>/<shard>.jsonl and logs/, relative to web/
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: stability-shards-*
+          path: web
+          merge-multiple: true
+
+      - name: Gather for the page
+        working-directory: web
+        run: |
+          set -eo pipefail
+          {
+            echo '## Stability sweep'
+            echo '```'
+            grep -h "commutation fails\|other order" logs/*.log || true
+            node node_modules/.bin/vite-node circuit-classes/stability-index.ts
+            du -ab public/data/stability
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stability-data
+          path: web/public/data/stability
+          retention-days: 30

@@ -34,11 +34,13 @@ export class Borders {
   /** With `depoked`: the reduction the levels are built with (`corners` adds corner steps). */
   readonly reduce: ReduceOptions;
 
-  constructor(readonly rule: readonly number[], readonly combo: string, opts: { readonly depoked?: boolean } & ReduceOptions = {}) {
+  /** `stack`: depoked levels of this combination and reduction to read, instead of the shared stack (`depokedLevels`). */
+  constructor(readonly rule: readonly number[], readonly combo: string, opts: { readonly depoked?: boolean; readonly stack?: DepokedLevels } & ReduceOptions = {}) {
     this.depoked = !!opts.depoked;
     if (opts.corners && !this.depoked) throw new Error('corner steps are part of the depoked build');
     this.reduce = { corners: opts.corners };
-    this.levels = this.depoked ? depokedLevels(rule, combo, this.reduce) : null;
+    if (opts.stack && (!this.depoked || opts.stack.combo !== combo || opts.stack.rule.join('') !== rule.join('') || opts.stack.opts.corners !== opts.corners)) throw new Error('the stack is of another combination or reduction');
+    this.levels = this.depoked ? opts.stack ?? depokedLevels(rule, combo, this.reduce) : null;
     if (!this.levels) {
       this.distinct.push(baseState([...rule], [...combo].map(Number)));
       this.ids.push(0);

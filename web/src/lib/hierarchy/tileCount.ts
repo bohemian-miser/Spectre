@@ -269,7 +269,7 @@ export function depokedCircuits(rule: readonly number[], combo: string, level: n
  * that takes in, somewhere below, a turn whose count differs between the
  * neighbours that can hold it, and for every line made with one.
  */
-const PARTIAL: Arith<bigint | null> = {
+export const PARTIAL: Arith<bigint | null> = {
   zero: 0n,
   add: (a, b) => (a === null || b === null ? null : a + b),
   same: (_, xs) => (xs.some((x) => x === null || x !== xs[0]) ? null : xs[0]),
