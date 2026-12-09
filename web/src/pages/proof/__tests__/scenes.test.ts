@@ -5,7 +5,9 @@ import { sidePoint } from '../../../lib/hierarchy/metatileDrawing';
 import { crossingOn, edgeEnds } from '../../metaExplorer/lattice';
 import { offsetsOf } from '../../depoke/model';
 import { filmMs, type Film } from '../film';
-import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, vertexFilm } from '../scenes';
+import { slowed } from '../film';
+import { depokeStep } from '../../../lib/hierarchy/depoke';
+import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, vertexFilm } from '../scenes';
 
 const C258 = { rule: [2, 5, 8], combo: '001010110' };
 const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -48,7 +50,11 @@ describe('proof films', () => {
   });
 
   it('builds every film from the library', () => {
-    const d = depokeFilm(C258, 1); drawn(d);
+    const pc = pokeCase([C258, C023, C012, C128], [0, 1, 2]), d = depokeFilm(pc); drawn(d);
+    expect([d.top, d.bottom]).toEqual([pc.top.length, pc.bottom.length]);
+    // stages in order, each once
+    const stages = d.shots.map((s) => s.stage).filter((s, k, a) => s !== a[k - 1]);
+    expect(stages).toEqual(['meet', 'line up', 'pull across', 'join']);
     const c = cornerFilm(C023, 2); drawn(c); expect(c.configs.length).toBeGreaterThan(1);
     drawn(vertexFilm(C258, 1));
     const k = keptFilm(C012); drawn(k); expect(k.closes).not.toBe(k.open);
@@ -57,6 +63,26 @@ describe('proof films', () => {
     const cat = catalogueFilm(C023); drawn(cat);
     expect(cat.rows.length).toBeGreaterThan(2);
     console.log('catalogue', cat.config, cat.rows);
+  }, 120_000);
+
+  it('picks a poke that depoking takes off, every top side turning and every bottom side joining', () => {
+    const pc = pokeCase([C258, C023, C012, C128], [0, 1, 2]);
+    console.log('poke', pc.combo.combo, pc.level, pc.label, pc.top.map((x) => `${x.type}.${x.edge}:${x.i}`), pc.bottom.map((x) => `${x.type}.${x.edge}:${x.i}`));
+    // the largest edge class split by sign has 4 sides of one sign and 5 of the other
+    expect([pc.top.length, pc.bottom.length].sort()).toEqual([4, 5]);
+    expect(pc.top.every((x) => x.turn)).toBe(true);
+    // depoking the whole level takes off every one of these pairs in its first step
+    const st = new Borders(pc.combo.rule, pc.combo.combo).state(pc.level), step = depokeStep(st)!;
+    for (const x of [...pc.top, ...pc.bottom]) {
+      const r = step.types[x.type].removed.find((y) => y.edge === x.edge && y.i === x.i);
+      expect(r, `${x.type}.${x.edge} pair ${x.i}`).toBeDefined();
+      expect(r!.kind).toBe(x.turn ? 'turn' : 'join');
+    }
+  }, 120_000);
+
+  it('slows a film by a factor', () => {
+    const x = commuteFilms(C258, 1);
+    expect(filmMs(slowed(x.left, 3))).toBe(3 * filmMs(x.left));
   }, 120_000);
 
   it('ends both ways round on the same metatile', () => {

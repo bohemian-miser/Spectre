@@ -47,9 +47,9 @@ export function FilmView({ film, name, t0, label }: { film: Film; name: string; 
   const [x, y, w, h] = shot.box;
   const paths = useMemo(() => shot.items.map((it) => ({ it, d: itemPath(it, f.s), o: itemOpacity(it, f.s) })), [shot, f.s]);
   return (
-    <div className="pf-film" ref={host} data-testid="pf-film" data-name={name} data-shot={f.shot} data-shots={film.shots.length} data-loops={f.loops}>
-      <svg className="pf-svg" viewBox={`${x.toFixed(4)} ${(-y - h).toFixed(4)} ${w.toFixed(4)} ${h.toFixed(4)}`} role="img" aria-label={label}>
-        {paths.map(({ it, d, o }, k) => <path key={k} d={d} className={`pf-ink pf-ink--${it.ink}`} opacity={o < 1 ? o.toFixed(3) : undefined} />)}
+    <div className="pf-film" ref={host} data-testid="pf-film" data-name={name} data-shot={f.shot} data-shots={film.shots.length} data-loops={f.loops} data-ms={filmMs(film)} data-stage={shot.stage}>
+      <svg className="pf-svg" viewBox={`${x.toFixed(4)} ${(-y - h).toFixed(4)} ${w.toFixed(4)} ${h.toFixed(4)}`} role="img" aria-label={label} style={film.wide ? { aspectRatio: `${w} / ${h}` } : undefined}>
+        {paths.map(({ it, d, o }, k) => <path key={k} d={d} className={`pf-ink pf-ink--${it.ink}`} opacity={o < 1 ? o.toFixed(3) : undefined} style={it.fill ? { fill: it.fill } : undefined} data-fill={it.fill ? '' : undefined} />)}
       </svg>
       <p className="pf-note" data-testid="pf-note">{shot.note ?? ' '}</p>
     </div>

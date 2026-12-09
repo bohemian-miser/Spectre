@@ -20,6 +20,58 @@ const FILMS = [
 
 const attr = (page: Page, name: string, a: string): Promise<string | null> => page.locator(`[data-testid=pf-film][data-name="${name}"]`).getAttribute(a);
 
+/** The commutation films' lengths before they were slowed (8.4 s and 10.8 s), each side. */
+const COMMUTE_MS_BEFORE: Record<string, number> = { 'commute-depoke-left': 8400, 'commute-depoke-right': 8400, 'commute-corner-left': 10800, 'commute-corner-right': 10800 };
+
+test('depoke draws two rows of the counts its caption gives, runs forward through its stages; commutation plays at a third of the speed', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.clock.install();
+  await page.goto('proof.html');
+  const film = page.locator('[data-testid=pf-film][data-name="depoke"]');
+  await expect(film).toBeVisible({ timeout: 300_000 });
+  await film.scrollIntoViewIfNeeded();
+  const clip = page.locator('[data-testid=pf-clip][data-name="depoke"]');
+  const facts = JSON.parse((await clip.getAttribute('data-facts'))!) as { top: number; bottom: number; label: string };
+  console.log('depoke', JSON.stringify(facts));
+  expect(facts.top).toBeGreaterThanOrEqual(4);
+  expect(facts.bottom).toBeGreaterThanOrEqual(4);
+  await expect(clip.getByTestId('pf-caption')).toContainText(`the ${facts.top} ${facts.label} sides`);
+  await expect(clip.getByTestId('pf-caption')).toContainText(`the ${facts.bottom} `);
+
+  await page.clock.pauseAt(Date.now() + 1000);
+  const ms = Number(await film.getAttribute('data-ms'));
+  // go to the start of a loop
+  const l0 = await film.getAttribute('data-loops');
+  for (let g = 0; g < 1000 && (await film.getAttribute('data-loops')) === l0; g++) await page.clock.runFor(50);
+  const loop = await film.getAttribute('data-loops');
+  const stages: string[] = [];
+  for (let t = 0; t < ms; t += 100) {
+    if ((await film.getAttribute('data-loops')) !== loop) break;
+    const s = (await film.getAttribute('data-stage'))!;
+    if (stages[stages.length - 1] !== s) stages.push(s);
+    if (s === 'line up' && !stages.includes('rows counted')) {
+      // lined up: the filled hexagons are the metatiles, in a row above the edge and a row below
+      const ys = await film.locator('path[data-fill]').evaluateAll((ps) => ps.map((p) => { const b = (p as SVGGraphicsElement).getBBox(); return b.y + b.height / 2; }));
+      expect(ys.filter((y) => y < 0).length, 'top row').toBe(facts.top);
+      expect(ys.filter((y) => y > 0).length, 'bottom row').toBe(facts.bottom);
+      stages.push('rows counted');
+    }
+    await page.clock.runFor(100);
+  }
+  expect(stages.filter((s) => s !== 'rows counted')).toEqual(['meet', 'line up', 'pull across', 'join']);
+
+  for (const [name, before] of Object.entries(COMMUTE_MS_BEFORE)) {
+    const f = page.locator(`[data-testid=pf-film][data-name="${name}"]`);
+    await expect(f).toBeVisible({ timeout: 300_000 });
+    expect(Number(await f.getAttribute('data-ms')), name).toBe(3 * before);
+  }
+  expect(errors).toEqual([]);
+});
+
 for (const width of [1280, 400]) {
   test(`at ${width} px every animation renders and loops: depoke, corner circles, commutation, the three closings, kept circle, infinite and depends lines`, async ({ page }) => {
     test.setTimeout(900_000);

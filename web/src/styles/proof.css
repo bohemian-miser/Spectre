@@ -16,6 +16,7 @@
 .pf-wait { display: grid; place-items: center; aspect-ratio: 1; max-height: 420px; border: 1px dashed var(--line); border-radius: var(--radius); color: var(--muted); font: 12px/1.5 var(--mono); padding: 12px; text-align: center; }
 .pf-ink { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .pf-ink--hex { stroke: var(--muted); stroke-width: 1.2px; }
+.pf-ink[data-fill] { fill-opacity: 0.45; }
 .pf-ink--hex-dim { stroke: var(--muted); stroke-width: 0.8px; opacity: 0.55; }
 .pf-ink--line { stroke: currentColor; stroke-width: 1.1px; }
 .pf-ink--dim { stroke: currentColor; stroke-width: 1px; opacity: 0.45; }

@@ -26,6 +26,8 @@ export interface Item {
   readonly fade?: readonly [number, number];
   /** Close each polyline (hexagons). */
   readonly closed?: boolean;
+  /** A fill colour, for a metatile's hexagon. */
+  readonly fill?: string;
 }
 
 export type Box = readonly [number, number, number, number];
@@ -37,10 +39,14 @@ export interface Shot {
   readonly box: Box;
   /** A few words drawn under the picture for this shot. */
   readonly note?: string;
+  /** The part of the film the shot belongs to, for films told in named parts. */
+  readonly stage?: string;
 }
 
 export interface Film {
   readonly shots: readonly Shot[];
+  /** Drawn in the shape of its box; left out, square. */
+  readonly wide?: boolean;
 }
 
 export type Map2 = (x: number, y: number) => [number, number];
@@ -106,9 +112,12 @@ export function framed(shots: readonly Omit<Shot, 'box'>[], margin?: number): Sh
 }
 
 /** A shot that holds the end of another for `ms`. */
-export function hold(s: Pick<Shot, 'items' | 'box' | 'note'>, ms: number): Shot {
-  return { ms, box: s.box, note: s.note, items: s.items.map((it) => ({ ink: it.ink, closed: it.closed, from: it.to ?? it.from, ...(it.fade ? { fade: [it.fade[1], it.fade[1]] as const } : {}) })) };
+export function hold(s: Pick<Shot, 'items' | 'box' | 'note' | 'stage'>, ms: number): Shot {
+  return { ms, box: s.box, note: s.note, stage: s.stage, items: s.items.map((it) => ({ ink: it.ink, closed: it.closed, fill: it.fill, from: it.to ?? it.from, ...(it.fade ? { fade: [it.fade[1], it.fade[1]] as const } : {}) })) };
 }
+
+/** The film played `k` times slower. */
+export const slowed = (f: Film, k: number): Film => ({ ...f, shots: f.shots.map((s) => ({ ...s, ms: s.ms * k })) });
 
 /** Ease in and out. */
 export const ease = (s: number): number => s * s * (3 - 2 * s);
