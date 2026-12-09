@@ -60,6 +60,7 @@ export default defineConfig({
         meta: resolve(__dirname, 'meta.html'),
         climb: resolve(__dirname, 'climb.html'),
         depoke: resolve(__dirname, 'depoke.html'),
+        stability: resolve(__dirname, 'stability.html'),
         circuit: resolve(__dirname, 'circuit.html'),
         proof: resolve(__dirname, 'proof.html'),
         repeating: resolve(__dirname, 'repeating.html'),
