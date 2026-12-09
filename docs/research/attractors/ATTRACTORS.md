@@ -1,6 +1,8 @@
 # Attractors: the cycles the reduced metatiles fall into
 
-Page: [`attractors.html`](https://bohemian-miser.github.io/Spectre/attractors.html).
+Page: [`attractors.html`](https://bohemian-miser.github.io/Spectre/attractors.html);
+every circuit class drawn: [`circuits-gallery.html`](https://bohemian-miser.github.io/Spectre/circuits-gallery.html)
+([`circuits-gallery.ts`](../../../web/circuit-classes/circuits-gallery.ts)).
 Scripts: [`attractor-sweep.ts`](../../../web/circuit-classes/attractor-sweep.ts)
 (per combination; rule 01234568 runs on Actions, `.github/workflows/attractor-sweep.yml`),
 [`attractor-index.ts`](../../../web/circuit-classes/attractor-index.ts) and
