@@ -20,12 +20,12 @@ test.use({
 interface Hook { level: number; t: number }
 const levelNow = (page: Page): Promise<number> => page.evaluate(() => { const h = (window as never as { __metaExplorer?: Hook }).__metaExplorer; return h ? h.level + h.t : -1; });
 
-interface Panel { total: number; upto: string; waiting: string; entries: { times: number; sizes: string[]; link: boolean }[] }
+interface Panel { total: number; upto: string; waiting: string; entries: { times: number; sizes: string[] }[] }
 const panel = (page: Page): Promise<Panel> => page.getByTestId('dp-closed').evaluate((el: HTMLElement) => ({
   total: Number(el.dataset.total),
   upto: el.dataset.upto ?? '',
   waiting: el.dataset.waiting ?? '',
-  entries: [...el.querySelectorAll<HTMLElement>('[data-testid=dp-closed-entry]')].map((e) => ({ times: Number(e.dataset.times), sizes: (e.dataset.sizes ?? '').split(' ').filter(Boolean), link: !!e.querySelector('a') })),
+  entries: [...el.querySelectorAll<HTMLElement>('[data-testid=dp-closed-entry]')].map((e) => ({ times: Number(e.dataset.times), sizes: (e.dataset.sizes ?? '').split(' ').filter(Boolean) })),
 }));
 
 /** Every tile count listed, as `tiles@level`. */
@@ -52,22 +52,22 @@ async function outTo(page: Page, level: number): Promise<Panel> {
 
 function watchErrors(page: Page): string[] {
   const errors: string[] = [];
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(m.text())) errors.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/favicon/.test(`${m.text()} ${m.location().url}`)) errors.push(m.text()); });
   page.on('pageerror', (e) => errors.push(String(e)));
   return errors;
 }
 
 /** The library's circuits closing at levels 0 to `top`, as the panel's total counts them. */
-function expected(rule: string, combo: string, top: number): number[] {
-  const b = new Borders([...rule].map(Number), combo, { depoked: true });
+function expected(rule: string, combo: string, top: number, corners: boolean): number[] {
+  const b = new Borders([...rule].map(Number), combo, { depoked: true, ...(corners && { corners: 'circles' as const }) });
   return Array.from({ length: top + 1 }, (_, l) => circuitsAt(b, l).length);
 }
 
-test('01234568 · 240123444: each level out adds its circuits, with their tile counts', async ({ page }) => {
+test('01234568 · 240123444, corner circles removed: each level out adds its circuits, with their tile counts', async ({ page }) => {
   test.setTimeout(LONG * 10);
   const errors = watchErrors(page);
-  await open(page, 'rule=01234568&combo=240123444');
-  const perLevel = expected('01234568', '240123444', 4);
+  await open(page, 'rule=01234568&combo=240123444&corners=1');
+  const perLevel = expected('01234568', '240123444', 4, true);
   const want: Record<number, string[]> = { 1: ['3@1'], 2: ['30@2'], 3: ['60@3', '462@3', '663@3'], 4: ['3882@4', '5466@4'] };
   let last = 0;
   for (let L = 1; L <= 4; L++) {
@@ -94,7 +94,7 @@ test('01234568 · 240123444: each level out adds its circuits, with their tile c
   // another combination: empty
   await page.getByTestId('dp-preset-start').click();
   await expect(page.getByTestId('dp-closed')).toHaveAttribute('data-upto', /^0?$/, { timeout: LONG });
-  await expect.poll(async () => (await panel(page)).total, { timeout: LONG }).toBe(expected('258', '001010110', 0)[0]);
+  await expect.poll(async () => (await panel(page)).total, { timeout: LONG }).toBe(expected('258', '001010110', 0, true)[0]);
   expect(errors).toEqual([]);
 });
 
@@ -102,7 +102,7 @@ test('258 · 001010110: the totals follow the library level by level, and an ent
   test.setTimeout(LONG * 10);
   const errors = watchErrors(page);
   await open(page, 'rule=258&combo=001010110');
-  const perLevel = expected('258', '001010110', 4);
+  const perLevel = expected('258', '001010110', 4, false);
   for (let L = 1; L <= 4; L++) {
     const p = await outTo(page, L);
     expect(p.total).toBe(perLevel.slice(0, L + 1).reduce((a, x) => a + x, 0));

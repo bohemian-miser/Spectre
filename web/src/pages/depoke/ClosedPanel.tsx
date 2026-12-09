@@ -19,8 +19,8 @@ export interface ClosedEntry {
   readonly key: string;
   /** Circuits with this shape among the levels passed. */
   readonly times: number;
-  /** Each count once, least first, with the lowest level it closed at. */
-  readonly sizes: readonly { readonly tiles: string; readonly level: number }[];
+  /** Each count once, least first, with the levels it closed at. */
+  readonly sizes: readonly { readonly tiles: string; readonly levels: readonly number[] }[];
   /** The count whose drawing is shown: the largest drawn. */
   readonly picture: string | null;
   /** The largest count with a line to open circuit.html on. */
@@ -41,9 +41,9 @@ export function closedEntries(levels: readonly ClosedLevel[], shapes: Readonly<R
     }
   }
   const out = [...by].map(([key, its]): ClosedEntry => {
-    const lowest = new Map<string, number>();
-    for (const { level, c } of its) lowest.set(c.tiles, Math.min(level, lowest.get(c.tiles) ?? Infinity));
-    const sizes = [...lowest].map(([tiles, level]) => ({ tiles, level })).sort((a, b) => cmp(a.tiles, b.tiles));
+    const at = new Map<string, Set<number>>();
+    for (const { level, c } of its) (at.get(c.tiles) ?? at.set(c.tiles, new Set()).get(c.tiles)!).add(level);
+    const sizes = [...at].map(([tiles, ls]) => ({ tiles, levels: [...ls].sort((a, b) => a - b) })).sort((a, b) => cmp(a.tiles, b.tiles));
     const pictures = [...new Set(its.map((x) => x.c.drawn))].filter((n) => shapes[n]).sort(cmp);
     const linked = sizes.filter((s) => refs[s.tiles]);
     return { key, times: its.length, sizes, picture: pictures[pictures.length - 1] ?? null, link: linked.length ? linked[linked.length - 1].tiles : null };
@@ -76,13 +76,13 @@ export function ClosedPanel(props: { rule: string; combo: string; levels: readon
               <CircuitDrawing shape={e.picture ? shapes[e.picture] : undefined} size={52} />
               <span className="dp-closed__text">
                 <b data-testid="dp-closed-times" title={`${e.times} ${e.times === 1 ? 'kind' : 'kinds'} of circuit with this shape`}>×{e.times}</b>
-                <span className="dp-closed__sizes">{e.sizes.map((s) => `${big(s.tiles)} · level ${s.level}`).join(', ')}</span>
+                <span className="dp-closed__sizes">{e.sizes.map((s) => `${big(s.tiles)} · level${s.levels.length > 1 ? 's' : ''} ${s.levels.join(', ')}`).join('; ')}</span>
               </span>
             </>
           );
           const ref = e.link ? refs[e.link] : null;
           return (
-            <li key={e.key} data-testid="dp-closed-entry" data-times={e.times} data-sizes={e.sizes.map((s) => `${s.tiles}@${s.level}`).join(' ')}>
+            <li key={e.key} data-testid="dp-closed-entry" data-times={e.times} data-sizes={e.sizes.flatMap((s) => s.levels.map((l) => `${s.tiles}@${l}`)).join(' ')}>
               {ref ? <a className="dp-closed__entry" data-testid="dp-closed-link" href={circuitHref(import.meta.env.BASE_URL, { rule, combo: props.combo, ...ref })} title={`A ${big(e.link!)}-tile circuit in the circuit viewer`}>{body}</a> : <div className="dp-closed__entry">{body}</div>}
             </li>
           );

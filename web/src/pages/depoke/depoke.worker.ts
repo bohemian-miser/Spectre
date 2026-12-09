@@ -51,9 +51,10 @@ export const DRAW_LEVEL = 6;
 export interface ClosedCircuit {
   readonly tiles: string;
   /**
-   * Its own count, or above `DRAW_LEVEL` the count of its class (`catalogue.ts`)
-   * at the highest level drawn: a class closes once a period, from the same
-   * lines of the same metatiles.
+   * Its own count, or when that has no drawing (above `DRAW_LEVEL`, or not
+   * found in the renormalisation) its class's count (`catalogue.ts`) at the
+   * highest level below that has one: a class closes once a period, from the
+   * same lines of the same metatiles.
    */
   readonly drawn: string;
 }
@@ -134,19 +135,25 @@ async function build(): Promise<void> {
 /** The circuits side of a combination: the depoked build, the renormalisation drawn from, and what has been drawn and looked for. */
 let closed: { borders: Borders; cs: CircuitShapes | null; cat?: Catalogue | null; shapes: Record<string, Shape>; tried: Set<string>; refs: Set<string> } | null = null;
 
-/** The count drawn for circuit i of those closing at `level`, above `DRAW_LEVEL`: its class's at the highest level drawn; null if the levels do not repeat or the class first closes above. */
-function classDrawn(cl: NonNullable<typeof closed>, level: number, i: number): string | null {
+/**
+ * Counts that can stand for circuit i of those closing at `level` in a
+ * drawing, best first: its class's counts (`catalogue.ts`) at this level and
+ * a period at a time below, from `DRAW_LEVEL` down. Empty if the levels do
+ * not repeat or the circuit closes before they do.
+ */
+function classCounts(cl: NonNullable<typeof closed>, level: number, i: number): string[] {
   if (cl.cat === undefined) {
     for (let l = 0; !cl.borders.repeat() && l <= 40; l++) cl.borders.state(l);
     cl.cat = catalogue(cl.borders);
   }
   const cat = cl.cat;
-  if (!cat || level <= cat.start) return null;
+  if (!cat || level <= cat.start) return [];
   const first = cat.start + 1 + ((level - cat.start - 1) % cat.period);
   const cls = cat.classes.filter((x) => x.first === first)[i];
-  if (!cls) return null;
-  const j = Math.floor((DRAW_LEVEL - cls.first) / cat.period);
-  return j >= 0 ? String(classCount(cat, cls, j)) : null;
+  if (!cls) return [];
+  const out: string[] = [];
+  for (let j = Math.floor((Math.min(level, DRAW_LEVEL) - cls.first) / cat.period); j >= 0; j--) out.push(String(classCount(cat, cls, j)));
+  return out;
 }
 
 function closedAt(level: number): void {
@@ -155,23 +162,26 @@ function closedAt(level: number): void {
   const at = { rule: c.rule, combo: c.combo, corners: c.corners };
   const cl = closed ??= { borders: new Borders([...c.rule].map(Number), c.combo, { depoked: true, ...c.opts }), cs: null, shapes: {}, tried: new Set(), refs: new Set() };
   const found = circuitsAt(cl.borders, level);
-  const circuits = found.map((x, i): ClosedCircuit => {
-    const tiles = String(x.tiles);
-    return { tiles, drawn: level <= DRAW_LEVEL ? tiles : classDrawn(cl, level, i) ?? tiles };
-  });
-  scope.postMessage({ type: 'closed', ...at, level, circuits });
-  // drawings: a circuit born in the type the circuit closes in is preferred
-  const want = [...new Set(circuits.map((x) => x.drawn))].filter((n) => !cl.tried.has(n));
-  if (want.length) {
+  const own = found.map((x) => String(x.tiles));
+  /** Drawings of the counts not looked for yet; a circuit born in the type the circuit closes in is preferred. */
+  const fresh: Record<string, Shape> = {};
+  const draw = (counts: readonly string[], prefer: ReadonlyMap<string, { type: HexType; level: number }>): void => {
+    const want = [...new Set(counts)].filter((n) => !cl.tried.has(n));
+    if (!want.length) return;
     want.forEach((n) => cl.tried.add(n));
-    const prefer = new Map(found.flatMap((x, i) => (x.kind === 'inside' ? [[circuits[i].drawn, { type: x.type, level }] as const] : [])));
-    const fresh = drawCounts(cl.cs ??= shapesBuild(c.rule, c.combo), want, prefer, { maxLevel: DRAW_LEVEL });
+    Object.assign(fresh, drawCounts(cl.cs ??= shapesBuild(c.rule, c.combo), want, prefer, { maxLevel: DRAW_LEVEL }));
     Object.assign(cl.shapes, fresh);
-    scope.postMessage({ type: 'shapes', ...at, shapes: fresh, near: nearShapes(cl.shapes, undefined, new Set(Object.keys(fresh))) });
-  }
+  };
+  if (level <= DRAW_LEVEL) draw(own, new Map(found.flatMap((x, i) => (x.kind === 'inside' ? [[own[i], { type: x.type, level }] as const] : []))));
+  // a count not drawn is drawn as its class at a level below
+  const stand = own.map((n, i) => (cl.shapes[n] ? [n] : classCounts(cl, level, i)));
+  draw(stand.flat(), new Map());
+  const circuits = own.map((tiles, i): ClosedCircuit => ({ tiles, drawn: stand[i].find((n) => cl.shapes[n]) ?? tiles }));
+  scope.postMessage({ type: 'closed', ...at, level, circuits });
+  if (Object.keys(fresh).length) scope.postMessage({ type: 'shapes', ...at, shapes: fresh, near: nearShapes(cl.shapes, undefined, new Set(Object.keys(fresh))) });
   if (level < 1) return;
   const refs: Record<string, ClosedRef> = {};
-  for (const n of new Set(circuits.map((x) => x.tiles))) {
+  for (const n of new Set(own)) {
     if (cl.refs.has(n)) continue;
     cl.refs.add(n);
     try {
