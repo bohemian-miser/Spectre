@@ -392,6 +392,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'The whole argument in short looping films: metatiles, depoking, corner circles, commutation, where circuits close, and infinite lines.',
   },
   {
+    id: 'stability',
+    label: 'Stability',
+    short: 'Stability',
+    entry: 'stability.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'For every hexagon combination, how many levels its reduced metatiles take to repeat.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
