@@ -254,6 +254,9 @@ function levelOf(rule: readonly number[], combo: string, level: number, opts: Re
   return f.levels[level];
 }
 
+/** Drop every combination's counts kept here (`depokedTiles`, `depokedCircuits`, `circuitTilesInTiling`): for a sweep over many combinations. */
+export function forgetCounts(): void { families.clear(); partials.clear(); }
+
 /** Tile counts of the depoked metatiles of a level (`depokedState`), by type and border position. */
 export function depokedTiles(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): LineTiles {
   return levelOf(rule, combo, level, opts).tiles;

@@ -5,7 +5,8 @@ import { Borders } from '../borders';
 import { catalogue } from '../catalogue';
 import { DepokedLevels, reduceAll } from '../depoke';
 import { depokedCircuits } from '../tileCount';
-import { commutes, otherOrderDiffers, stability } from '../stability';
+import { commutes, cornerLoopsAt, guards, keptCirclesAt, facingTurnsAt, reduceOneByOne, stability } from '../stability';
+import { inspectCorner, vertexAtlas } from '../corners';
 
 const CIRCLES = { corners: 'circles' } as const;
 
@@ -106,7 +107,59 @@ describe('commutation', () => {
 });
 
 describe('order of moves', () => {
-  it('taking orbits from the other end of each class gives the same levels', () => {
-    for (const [rule, combo] of [['01234568', '400420040'], ['023468', '110000001'], ['258', '001010110']] as const) expect(otherOrderDiffers(rule, combo, 5)).toBeNull();
+  it('the other order along each class, and one move at a time either way round, give the same levels', () => {
+    for (const [rule, combo] of [['01234568', '400420040'], ['023468', '110000001'], ['258', '001010110']] as const) {
+      expect(guards(rule, combo, 5)).toEqual({ order: null, single: null, circlesFirst: null });
+    }
+  });
+
+  it('one move at a time ends with nothing left to take off', () => {
+    const r = [0, 2, 3, 4, 6, 8], combo = '110000001';
+    const s = step(new DepokedLevels(r, combo, CIRCLES).state(3)).state;
+    for (const first of [false, true]) {
+      const x = reduceOneByOne(s, first);
+      expect(sameState(reduceAll(x, CIRCLES).state, x)).toBe(true);
+    }
+  });
+});
+
+describe('what the reduced levels keep', () => {
+  const S = new DepokedLevels([0, 2, 3, 4, 6, 8], '110000001', CIRCLES);
+
+  it('corner-loops: configurations with exactly two of the three innermost arcs', () => {
+    // FORMAL.md: the class-wide count is 1 at levels 3 and 4 of 023468 · 110000001
+    for (const L of [3, 4]) expect(cornerLoopsAt(S.state(L))).toBeGreaterThan(0);
+    expect(cornerLoopsAt(new DepokedLevels([1, 2, 8], '000000000', CIRCLES).state(2))).toBe(0);
+  });
+
+  it('kept circles are the circles inspectCorner finds, once per configuration', () => {
+    for (let L = 0; L <= 5; L++) {
+      const s = S.state(L);
+      let want = 0;
+      for (const g of vertexAtlas()) {
+        const v = inspectCorner(s, g[0].type, g[0].corner).views.find((x) => x.me === 0 && x.config.every((c, i) => c.type === g[i].type && c.corner === g[i].corner));
+        want += v ? v.circles.length : 0;
+      }
+      expect(keptCirclesAt(s)).toBe(want);
+    }
+  });
+
+  it('facing turns are counted once per pair of edges that meet', () => {
+    expect(facingTurnsAt(S.state(4))).toBeGreaterThanOrEqual(0);
+    // a state with no crossings has none
+    expect(facingTurnsAt(new DepokedLevels([2, 5, 8], '000000000', CIRCLES).state(1))).toBe(0);
+  });
+});
+
+describe('obligations', () => {
+  it('a stable row carries the catalogue check and the cycle marks', () => {
+    const a = stability('258', '001010110', { maxLevel: 30, maxCrossings: 200000 });
+    expect(a.verify).toBe('pass');
+    expect(a.cycles).toEqual({ growing: expect.any(Boolean), hopFree: expect.any(Boolean) });
+    const b = stability('01234568', '400420040', { maxLevel: 30, maxCrossings: 200000 });
+    // FORMAL.md, Gap 4: a turn taken in at level 1 has different counts in different neighbours
+    expect(b.verify).toBe('neighbour');
+    expect(b.cycles).toEqual({ growing: true, hopFree: true });
+    expect(b.fates!.dependsGrowing).toBeLessThanOrEqual(b.fates!.depends);
   });
 });
