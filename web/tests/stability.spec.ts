@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { readRows, shownRows, DEFAULT_FILTERS, type Filters, type StabilityIndex } from '../src/pages/stability/data';
 
@@ -7,7 +8,7 @@ import { readRows, shownRows, DEFAULT_FILTERS, type Filters, type StabilityIndex
  * a row opens its levels, the links open their pages on that combination,
  * and nothing is logged as an error. At desktop and phone widths.
  */
-const index = JSON.parse(readFileSync(new URL('../public/data/stability/index.json', import.meta.url), 'utf8')) as StabilityIndex;
+const index = JSON.parse(readFileSync(resolve(__dirname, '../public/data/stability/index.json'), 'utf8')) as StabilityIndex;
 const all = readRows(index);
 const OUT = 'out/stability';
 
