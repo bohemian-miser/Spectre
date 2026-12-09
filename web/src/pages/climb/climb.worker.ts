@@ -31,7 +31,7 @@ async function build(): Promise<void> {
       const level = sent + 1;
       const tiles = m.tiles(level);
       if (m !== model) continue;
-      post({ type: 'tiles', combo: m.combo, depoked: m.depoked, level, tiles });
+      post({ type: 'tiles', combo: m.combo, depoked: m.depoked, corners: m.corners, level, tiles });
       sent = level;
       await pause();
     }
@@ -72,7 +72,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'combo') {
-      model = new ClimbModel(m.rule, m.combo, m.depoked);
+      model = new ClimbModel(m.rule, m.combo, m.depoked, m.corners);
       sent = -1; want = -1; climb = null; climbWant = null;
     } else if (m.type === 'build') {
       want = Math.max(want, m.upTo);

@@ -486,11 +486,12 @@ describe('tp / tw (drawing a chase from its pyramid)', () => {
     expect(back.trailWidth).toBe(0.5);
     expect(encodeExplorerQuery(back)).toBe(q);
     expect(decodeExplorerQuery('tp=0').pyramidAt).toBe(0);
-    expect(decodeExplorerQuery('tp=0&tw=0.01').trailWidth).toBe(0.01);
+    expect(decodeExplorerQuery('tp=0&tw=0.02').trailWidth).toBe(0.02);
     // Out of range is clamped; nonsense is dropped.
     expect(decodeExplorerQuery('tp=5').pyramidAt).toBe(1000);
     expect(decodeExplorerQuery('tw=99').trailWidth).toBe(3);
-    expect(decodeExplorerQuery('tw=0.0001').trailWidth).toBe(0.01);
+    // Clamped to the least width, which is the default.
+    expect(decodeExplorerQuery('tw=0.0001').trailWidth).toBeUndefined();
     expect(decodeExplorerQuery('tp=x&tw=y').pyramidAt).toBeUndefined();
     expect(decodeExplorerQuery('tp=x&tw=y').trailWidth).toBeUndefined();
   });

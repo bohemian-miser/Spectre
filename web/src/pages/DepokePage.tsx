@@ -10,25 +10,34 @@
  * the next step takes off marked; Next draws the step as a morph
  * (`depoke/model.ts`). A cell opens larger with the cases across each pair.
  * Below, the Meta Explorer's canvas draws the whole tiling raw or from the
- * stable metatiles.
+ * stable metatiles. With corner circles removed, the steps and the board's
+ * metatiles are those of depoking with corner steps (`lib/hierarchy/corners.ts`);
+ * a corner step takes off the arcs of a circle round each vertex of a corner class.
+ * The iterations take every level's pokes off first, then the corner circles
+ * a layer at a time (`scheduleOf`), and the board draws each level at its
+ * own step of the same iteration. Tapping a corner arc lights its circle in
+ * the metatiles round the vertex (`depoke/circles.ts`).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { HEX_TYPES, comboToMatchingIndices, leafOrder, matchingIndicesToCombo, normalizeMatchingVector, validEdgeSubsets, type HexType } from '../core';
 import { ComboBar } from '../components/controls/ComboBar';
-import { LevelGrid, type GridMarks, type GridTile } from '../components/hierarchy/LevelGrid';
+import { LevelGrid, nearestLine, type GridMarks, type GridTile } from '../components/hierarchy/LevelGrid';
 import { drawMetatile } from '../lib/hierarchy/metatileDrawing';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { DepokePair } from '../lib/hierarchy/depoke';
 import { EdgeInspector } from './depoke/EdgeInspector';
 import type { FromWorker, Mismatch, ToWorker } from './depoke/depoke.worker';
 import type { FromRawBuild, ToRawBuild } from './depoke/rawBuild.worker';
-import { POINTS, crossingPoint, crossingsAt, drawnOf, linesThrough, offsetsOf, pairsAt, pathOf, sameGroups, stateAt, stepCount, tween, tweenPaths, type LevelRun, type Tween } from './depoke/model';
+import { POINTS, cornersAt, crossingPoint, crossingsAt, drawnOf, isCornerAt, iterationOf, linePath, linesThrough, localStep, markedAt, offsetsOf, pairsAt, pathOf, phaseAt, sameGroups, scheduleOf, stateAt, stepCount, stepTaken, tween, tweenPaths, type LevelRun, type Schedule, type Tween } from './depoke/model';
+import { circleTiles, tapArc, type CircleArc, type TappedArc } from './depoke/circles';
+import { configName } from '../lib/hierarchy/corners';
 import type { Border, State } from './period/period';
 import { MetaCanvas, ZoomToggles } from './metaExplorer/MetaCanvas';
 import type { MetaView, Place, ViewState } from './metaExplorer/view/metaView';
 import type { CircuitStat } from './metaExplorer/view/engine';
 import { explorerZoomLevel, metaExplorerHref } from './metaExplorer/explorerLink';
 import { circuitHref } from './circuit/circuitUrl';
+import type { DepokeStep } from './metaExplorer/depokeStep';
 import '../styles/climb.css';
 import '../styles/depoke.css';
 
@@ -50,11 +59,17 @@ const pickerOf = (c: Choice): { subset: readonly number[]; matching: readonly nu
   return { subset, matching: comboToMatchingIndices('hex', subset, c.combo.padEnd(NINE, '0').slice(0, NINE)) };
 };
 
-function readUrl(search: string): { choice: Choice; depoked: boolean; plain: boolean; straight: boolean } {
+function readUrl(search: string): { choice: Choice; depoked: boolean; corners: boolean; plain: boolean; straight: boolean } {
   const q = new URLSearchParams(search);
   const rule = q.get('rule') ?? '', combo = q.get('combo') ?? '';
-  return { choice: /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START, depoked: q.get('view') !== 'raw', plain: q.get('zoom') === 'plain', straight: q.get('lines') === 'straight' };
+  return { choice: /^[0-8]{1,9}$/.test(rule) && /^[0-9]{9}$/.test(combo) ? { rule, combo } : START, depoked: q.get('view') !== 'raw', corners: q.get('corners') === '1', plain: q.get('zoom') === 'plain', straight: q.get('lines') === 'straight' };
 }
+
+/** What a level's step at iteration k of the page takes off: none if it is stable or waits for the other levels. */
+const stepKind = (s: Schedule, r: LevelRun, k: number): 'corner' | 'poke' | 'none' => {
+  const j = stepTaken(s, r, k);
+  return j === null ? 'none' : isCornerAt(r, j) ? 'corner' : 'poke';
+};
 
 const levelName = (l: number): string => (l === 0 ? 'tile' : `L${l}`);
 const num = (n: number): string => n.toLocaleString('en-US');
@@ -124,6 +139,33 @@ function PairMarks({ state, pairs, picked }: { state: Border; pairs: readonly De
   );
 }
 
+/** Marks on the arc of each corner removal, from one crossing to the other, and on the two crossings; the one picked larger. */
+function CornerMarks({ state, arcs, picked }: { state: Border; arcs: readonly (readonly [number, number])[]; picked?: number }): JSX.Element {
+  return (
+    <g className={`dp-pairs dp-corners${arcs.length > 24 ? ' is-many' : ''}`}>
+      {arcs.map(([p, q], k) => {
+        const a = crossingPoint(state, p), b = crossingPoint(state, q);
+        const dot = (x: [number, number]): string => `M${x[0].toFixed(3)} ${(-x[1]).toFixed(3)}l0.001 0`;
+        return (
+          <g key={k} className={`dp-corner${k === picked ? ' is-picked' : ''}`}>
+            <path className="dp-corner__arc" d={linePath(state, p)} />
+            <path className="dp-corner__end" d={dot(a) + dot(b)} />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** The arcs of a tapped circle that lie in one metatile; the one tapped is `tapped`. */
+function CircleMarks({ state, arcs, tapped }: { state: Border; arcs: readonly CircleArc[]; tapped?: CircleArc }): JSX.Element {
+  return (
+    <g className="dp-circle-arcs">
+      {arcs.map((a) => <path key={a.p} data-testid="dp-circle-arc" data-corner={a.corner} className={`dp-circle-arc${tapped && tapped.p === a.p && tapped.type === a.type ? ' is-tapped' : ''}`} d={linePath(state, a.p)} />)}
+    </g>
+  );
+}
+
 /** Side j of the hexagon, drawn heavy. */
 function SideMark({ j }: { j: number }): JSX.Element {
   const a = [Math.cos((j * Math.PI) / 3), Math.sin((j * Math.PI) / 3)], b = [Math.cos(((j + 1) * Math.PI) / 3), Math.sin(((j + 1) * Math.PI) / 3)];
@@ -163,6 +205,41 @@ function CircuitLine({ stat, href, rule, combo }: { stat: CircuitStat; href: str
   );
 }
 
+/**
+ * The corner arc tapped: its corner class, the configurations at whose
+ * vertex it closes a circle (the one lit picked), what becomes of it, and
+ * the circle's tiles.
+ */
+function CirclePanel({ tapped, shown, onShow, onClose, sched, run, iter, tiles }: { tapped: TappedArc; shown: number; onShow: (i: number) => void; onClose: () => void; sched: Schedule; run: LevelRun; iter: number; tiles: bigint | null }): JSX.Element {
+  const { arc, fate } = tapped;
+  const closing = tapped.at.filter((x) => x.arcs), open = tapped.at.filter((x) => !x.arcs);
+  const when = fate.kind === 'stays' ? -1 : iterationOf(sched, run, fate.step);
+  const kind = fate.kind === 'corner' ? (when === iter ? 'next' : 'later') : fate.kind;
+  const text = kind === 'next' ? 'Removable: the circle is whole at every vertex of its class, and Next takes it off.'
+    : kind === 'later' ? `Removable: it comes off in iteration ${when + 1}.`
+      : kind === 'poke' ? `Taken off with the pokes in iteration ${when + 1}.`
+        : kind === 'joined' ? `Stays: depoking joins it into a longer line in iteration ${when + 1}.`
+          : 'Stays: it is still there when the level is stable.';
+  return (
+    <div className="dp-circle" data-testid="dp-circle" data-type={arc.type} data-corner={arc.corner} data-cls={tapped.cls} data-closes={closing.length} data-fate={kind} data-tiles={closing.length && tiles !== null ? String(tiles) : ''}>
+      <div className="dp-circle__head">
+        <b><TypeIcon type={arc.type} size={14} /> {arc.type}.{arc.corner} {levelName(tapped.level)}</b>
+        <span>corner class {tapped.cls}</span>
+        {closing.length ? <span data-testid="dp-circle-tiles">{tiles === null ? 'tiles depend on the supertiles across' : `${tiles.toLocaleString('en-US')} tiles`}</span> : null}
+        <button type="button" className="dp-close" data-testid="dp-circle-close" onClick={onClose}>Clear</button>
+      </div>
+      <p className="dp-circle__line" data-testid="dp-circle-fate">{text}</p>
+      {closing.length ? (
+        <div className="dp-circle__configs" role="group" aria-label="Configurations it closes in">
+          <span>Closes at</span>
+          {closing.map((x, i) => <button key={i} type="button" data-testid="dp-circle-config" aria-pressed={i === shown} onClick={() => onShow(i)}>{configName(x.config)}</button>)}
+        </div>
+      ) : <p className="dp-circle__line">Closes no circle here.</p>}
+      {open.length ? <p className="dp-circle__line dp-circle__open">Open at {open.map((x) => configName(x.config)).join(', ')}</p> : null}
+    </div>
+  );
+}
+
 export default function DepokePage(): JSX.Element {
   const first = useMemo(() => readUrl(window.location.search), []);
   const [choice, setChoice] = useState<Choice>(first.choice);
@@ -170,7 +247,10 @@ export default function DepokePage(): JSX.Element {
   const show = useCallback((c: Choice) => { setPicker(pickerOf(c)); setChoice(c); }, []);
   const [runs, setRuns] = useState<ReadonlyMap<number, LevelRun>>(new Map());
   const [built, setBuilt] = useState(FIRST_LEVELS);
-  const [iter, setIter] = useState(0);
+  /** The iteration asked for; Infinity is stable, however many levels come in. */
+  const [wantIter, setIter] = useState(0);
+  /** The corner arc tapped, which of the circles it closes is lit, and the level's run and step it was tapped at. */
+  const [tappedCircle, setCircle] = useState<{ readonly tapped: TappedArc; readonly shown: number; readonly run: LevelRun; readonly k: number } | null>(null);
   const [morph, setMorph] = useState<Morph | null>(null);
   const [now, setNow] = useState(0);
   const [size, setSize] = useState(110);
@@ -179,6 +259,7 @@ export default function DepokePage(): JSX.Element {
   /** The side of the opened metatile inspected, or none. */
   const [side, setSide] = useState<number | null>(null);
   const [depoked, setDepoked] = useState(first.depoked);
+  const [corners, setCorners] = useState(first.corners);
   const [plain, setPlain] = useState(first.plain);
   const [straight, setStraight] = useState(first.straight);
   const [follow, setFollow] = useState(false);
@@ -220,8 +301,8 @@ export default function DepokePage(): JSX.Element {
   };
   const workerRef = useRef<Worker | null>(null);
   const viewRef = useRef<MetaView | null>(null);
-  const comboRef = useRef(choice);
-  comboRef.current = choice;
+  const comboRef = useRef({ ...choice, corners });
+  comboRef.current = { ...choice, corners };
   const send = (m: ToWorker): void => workerRef.current?.postMessage(m);
 
   useEffect(() => {
@@ -230,32 +311,38 @@ export default function DepokePage(): JSX.Element {
     w.onmessage = (e: MessageEvent<FromWorker>) => {
       const m = e.data;
       if (m.type === 'run') {
-        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo) setRuns((prev) => new Map(prev).set(m.level, m.run));
+        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo && m.corners === comboRef.current.corners) setRuns((prev) => new Map(prev).set(m.level, m.run));
       } else if (m.type === 'mismatch') {
-        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo) setMismatch((prev) => prev ?? m.mismatch);
+        if (m.rule === comboRef.current.rule && m.combo === comboRef.current.combo && m.corners === comboRef.current.corners) setMismatch((prev) => prev ?? m.mismatch);
       } else setError(m.message);
     };
     return () => { w.terminate(); workerRef.current = null; };
   }, []);
 
+  // a new combination starts from the full metatiles; the toggle alone keeps the grid stable if it was
+  const lastChoice = useRef(choice);
+  const stableRef = useRef(false);
   useEffect(() => {
-    setRuns(new Map()); setIter(0); setMorph(null); setBuilt(FIRST_LEVELS); setError(null); setFocus(null); setMismatch(null); setCopied(false);
+    const keep = lastChoice.current === choice && stableRef.current;
+    lastChoice.current = choice;
+    setRuns(new Map()); setIter(keep ? Infinity : 0); setMorph(null); setCircle(null); setBuilt(FIRST_LEVELS); setError(null); setFocus(null); setMismatch(null); setCopied(false);
     cancelRaw();
     // a test hook: the check at that level is made against a spoiled copy
     const mismatchAt = (window as { __depokeMismatchAt?: number }).__depokeMismatchAt;
-    send({ type: 'combo', rule: choice.rule, combo: choice.combo, ...(mismatchAt !== undefined ? { mismatchAt } : {}) });
+    send({ type: 'combo', rule: choice.rule, combo: choice.combo, corners, ...(mismatchAt !== undefined ? { mismatchAt } : {}) });
     send({ type: 'build', upTo: FIRST_LEVELS });
-  }, [choice]);
+  }, [choice, corners]);
   useEffect(() => { send({ type: 'build', upTo: built }); }, [built]);
 
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
     q.set('rule', choice.rule); q.set('combo', choice.combo);
     if (depoked) q.delete('view'); else q.set('view', 'raw');
+    if (corners) q.set('corners', '1'); else q.delete('corners');
     if (plain) q.set('zoom', 'plain'); else q.delete('zoom');
     if (straight) q.set('lines', 'straight'); else q.delete('lines');
     window.history.replaceState(null, '', `${window.location.pathname}?${q}`);
-  }, [choice, depoked, plain, straight]);
+  }, [choice, depoked, corners, plain, straight]);
 
   // the morph's clock, from its first frame: drawing the new step can hold up the first frame for a while
   useEffect(() => {
@@ -275,21 +362,68 @@ export default function DepokePage(): JSX.Element {
   const s = morph ? (morph.back ? 1 - phase : phase) : 0;
 
   const levels = useMemo(() => [...runs.keys()].sort((a, b) => a - b), [runs]);
-  /** Steps to stable: the most any level takes. */
-  const steps = useMemo(() => Math.max(0, ...[...runs.values()].map(stepCount)), [runs]);
+  /** The page's iterations: every level's pokes, then every level's corner steps (`scheduleOf`). */
+  const sched = useMemo(() => scheduleOf(runs.values()), [runs]);
+  const steps = sched.total;
+  const iter = Math.min(wantIter, steps);
+  stableRef.current = steps > 0 && iter >= steps;
+  /** Steps a level has taken at the iteration shown, and the one it takes next (−1 if it waits or is stable). */
+  const at = (r: LevelRun): number => localStep(sched, r, iter);
+  const nextOf = (r: LevelRun): number => stepTaken(sched, r, iter) ?? -1;
+  useEffect(() => { setCircle(null); }, [runs, iter]);
+  // the circle tapped holds positions of the metatiles it was tapped in: none once they are not the ones shown
+  const circle = tappedCircle && runs.get(tappedCircle.tapped.level) === tappedCircle.run && at(tappedCircle.run) === tappedCircle.k ? tappedCircle : null;
+  const shownCircle = circle ? circle.tapped.at.filter((x) => x.arcs)[circle.shown]?.arcs ?? null : null;
+  /** The arcs of the circle lit that lie in cell (T, l), or the tapped arc alone if it closes no circle; null for none. */
+  const circleAt = (T: string, l: number): readonly CircleArc[] | null => {
+    if (!circle || circle.tapped.level !== l) return null;
+    const arcs = (shownCircle ?? [circle.tapped.arc]).filter((a) => a.type === T);
+    return arcs.length ? arcs : null;
+  };
+  /** A tap on line `line` (by `drawnOf` index) of a cell: its circle if it is a corner arc. True if it was one. */
+  const tapLine = (T: HexType, l: number, line: number): boolean => {
+    const r = runs.get(l);
+    if (!corners || morph || !r) return false;
+    const k = at(r), pos = drawnOf(stateAt(r, k, T)).lows[line];
+    const t = pos === undefined ? null : tapArc(r, l, k, T, pos);
+    setCircle(t ? { tapped: t, shown: 0, run: r, k } : null);
+    return t !== null;
+  };
+  /** Set when a tap on a cell picked a corner arc, so that the same tap does not open the cell. */
+  const tappedArc = useRef(false);
   const allBuilt = levels.length > 0 && levels[levels.length - 1] >= built;
 
-  const next = (): void => { if (iter < steps) { setMorph({ step: iter, back: false }); setIter(iter + 1); } };
-  const undo = (): void => { if (iter > 0) { setMorph({ step: iter - 1, back: true }); setIter(iter - 1); } };
-  const toStable = (): void => { setMorph(null); setIter(steps); };
-  const reset = (): void => { setMorph(null); setIter(0); };
+  // the board steps with the grid at the levels the grid steps from the full metatiles; above them it draws the stable metatiles
+  const top = useMemo(() => Math.max(-1, ...[...runs].filter(([, r]) => r.from === 'raw').map(([l]) => l)), [runs]);
+  // until the stepper is first used the board draws the stable metatiles, so that opening the page builds no full metatile for it
+  const [boardFollows, setBoardFollows] = useState(false);
+  useEffect(() => { setBoardFollows(false); }, [choice]);
+  const boardAt = (k: number): DepokeStep => ({ iteration: k >= steps ? Infinity : k, top, levels: Array.from({ length: top + 1 }, (_, l) => (runs.has(l) ? localStep(sched, runs.get(l)!, k) : k)) });
+  const boardStep = useMemo(() => (boardFollows ? boardAt(iter) : boardAt(steps)), [boardFollows, iter, steps, top, sched]);
+  /** The board to iteration k: played as a step when it already follows the stepper, otherwise drawn there at once. */
+  const stepBoard = (k: number): void => {
+    if (!boardFollows) { setBoardFollows(true); return; }
+    if (depoked) viewRef.current?.stepDepoke(boardAt(k), MORPH_MS);
+  };
+  const next = (): void => {
+    if (iter >= steps) return;
+    setMorph({ step: iter, back: false }); setIter(iter + 1);
+    stepBoard(iter + 1);
+  };
+  const undo = (): void => {
+    if (iter <= 0) return;
+    setMorph({ step: iter - 1, back: true }); setIter(iter - 1);
+    stepBoard(iter - 1);
+  };
+  const toStable = (): void => { setMorph(null); setIter(Infinity); setBoardFollows(true); };
+  const reset = (): void => { setMorph(null); setIter(0); setBoardFollows(true); };
 
   // the metatiles at the step shown, by level
   const columns = useMemo(() => {
     const out = new Map<number, Record<HexType, GridTile>>();
-    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(stateAt(r, iter, T))])) as unknown as Record<HexType, GridTile>);
+    for (const [l, r] of runs) out.set(l, Object.fromEntries(HEX_TYPES.map((T) => [T, drawnOf(stateAt(r, localStep(sched, r, iter), T))])) as unknown as Record<HexType, GridTile>);
     return out;
-  }, [runs, iter]);
+  }, [runs, iter, sched]);
   const groups = useMemo(() => {
     const first = sameGroups(columns);
     const colour = new Map<string, string>();
@@ -298,13 +432,13 @@ export default function DepokePage(): JSX.Element {
   }, [columns]);
 
   /** The step drawn in a cell: the morph's, while it runs and the cell's level takes that step. */
-  const morphing = (level: number): number | null => (morph && runs.has(level) && stepCount(runs.get(level)!) > morph.step ? morph.step : null);
+  const morphing = (level: number): number | null => (morph && runs.has(level) ? stepTaken(sched, runs.get(level)!, morph.step) : null);
   const tweens = useRef(new Map<string, Tween>());
   useEffect(() => { tweens.current.clear(); }, [runs]);
   const tweenAt = (T: HexType, level: number, step: number): Tween | null => {
     const r = runs.get(level);
     if (!r) return null;
-    if (pairsAt(r, step, T).length === 0) return null;
+    if (markedAt(r, step, T).length === 0) return null;
     const key = `${T}|${level}|${step}`;
     let tw = tweens.current.get(key);
     if (!tw) tweens.current.set(key, (tw = tween(stateAt(r, step, T), r.steps[T][step])));
@@ -315,7 +449,7 @@ export default function DepokePage(): JSX.Element {
     const r = runs.get(l);
     if (!r) return undefined;
     const step = morphing(l);
-    if (step !== null && pairsAt(r, step, T as HexType).length > 0) return { perEdge: [0, 0, 0, 0, 0, 0], lines: [] };
+    if (step !== null && markedAt(r, step, T as HexType).length > 0) return { perEdge: [0, 0, 0, 0, 0, 0], lines: [] };
     return columns.get(l)?.[T as HexType];
   }, [runs, columns, morph]);
 
@@ -329,33 +463,45 @@ export default function DepokePage(): JSX.Element {
     const ring = firstKey ? groups.colour.get(firstKey) : undefined;
     const caption = firstKey && firstKey !== key ? `same as ${firstKey.split('|')[0] === T ? '' : `${firstKey.split('|')[0]} `}${levelName(Number(firstKey.split('|')[1]))}` : undefined;
     if (morph) return { ring, caption };
-    const pairs = pairsAt(r, iter, T as HexType);
-    if (pairs.length === 0) return { ring, caption };
-    const ck = `${key}|${iter}`;
+    const lit0 = circleAt(T, l);
+    if (lit0) return { lit: linesThrough(stateAt(r, at(r), T as HexType), lit0.map((a) => ({ lines: [Math.min(a.p, a.q), Math.min(a.p, a.q)] as const }))), ring, caption };
+    const next = nextOf(r);
+    const marked = markedAt(r, next, T as HexType);
+    if (marked.length === 0) return { ring, caption };
+    const ck = `${key}|${next}`;
     let lit = litCache.current.get(ck);
-    if (!lit) litCache.current.set(ck, (lit = linesThrough(stateAt(r, iter, T as HexType), pairs)));
+    if (!lit) litCache.current.set(ck, (lit = linesThrough(stateAt(r, at(r), T as HexType), marked)));
     return { lit, ring, caption };
-  }, [runs, iter, morph, groups]);
+  }, [runs, iter, morph, groups, sched, circle]);
 
   const overlay = (T: string, l: number): ReactNode => {
     const r = runs.get(l);
     if (!r) return null;
     const step = morphing(l);
     if (step !== null) { const tw = tweenAt(T as HexType, l, step); return tw ? <MorphPaths tw={tw} s={s} /> : null; }
-    const pairs = pairsAt(r, iter, T as HexType);
-    return pairs.length ? <PairMarks state={stateAt(r, iter, T as HexType)} pairs={pairs} /> : null;
+    if (morph) return null;
+    const st = stateAt(r, at(r), T as HexType);
+    const lit = circleAt(T, l);
+    if (lit) return <CircleMarks state={st} arcs={lit} tapped={circle?.tapped.arc} />;
+    const pairs = pairsAt(r, nextOf(r), T as HexType), arcs = cornersAt(r, nextOf(r), T as HexType);
+    if (arcs.length) return <CornerMarks state={st} arcs={arcs.map((x) => x.at)} />;
+    return pairs.length ? <PairMarks state={st} pairs={pairs} /> : null;
   };
 
   const head = (l: number): JSX.Element => {
-    const r = runs.get(l)!;
-    const c = crossingsAt(r, iter);
-    const pairs = HEX_TYPES.reduce((n, T) => n + pairsAt(r, iter, T).length, 0);
+    const r = runs.get(l)!, k = at(r), next = nextOf(r);
+    const c = crossingsAt(r, k);
+    const pairs = HEX_TYPES.reduce((n, T) => n + pairsAt(r, next, T).length, 0);
+    const arcs = HEX_TYPES.reduce((n, T) => n + cornersAt(r, next, T).length, 0);
+    const what = k >= stepCount(r) ? 'stable'
+      : next < 0 ? (isCornerAt(r, k) ? 'corner circles later' : 'pokes later')
+        : isCornerAt(r, next) ? `${num(arcs)} corner ${arcs === 1 ? 'arc' : 'arcs'} next` : `${num(pairs)} ${pairs === 1 ? 'pair' : 'pairs'} next`;
     return (
-      <span data-testid="dp-head" data-level={l} data-crossings={c} data-pairs={pairs}>
+      <span data-testid="dp-head" data-level={l} data-crossings={c} data-pairs={pairs} data-corners={arcs} data-steps={stepCount(r)} data-at={k} data-kind={stepKind(sched, r, iter)}>
         <b>{levelName(l)}</b>
         <small>{num(c)} crossings</small>
         {r.from === 'below' ? <small data-testid="dp-from-below" title="Too large to build in full here: stepped from the depoked level below">from {levelName(l - 1)} depoked</small> : null}
-        <small>{iter >= stepCount(r) ? 'stable' : `${num(pairs)} ${pairs === 1 ? 'pair' : 'pairs'} next`}</small>
+        <small>{what}</small>
       </span>
     );
   };
@@ -363,23 +509,35 @@ export default function DepokePage(): JSX.Element {
 
   // the cell opened large
   const focusRun = focus ? runs.get(focus.level) ?? null : null;
-  const focusRemoved = focus && focusRun ? pairsAt(focusRun, iter, focus.type) : [];
-  const focusState = focus && focusRun ? stateAt(focusRun, iter, focus.type) : null;
-  const pick = Math.min(pairIndex, Math.max(0, focusRemoved.length - 1));
+  /** Steps the opened level has taken, and the one it takes next (−1 for none). */
+  const focusK = focusRun ? at(focusRun) : 0, focusNext = focusRun ? nextOf(focusRun) : -1;
+  const focusRemoved = focus && focusRun ? pairsAt(focusRun, focusNext, focus.type) : [];
+  const focusCorners = focus && focusRun ? cornersAt(focusRun, focusNext, focus.type) : [];
+  const focusCount = focusRemoved.length + focusCorners.length;
+  const focusState = focus && focusRun ? stateAt(focusRun, focusK, focus.type) : null;
+  const pick = Math.min(pairIndex, Math.max(0, focusCount - 1));
   const pair = focusRemoved[pick] ?? null;
+  const arc = focusCorners[pick] ?? null;
   useEffect(() => { setPairIndex(0); }, [focus?.type, focus?.level, iter]);
+  const focusLit = focus ? circleAt(focus.type, focus.level) : null;
   /** Every type at the opened cell's level and the iteration shown, for the side inspected. */
-  const focusAll = useMemo(() => (focusRun ? Object.fromEntries(HEX_TYPES.map((T) => [T, stateAt(focusRun, iter, T)])) as unknown as State : null), [focusRun, iter]);
+  const focusAll = useMemo(() => (focusRun ? Object.fromEntries(HEX_TYPES.map((T) => [T, stateAt(focusRun, focusK, T)])) as unknown as State : null), [focusRun, focusK]);
   const focusStep = focus ? morphing(focus.level) : null;
   const focusTween = focus && focusStep !== null ? tweenAt(focus.type, focus.level, focusStep) : null;
   const pickPair = (x: number, y: number): void => {
     // the side the tap is nearest the middle of, away from the centre
+    if (focus && focusState) {
+      const d = drawnOf(focusState), xy = drawMetatile(d.perEdge, d.lines, POINTS).paths;
+      const line = nearestLine(xy, x, y, 0.06);
+      if (line >= 0 && tapLine(focus.type, focus.level, line)) return;
+    }
     if (Math.hypot(x, y) > 0.45) setSide(Math.floor(((Math.atan2(y, x) / (Math.PI / 3)) % 6 + 6) % 6));
-    if (!focusState || focusRemoved.length === 0) return;
+    if (!focusState || focusCount === 0) return;
     const st = focusState, o = offsetsOf(st.perEdge);
     let best = -1, bestD = 0.08;
-    focusRemoved.forEach((r, k) => {
-      const a = crossingPoint(st, o[r.edge] + r.i), b = crossingPoint(st, o[r.edge] + r.i + 1);
+    const ends = [...focusRemoved.map((r) => [o[r.edge] + r.i, o[r.edge] + r.i + 1] as const), ...focusCorners.map((r) => r.at)];
+    ends.forEach(([p, q], k) => {
+      const a = crossingPoint(st, p), b = crossingPoint(st, q);
       const d = Math.hypot(x - (a[0] + b[0]) / 2, y - (a[1] + b[1]) / 2);
       if (d < bestD) { bestD = d; best = k; }
     });
@@ -390,6 +548,8 @@ export default function DepokePage(): JSX.Element {
   const pickedCombo = matchingIndicesToCombo('hex', picker.subset, picker.matching);
   const drawable = picker.subset.length > 0 && TAIL_FREE.has(pickedRule) && pickedCombo !== null;
   const stableNow = iter >= steps;
+  /** What the next iteration takes off on every level that moves. */
+  const iterKind = phaseAt(sched, iter) ?? 'none';
 
   return (
     <div className="cl-page dp-page">
@@ -422,8 +582,8 @@ export default function DepokePage(): JSX.Element {
         <button type="button" data-testid="dp-undo" disabled={iter === 0} onClick={undo}>Undo</button>
         <button type="button" data-testid="dp-next" disabled={iter >= steps} onClick={next}>Next</button>
         <button type="button" data-testid="dp-stable" disabled={iter >= steps} onClick={toStable}>Run to stable</button>
-        <span className="cl-note" data-testid="dp-iter" data-iter={iter} data-steps={steps} data-stable={stableNow && allBuilt ? 'yes' : 'no'}>
-          iteration {iter} of {steps}{stableNow && allBuilt ? ' (stable)' : ''}
+        <span className="cl-note" data-testid="dp-iter" data-iter={iter} data-steps={steps} data-kind={iterKind} data-stable={stableNow && allBuilt ? 'yes' : 'no'}>
+          iteration {iter} of {steps}{stableNow && allBuilt ? ' (stable)' : ''}{sched.phases.length > 1 && iterKind !== 'none' ? ` · ${iterKind === 'corner' ? 'corner circles' : 'pokes'}` : ''}
         </span>
         <label className="cl-check">
           Size
@@ -450,14 +610,20 @@ export default function DepokePage(): JSX.Element {
         rowLabel={(T) => <><TypeIcon type={T as HexType} size={16} />{T}</>}
         size={size}
         overlay={overlay}
-        onCell={(T, l) => setFocus({ type: T as HexType, level: l })}
+        onLine={corners ? (T, l, line) => { tappedArc.current = tapLine(T as HexType, l, line); } : undefined}
+        onCell={(T, l) => { if (tappedArc.current) { tappedArc.current = false; return; } setFocus({ type: T as HexType, level: l }); }}
         after={<button type="button" className="cl-more" data-testid="dp-more" disabled={!allBuilt} title={`Work out level ${built + 1}`} onClick={() => setBuilt((b) => b + 1)}>+ {levelName(built + 1)}</button>}
       />
+
+      {circle && runs.has(circle.tapped.level) ? (
+        <CirclePanel tapped={circle.tapped} shown={circle.shown} onShow={(i) => setCircle({ ...circle, shown: i })} onClose={() => setCircle(null)} sched={sched} run={runs.get(circle.tapped.level)!} iter={iter}
+          tiles={shownCircle ? circleTiles([...choice.rule].map(Number), choice.combo, { corners: 'circles' }, circle.tapped.level, runs.get(circle.tapped.level)!, at(runs.get(circle.tapped.level)!), shownCircle) : null} />
+      ) : null}
 
       {focus && focusRun && focusState ? (
         <section className="dp-focus" data-testid="dp-focus" data-type={focus.type} data-level={focus.level}>
           <div className="dp-focus__head">
-            <b><TypeIcon type={focus.type} size={16} /> {focus.type} {levelName(focus.level)}, iteration {Math.min(iter, stepCount(focusRun))}</b>
+            <b><TypeIcon type={focus.type} size={16} /> {focus.type} {levelName(focus.level)}, step {focusK} of {stepCount(focusRun)}</b>
             <span className="cl-note" data-testid="dp-focus-count">{num(drawnOf(focusState).lows.length)} lines</span>
             <button type="button" className="dp-close" data-testid="dp-focus-close" onClick={() => setFocus(null)}>Close</button>
           </div>
@@ -466,9 +632,10 @@ export default function DepokePage(): JSX.Element {
               {focusTween ? (
                 <TileSvg tile={{ perEdge: [0, 0, 0, 0, 0, 0], lines: [] }} label={`${focus.type} ${levelName(focus.level)}, a step`}><MorphPaths tw={focusTween} s={s} /></TileSvg>
               ) : (
-                <TileSvg tile={drawnOf(focusState)} lit={focusRemoved.length ? linesThrough(focusState, focusRemoved) : null} label={`${focus.type} ${levelName(focus.level)}`} onClick={pickPair}>
+                <TileSvg tile={drawnOf(focusState)} lit={focusLit ? linesThrough(focusState, focusLit.map((a) => ({ lines: [Math.min(a.p, a.q), Math.min(a.p, a.q)] as const }))) : focusCount ? linesThrough(focusState, markedAt(focusRun, focusNext, focus.type)) : null} label={`${focus.type} ${levelName(focus.level)}`} onClick={pickPair}>
                   {side !== null ? <SideMark j={side} /> : null}
-                  <PairMarks state={focusState} pairs={focusRemoved} picked={pick} />
+                  {focusLit ? <CircleMarks state={focusState} arcs={focusLit} tapped={circle?.tapped.arc} />
+                    : focusCorners.length ? <CornerMarks state={focusState} arcs={focusCorners.map((r) => r.at)} picked={pick} /> : <PairMarks state={focusState} pairs={focusRemoved} picked={pick} />}
                 </TileSvg>
               )}
             </div>
@@ -485,8 +652,8 @@ export default function DepokePage(): JSX.Element {
                   </p>
                   <div className="dp-cases__list">
                     {pair.cases.map((c) => {
-                      const st = stateAt(focusRun, iter, c.type), o = offsetsOf(st.perEdge), p = o[c.edge] + c.i;
-                      const lit = linesThrough(st, [{ edge: c.edge, i: c.i, kind: c.turn ? 'turn' : 'join', lines: [Math.min(p, st.mate[p]), Math.min(p + 1, st.mate[p + 1])], cases: [] }]);
+                      const st = stateAt(focusRun, focusK, c.type), o = offsetsOf(st.perEdge), p = o[c.edge] + c.i;
+                      const lit = linesThrough(st, [{ lines: [Math.min(p, st.mate[p]), Math.min(p + 1, st.mate[p + 1])] }]);
                       return (
                         <figure key={`${c.type}.${c.edge}`} className="dp-case" data-testid="dp-case" data-type={c.type} data-side={c.edge} data-turn={c.turn ? 'yes' : 'no'}>
                           <TileSvg tile={drawnOf(st)} lit={lit} label={`${c.type}, side ${c.edge}`}>
@@ -496,6 +663,38 @@ export default function DepokePage(): JSX.Element {
                         </figure>
                       );
                     })}
+                  </div>
+                </>
+              ) : arc ? (
+                <>
+                  <div className="cl-pathpick">
+                    <button type="button" data-testid="dp-pair-prev" disabled={pick === 0} onClick={() => setPairIndex(pick - 1)}>◀</button>
+                    <span data-testid="dp-pair" data-index={pick} data-of={focusCorners.length}>corner arc {pick + 1} of {num(focusCorners.length)}: corner {arc.corner}, crossings {arc.at[0]} and {arc.at[1]}</span>
+                    <button type="button" data-testid="dp-pair-next" disabled={pick + 1 >= focusCorners.length} onClick={() => setPairIndex(pick + 1)}>▶</button>
+                  </div>
+                  <p className="dp-cases__lead" data-testid="dp-pair-kind" data-kind="corner">
+                    Corner {arc.corner}: its arc and the arcs of the two supertiles round the vertex close a circle.
+                  </p>
+                  <div className="dp-cases__list">
+                    {arc.cases.map((c, n) => (
+                      <figure key={n} className="dp-case dp-case--corner" data-testid="dp-case" data-config={c.config.map((y) => `${y.type}.${y.corner}`).join(' ')}>
+                        <div className="dp-case__tiles">
+                          {c.config.map((y, i) => {
+                            if (i === c.me) return null;
+                            const st = stateAt(focusRun, focusK, y.type), [p, q] = c.at[i];
+                            const lit = linesThrough(st, [{ lines: [Math.min(p, st.mate[p]), Math.min(q, st.mate[q])] }]);
+                            return (
+                              <figure key={i} className="dp-case__tile" data-testid="dp-case-tile" data-type={y.type} data-corner={y.corner}>
+                                <TileSvg tile={drawnOf(st)} lit={lit} label={`${y.type}, corner ${y.corner}`}>
+                                  <CornerMarks state={st} arcs={[[p, q]]} />
+                                </TileSvg>
+                                <figcaption><TypeIcon type={y.type} size={12} /> {y.type}, corner {y.corner}</figcaption>
+                              </figure>
+                            );
+                          })}
+                        </div>
+                      </figure>
+                    ))}
                   </div>
                 </>
               ) : <p className="cl-note" data-testid="dp-no-pairs">No pair comes off this metatile in the next step.</p>}
@@ -511,13 +710,14 @@ export default function DepokePage(): JSX.Element {
       ) : null}
 
 
-      <section className="dp-board" data-testid="dp-board">
+      <section className="dp-board" data-testid="dp-board" data-iteration={Number.isFinite(boardStep.iteration) ? boardStep.iteration : 'stable'} data-top={top}>
         <div className="cl-controls">
           <h2>Whole tiling</h2>
           <span className="cl-pair" role="group" aria-label="Metatiles">
             <button type="button" data-testid="dp-view-raw" aria-pressed={!depoked} disabled={rawBuild !== null} onClick={() => { void toRaw(); }}>Raw</button>
             <button type="button" data-testid="dp-view-depoked" aria-pressed={depoked} onClick={() => setDepoked(true)}>Depoked</button>
           </span>
+          <button type="button" data-testid="dp-corners" aria-pressed={corners} disabled={!depoked} title="Take the circles round supertile vertices off as well" onClick={() => setCorners(!corners)}>Corner circles removed</button>
           <ZoomToggles plain={plain} straight={straight} onPlain={setPlain} onStraight={setStraight} />
           <button type="button" data-testid="dp-board-reset" onClick={() => viewRef.current?.reset()}>Reset view</button>
           {rawBuild ? (
@@ -529,9 +729,14 @@ export default function DepokePage(): JSX.Element {
           ) : null}
           {rawRefused ? <span className="cl-note is-warn" data-testid="dp-raw-refused">Raw needs level {rawRefused.level} in full: {num(rawRefused.crossings)} crossings, more than this page builds ({num(RAW_VIEW_BUDGET)}).</span> : null}
         </div>
-        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
+        {depoked ? <p className="dp-caveat" data-testid="dp-board-note">{stableNow || !boardFollows ? 'Every supertile is drawn from its stable metatile; the stepper above steps it too.' : `The supertiles of the level in view, up to ${levelName(top)}, are drawn at iteration ${iter}, as in the grid; each zooms out to its parent's stable metatile, so the picture changes at a whole level.`}</p> : null}
+        <MetaCanvas rule={choice.rule} combo={choice.combo} depoke={depoked} depokeStep={boardStep} corners={corners} plain={plain} straight={straight} follow={follow} onFollow={setFollow} viewRef={viewRef} onState={(st) => setBoardTrail(st.trail)} onPlace={setPlace} className="dp-meta" />
       </section>
-      {depoked && boardTrail?.circuit ? <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} rule={[...choice.rule].map(Number)} combo={choice.combo} /> : null}
+      {depoked && boardTrail?.circuit
+        ? Number.isFinite(boardStep.iteration)
+          ? <p className="dp-circuit" data-testid="dp-circuit" data-kind="part-way">Tile counts are of the stable metatiles: Run to stable, then tap the circuit.</p>
+          : <CircuitLine stat={boardTrail.circuit} href={explorerHref(choice, place)} rule={[...choice.rule].map(Number)} combo={choice.combo} />
+        : null}
     </div>
   );
 }

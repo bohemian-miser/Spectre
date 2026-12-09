@@ -18,6 +18,29 @@ const snap = (page: Page): Promise<Hook> => page.evaluate(() => {
   const h = (window as never as { __metaExplorer: Hook }).__metaExplorer;
   return { level: h.level, t: h.t, unit: h.unit, vertexCount: h.vertexCount, depoke: h.depoke, plain: h.plain, straight: h.straight };
 });
+/**
+ * The strands drawn, by child line (supertile, line and piece): how many
+ * there are, the most segments one has, and how far, in pixels, a point of
+ * one lies off the straight line between its two ends.
+ */
+const pieces = (page: Page): Promise<{ count: number; most: number; bend: number }> => page.evaluate(() => {
+  const h = (window as never as { __metaExplorer: { unit: number; sample(n: number, kind?: string): { cluster: string; line: number; piece: number; at: number[] }[] } }).__metaExplorer;
+  const by = new Map<string, number[][]>();
+  for (const g of h.sample(Infinity, 'strand')) {
+    const k = `${g.cluster}|${g.line}|${g.piece}`;
+    const list = by.get(k);
+    if (list) list.push(g.at); else by.set(k, [g.at]);
+  }
+  let most = 0, bend = 0;
+  for (const segs of by.values()) {
+    most = Math.max(most, segs.length);
+    const [ax, ay] = segs[0], bx = segs[segs.length - 1][2], by_ = segs[segs.length - 1][3];
+    const len = Math.hypot(bx - ax, by_ - ay);
+    if (len === 0) continue;
+    for (const s of segs) bend = Math.max(bend, Math.abs((bx - ax) * (s[3] - ay) - (by_ - ay) * (s[2] - ax)) / len * h.unit);
+  }
+  return { count: by.size, most, bend };
+});
 const shot = async (page: Page): Promise<Buffer> => page.getByTestId('mx-canvas').screenshot({ timeout: LONG });
 
 async function open(page: Page, query = 'rule=258&combo=001010110'): Promise<string[]> {
@@ -50,15 +73,20 @@ for (const mode of ['Depoked', 'Raw'] as const) {
     }
     await expect.poll(async () => (await snap(page)).depoke).toBe(mode === 'Depoked');
     await wheel(page, 1.4);
-    const curved = await snap(page), curvedShot = await shot(page);
+    const curved = await snap(page), curvedShot = await shot(page), curvedPieces = await pieces(page);
+    expect(curvedPieces.bend).toBeGreaterThan(1);
 
     // Straight: one segment a child line, a different picture, the camera kept
     await page.getByTestId('mx-lines-straight').click();
     await expect(page).toHaveURL(/lines=straight/);
-    await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeLessThan(curved.vertexCount / 2);
+    await expect.poll(async () => (await snap(page)).vertexCount, { timeout: LONG }).toBeLessThan(curved.vertexCount);
     await settled(page);
-    const straight = await snap(page);
+    const straight = await snap(page), straightPieces = await pieces(page);
+    console.log(`${mode}: curved ${curved.vertexCount} vertices, ${JSON.stringify(curvedPieces)}; straight ${straight.vertexCount} vertices, ${JSON.stringify(straightPieces)}`);
     expect(straight.straight).toBe(true);
+    expect(straightPieces.count).toBeGreaterThan(50);
+    expect(straightPieces.most).toBe(1);
+    expect(straightPieces.bend).toBeLessThan(0.01);
     expect(straight.level + straight.t).toBeCloseTo(curved.level + curved.t, 6);
     expect((await shot(page)).equals(curvedShot)).toBe(false);
 

@@ -61,6 +61,8 @@ describe('siteNav', () => {
       'climb',
       'depoke',
       'spectra',
+      'proof',
+      'stability',
       'legacy',
     ]);
     expect(new Set(SITE_NAV.map((i) => i.id)).size).toBe(SITE_NAV.length);
@@ -107,6 +109,8 @@ describe('siteNav', () => {
       'climb',
       'depoke',
       'spectra',
+      'proof',
+      'stability',
       'legacy',
     ]);
   });
@@ -144,7 +148,7 @@ describe('siteNav', () => {
 
   it('lists the pages newest first, with the old ones apart', () => {
     const newest = pagesNewestFirst();
-    expect(newest.slice(0, 3).map((i) => i.id)).toEqual(['spectra', 'depoke', 'climb']);
+    expect(newest.slice(0, 3).map((i) => i.id)).toEqual(['stability', 'proof', 'spectra']);
     expect(newest[newest.length - 1].id).toBe('explorer');
     expect(newest.map((i) => i.id)).not.toContain('legacy');
     expect(oldPages().map((i) => i.id)).toEqual(['legacy']);
@@ -154,7 +158,7 @@ describe('siteNav', () => {
   it('puts the explorer, all pages and the five newest in the top bar', () => {
     const recent = pagesNewestFirst().slice(0, 5).map((i) => i.id);
     expect(topNav('explorer').map((i) => i.id)).toEqual(['explorer', 'pages', ...recent]);
-    expect(topNav('meta').map((i) => i.id)).toEqual(['explorer', 'pages', ...recent]);
+    expect(topNav('climb').map((i) => i.id)).toEqual(['explorer', 'pages', ...recent]);
     expect(topNav('pages').map((i) => i.id)).toEqual(['explorer', 'pages', ...recent]);
     // An older page goes first after the pinned links so it can be marked active.
     expect(topNav('tails').map((i) => i.id)).toEqual(['explorer', 'pages', 'tails', ...recent]);

@@ -39,10 +39,17 @@
  * by joins while it is depoked (`joins`), and a turn against a turn across
  * an edge (`turns`, listed once for each two types and edges that meet).
  * Level 0 has the last two only, from depoking the tiles.
+ *
+ * With corner steps (`corners.ts`) there is a fourth kind, `corners`: the
+ * three corner arcs round a vertex, listed once for each configuration
+ * whose three types all hold the arc. A type that joins its two lines at a
+ * ring takes in the two arcs the other types hold there, and they must have
+ * the same count in every configuration its corner takes part in.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { baseState, compose, step, type State } from '../../pages/period/period';
-import { depokeAll, depokedBuild, depokedState, type WholeStep } from './depoke';
+import { depokedBuild, depokedState, reduceAll, type ReduceOptions, type WholeStep } from './depoke';
+import type { VertexConfig } from './corners';
 
 /** By type, by border position: the tile count of the line through it (both ends carry it). */
 export type LineTiles<C = bigint> = Readonly<Record<HexType, readonly C[]>>;
@@ -59,7 +66,7 @@ export interface Arith<C> {
   same(where: string, xs: readonly C[]): C;
 }
 
-export type CircuitKind = 'inside' | 'joins' | 'turns';
+export type CircuitKind = 'inside' | 'joins' | 'turns' | 'corners';
 
 /** A circuit closing at a level, and its tile count. */
 export interface Circuit<C = bigint> {
@@ -68,6 +75,8 @@ export interface Circuit<C = bigint> {
   readonly type: HexType;
   /** For `turns`: the edge of `type`, and the other type and its edge. */
   readonly across?: { readonly edge: number; readonly type: HexType; readonly toEdge: number };
+  /** For `corners`: the configuration the circle goes round; `type` is its first type. */
+  readonly round?: VertexConfig;
   readonly tiles: C;
 }
 
@@ -142,6 +151,23 @@ export function tilesThrough<C = bigint>(state: State, tiles: LineTiles<C>, step
         }
       }
     }
+    // a corner step: arcs taken in by the type that joins, and the circles
+    const seenCircles = new Set<string>();
+    for (const T of HEX_TYPES) {
+      for (const r of s.types[T].corners ?? []) {
+        if (r.kind === 'join') {
+          give(T, r.at[0], ar.same(`${T} corner ${r.corner}`, r.cases.map((c) => c.config.reduce((a, y, i) => (i === c.me ? a : ar.add(a, cur[y.type][c.at[i][0]])), ar.zero))));
+          continue;
+        }
+        for (const c of r.cases) {
+          if (!c.circle) continue;
+          const key = c.config.map((y, i) => `${y.type}.${c.at[i][0]}`).join('|');
+          if (seenCircles.has(key)) continue;
+          seenCircles.add(key);
+          circuits.push({ kind: 'corners', type: c.config[0].type, round: c.config, tiles: c.config.reduce((a, y, i) => ar.add(a, cur[y.type][c.at[i][0]]), ar.zero) });
+        }
+      }
+    }
     const next = {} as Record<HexType, C[]>;
     for (const T of HEX_TYPES) {
       const it = s.types[T], old = cur[T], b = st[T];
@@ -205,37 +231,40 @@ export function chordTiles(state: State): LineTiles {
 interface Family { readonly levels: { tiles: LineTiles; circuits: Circuit[] }[] }
 const families = new Map<string, Family>();
 
-function family(rule: readonly number[], combo: string): Family {
-  const key = `${rule.join('')}|${combo}`;
+function family(rule: readonly number[], combo: string, opts: ReduceOptions): Family {
+  const key = `${rule.join('')}|${combo}|${opts.corners ?? ''}`;
   let f = families.get(key);
   if (!f) {
     const base = baseState([...rule], [...combo].map(Number));
-    const first = tilesThrough(base, chordTiles(base), depokeAll(base).steps);
+    const first = tilesThrough(base, chordTiles(base), reduceAll(base, opts).steps);
     families.set(key, (f = { levels: [first] }));
   }
   return f;
 }
 
-function levelOf(rule: readonly number[], combo: string, level: number): { tiles: LineTiles; circuits: Circuit[] } {
-  const f = family(rule, combo);
+function levelOf(rule: readonly number[], combo: string, level: number, opts: ReduceOptions): { tiles: LineTiles; circuits: Circuit[] } {
+  const f = family(rule, combo, opts);
   while (f.levels.length <= level) {
     const n = f.levels.length;
-    const below = depokedState(rule, combo, n - 1);
+    const below = depokedState(rule, combo, n - 1, opts);
     const c = tilesComposed(below, f.levels[n - 1].tiles);
-    const d = tilesThrough(c.state, c.tiles, depokedBuild(rule, combo, n));
+    const d = tilesThrough(c.state, c.tiles, depokedBuild(rule, combo, n, opts));
     f.levels.push({ tiles: d.tiles, circuits: [...c.circuits, ...d.circuits] });
   }
   return f.levels[level];
 }
 
+/** Drop every combination's counts kept here (`depokedTiles`, `depokedCircuits`, `circuitTilesInTiling`): for a sweep over many combinations. */
+export function forgetCounts(): void { families.clear(); partials.clear(); }
+
 /** Tile counts of the depoked metatiles of a level (`depokedState`), by type and border position. */
-export function depokedTiles(rule: readonly number[], combo: string, level: number): LineTiles {
-  return levelOf(rule, combo, level).tiles;
+export function depokedTiles(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): LineTiles {
+  return levelOf(rule, combo, level, opts).tiles;
 }
 
 /** The circuits closing at a level of the depoked build, with their tile counts. */
-export function depokedCircuits(rule: readonly number[], combo: string, level: number): readonly Circuit[] {
-  return levelOf(rule, combo, level).circuits;
+export function depokedCircuits(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): readonly Circuit[] {
+  return levelOf(rule, combo, level, opts).circuits;
 }
 
 /**
@@ -243,7 +272,7 @@ export function depokedCircuits(rule: readonly number[], combo: string, level: n
  * that takes in, somewhere below, a turn whose count differs between the
  * neighbours that can hold it, and for every line made with one.
  */
-const PARTIAL: Arith<bigint | null> = {
+export const PARTIAL: Arith<bigint | null> = {
   zero: 0n,
   add: (a, b) => (a === null || b === null ? null : a + b),
   same: (_, xs) => (xs.some((x) => x === null || x !== xs[0]) ? null : xs[0]),
@@ -257,8 +286,8 @@ interface PartialLevel {
 }
 const partials = new Map<string, PartialLevel[]>();
 
-function partialLevel(rule: readonly number[], combo: string, level: number): PartialLevel {
-  const key = `${rule.join('')}|${combo}`;
+function partialLevel(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): PartialLevel {
+  const key = `${rule.join('')}|${combo}|${opts.corners ?? ''}`;
   let f = partials.get(key);
   if (!f) partials.set(key, (f = []));
   while (f.length <= level) {
@@ -267,12 +296,12 @@ function partialLevel(rule: readonly number[], combo: string, level: number): Pa
     if (n === 0) {
       start = baseState([...rule], [...combo].map(Number));
       tiles = chordTiles(start);
-      steps = depokeAll(start).steps;
+      steps = reduceAll(start, opts).steps;
     } else {
-      const c = tilesComposed(depokedState(rule, combo, n - 1), f[n - 1].tiles[f[n - 1].tiles.length - 1], PARTIAL);
+      const c = tilesComposed(depokedState(rule, combo, n - 1, opts), f[n - 1].tiles[f[n - 1].tiles.length - 1], PARTIAL);
       start = c.state;
       tiles = c.tiles;
-      steps = depokedBuild(rule, combo, n);
+      steps = depokedBuild(rule, combo, n, opts);
     }
     const all: LineTiles<bigint | null>[] = [];
     const end = tilesThrough(start, tiles, steps, PARTIAL, (t) => all.push(t));
@@ -303,14 +332,14 @@ export interface Tiling<N> {
  * actually lies across. So the count is exact whatever `depokedTiles`
  * would throw.
  */
-export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, t: Tiling<N>, lines: readonly { readonly level: number; readonly node: N; readonly pos: number }[]): bigint {
+export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, t: Tiling<N>, lines: readonly { readonly level: number; readonly node: N; readonly pos: number }[], opts: ReduceOptions = {}): bigint {
   const memo = new Map<string, bigint>();
   const comps = new Map<string, Map<number, readonly { readonly slot: number; readonly pos: number }[]>>();
   const routeOf = (L: number, T: HexType, low: number): readonly { readonly slot: number; readonly pos: number }[] => {
     const key = `${L}|${T}`;
     let m = comps.get(key);
     if (!m) {
-      const c = compose(depokedState(rule, combo, L - 1), T);
+      const c = compose(depokedState(rule, combo, L - 1, opts), T);
       m = new Map();
       for (const r of c.routes) { m.set(r.from, r.enters); m.set(r.to, r.enters); }
       comps.set(key, m);
@@ -319,7 +348,7 @@ export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, 
   };
   /** The count of the line through `pos` of n's metatile at level L after k steps of that level's build. */
   const count = (L: number, n: N, k: number, pos: number): bigint => {
-    const lv = partialLevel(rule, combo, L), T = t.type(n), st = lv.states[k][T];
+    const lv = partialLevel(rule, combo, L, opts), T = t.type(n), st = lv.states[k][T];
     const low = Math.min(pos, st.mate[pos]);
     const known = lv.tiles[k][T][low];
     if (known !== null) return known;
@@ -329,7 +358,7 @@ export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, 
     let sum = 0n;
     if (k === 0) {
       // a composed line: its children's depoked lines
-      const below = partialLevel(rule, combo, L - 1);
+      const below = partialLevel(rule, combo, L - 1, opts);
       for (const e of routeOf(L, T, low)) sum += count(L - 1, t.child(L, n, e.slot), below.states.length - 1, e.pos);
     } else {
       const s = lv.steps[k - 1], it = s.types[T], before = lv.states[k - 1], b = before[T], o = offsetsOf(b.perEdge);
@@ -359,7 +388,7 @@ export function circuitTilesInTiling<N>(rule: readonly number[], combo: string, 
   };
   let total = 0n;
   for (const l of lines) {
-    const lv = partialLevel(rule, combo, l.level);
+    const lv = partialLevel(rule, combo, l.level, opts);
     total += count(l.level, l.node, lv.states.length - 1, l.pos);
   }
   return total;

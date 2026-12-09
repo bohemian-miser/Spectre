@@ -482,7 +482,9 @@ depoked metatiles of levels 4 and 6 are equal, and so are those of levels
 ## Open
 
 - Corners: the same test over the arrangements of types round a vertex.
-  The lines left growing in 023468 and 01234568 are of this kind.
+  The lines left growing in 023468 and 01234568 are of this kind. Done in
+  `docs/research/corners/CORNERS.md`: with the circles round vertices
+  removed as well, both repeat with period 2.
 - Whether the bundle pictures are closed under `step` with widths as
   weights.
 - Other rules. Only rule 258, 128 · 010100000, 15 · 000000000,

@@ -51,3 +51,15 @@ describe('Depoked morph: no line is cut between levels', () => {
     expect(r.free).toBe(0);
   });
 });
+
+/** The same check on levels built with the corner circles taken off: an arc shrinks into its vertex and every other line stays whole. */
+describe('Depoked morph with corner circles removed: no line is cut between levels', () => {
+  for (const [rule, combo] of [['023468', '110000001'], ['01234568', '400420040']] as const) for (let L = 1; L <= 6; L++) for (const t of [0.25, 0.5, 0.75]) it(`${rule} · ${combo}, level ${L} → ${L + 1}, t = ${t}`, { timeout: 600000 }, () => {
+    const e = new MetaEngine({ rule: [...rule].map(Number), combo, unit: 100, samples: 3, depoke: true, corners: true });
+    e.setLevel(L);
+    const r = freeEnds(e, L, t);
+    console.log(`${rule} L${L} t=${t}: ${r.ends} ends, ${r.free} free ${r.at.join(' ')}`);
+    expect(r.ends).toBeGreaterThan(100);
+    expect(r.free).toBe(0);
+  });
+});

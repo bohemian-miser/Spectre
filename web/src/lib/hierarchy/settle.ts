@@ -20,6 +20,11 @@
  * neighbour that can lie across the edge is one **hop**; the line goes on
  * in that neighbour, at the same level.
  *
+ * With corner steps (`corners.ts`) a route can also end at a corner arc of
+ * a circle ring: it is one of the three arcs of a circle round the vertex,
+ * and the line closes there, with no hop. A ring with joins hands an arc to
+ * a type round the corner; that is not followed here, and `land` throws.
+ *
  * Positions here are those of the composed parent (step 0) unless named
  * otherwise.
  */
@@ -44,14 +49,14 @@ interface TypeMap {
   readonly at: Int32Array;
   /** By composed position taken off: the other crossing of its pair. */
   readonly partner: Int32Array;
-  /** By composed position taken off: the step and the pair (index into that step's `removed`). */
+  /** By composed position taken off: the step and the pair (index k into that step's `removed`, or −1 − k for its `corners`). */
   readonly step: Int32Array;
   readonly pair: Int32Array;
   /** By step: composed position of each position before that step. */
   readonly orig: readonly Int32Array[];
   /** Next-level mates. */
   readonly finalMate: Int32Array;
-  /** By composed position on a walk that comes back round: circuit of joins k as k, turn given up g as −2 − g; −1 otherwise. */
+  /** By composed position on a walk that comes back round: circuit of joins k as k, turn or corner arc given up g as −2 − g; −1 otherwise. */
   readonly cycle: Int32Array;
   readonly joins: number;
   readonly given: number;
@@ -92,6 +97,12 @@ export class Settle {
         step[a] = step[b] = k;
         pair[a] = pair[b] = idx;
       });
+      (it.corners ?? []).forEach((r, idx) => {
+        const a = here[r.at[0]], b = here[r.at[1]];
+        partner[a] = b; partner[b] = a;
+        step[a] = step[b] = k;
+        pair[a] = pair[b] = -1 - idx;
+      });
       orig.push(Int32Array.from(it.from, (q) => here[q]));
       perEdge = it.state.perEdge;
     });
@@ -110,7 +121,7 @@ export class Settle {
       for (;;) {
         walked.push(cur);
         if (alive[cur] >= 0) break;
-        if (this.steps[step[cur]].types[T].removed[pair[cur]].kind === 'turn') turn = true;
+        if (this.givenUp(T, step[cur], pair[cur])) turn = true;
         const y = partner[cur];
         walked.push(y);
         cur = mate[y];
@@ -146,10 +157,23 @@ export class Settle {
     if (c >= 0) return [{ closes: true, type: T, circuit: this.circuits[T] + c, hops }];
     // a turn given up: the one pair of the walk removed as a turn, and every neighbour across it
     let x = b;
-    while (this.steps[m.step[x]].types[T].removed[m.pair[x]].kind !== 'turn') x = m.mate[m.partner[x]];
-    const k = m.step[x], r = this.steps[k].types[T].removed[m.pair[x]];
+    while (!this.givenUp(T, m.step[x], m.pair[x])) x = m.mate[m.partner[x]];
+    const k = m.step[x];
     const circuit = this.circuits[T] + m.joins + (-2 - c);
+    if (m.pair[x] < 0) {
+      // a corner arc: one of the three arcs of a circle wherever the type lies
+      const arc = this.steps[k].types[T].corners![-1 - m.pair[x]];
+      if (!arc.cases.every((u) => u.circle)) throw new Error(`corner ${arc.corner} of ${T} gives its arc to a join round the corner, which is not followed`);
+      return [{ closes: true, type: T, circuit, hops }];
+    }
+    const r = this.steps[k].types[T].removed[m.pair[x]];
     return r.cases.flatMap((u) => this.across(T, r.edge, k, u, circuit, hops));
+  }
+
+  /** Whether the pair taken off is the type's own line there (a turn, or a corner arc), which leaves it. */
+  private givenUp(T: HexType, k: number, pair: number): boolean {
+    const it = this.steps[k].types[T];
+    return pair < 0 ? it.corners![-1 - pair].kind === 'arc' : it.removed[pair].kind === 'turn';
   }
 
   private across(T: HexType, edge: number, k: number, u: DepokeCase, circuit: number, hops: readonly Hop[]): Landing[] {
@@ -204,6 +228,6 @@ export class Settle {
     return out;
   }
 
-  /** Closings found here in a type: circuits of joins and turns given up. */
+  /** Closings found here in a type: circuits of joins, and turns and corner arcs given up. */
   closings(type: HexType): number { return this.maps[type].joins + this.maps[type].given; }
 }

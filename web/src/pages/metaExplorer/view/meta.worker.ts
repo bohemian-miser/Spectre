@@ -64,12 +64,14 @@ async function show(e: MetaEngine, v: Extract<ToWorker, { type: 'view' }>): Prom
   // drawn at another size: every mesh is sent again and replaces the one the page has
   // another size or line style: the meshes are sent again and replace the ones the page has, and the trail, drawn from them, follows
   // a trail walks the lines of one mode: another mode ends it
-  const remoded = e.setDepoke(v.depoke);
+  const remoded = e.setDepoke(v.depoke, v.depokeStep, L, v.corners);
   if (remoded && follower?.has()) { follower.clear(); postTrail(); }
   // and colours other lines: every supertile is sent again
   if (remoded) held.clear();
   const restyled = [e.setSize(v.unit), e.setStraight(v.straight), remoded].some(Boolean);
   if (restyled) meshes.clear();
+  // in the Depoked mode a supertile's mesh is named for where its turns end, which another size or line style moves: every supertile is sent again with its new mesh
+  if (restyled && e.depokeMode) held.clear();
   // far from the root: move the root under the camera, and send everything the page holds again in the new frames, at once
   const here = e.camera(v.level, v.offset, v.unit);
   if (Math.hypot(here.x, here.y) > REROOT_AT && e.reroot(L, here)) {
@@ -209,7 +211,7 @@ scope.onmessage = (event) => {
   const m = event.data;
   try {
     if (m.type === 'init') {
-      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke });
+      engine = new MetaEngine({ rule: m.rule, combo: m.combo, unit: m.unit, chain: m.chain, focus: m.focus, depoke: m.depoke, corners: m.corners });
       void walkStrands(engine);
       void climbCircuits(engine);
       follower = new Follower(engine);
@@ -252,6 +254,9 @@ scope.onmessage = (event) => {
     } else if (m.type === 'light') {
       follower?.light(m.line);
       postTrail();
+    } else if (m.type === 'stepOverlay') {
+      const verts = engine.stepOverlay(m.level, viewed.get(m.level) ?? [], m.at, m.waits);
+      scope.postMessage({ type: 'stepOverlay', id: m.id, level: m.level, verts }, [verts.buffer]);
     } else if (m.type === 'clearTrail') {
       follower?.clear();
       postTrail();

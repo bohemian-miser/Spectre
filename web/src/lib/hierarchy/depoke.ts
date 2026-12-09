@@ -23,6 +23,8 @@
 import { HEX_TYPES, type HexType } from '../../core';
 import { adjacencies } from '../../pages/harmonicProof/adjacency';
 import { baseState, sameState, step, type Border, type State } from '../../pages/period/period';
+import { takeOff } from './takeOff';
+import { reduceWith, type CornerRemoval } from './corners';
 
 /** An edge of a type as it lies in an edge class: `rev` when its crossings run against the class's reference edge. */
 export interface ClassEdge { readonly type: HexType; readonly edge: number; readonly rev: boolean }
@@ -101,6 +103,8 @@ export interface DepokeIteration {
   /** The metatile after the step. `chords` counts the tiles of the type's own lines joined into each line. */
   readonly state: Border;
   readonly removed: readonly DepokePair[];
+  /** In a corner step (`corners.ts`): the ring crossings taken off this type; `removed` is then empty. */
+  readonly corners?: readonly CornerRemoval[];
   /**
    * Circuits closed inside the type by this step's joins alone, whatever
    * the neighbours: each one's lines (by lower position) and, in the same
@@ -179,7 +183,7 @@ export function depokeStep(state: State, opts: StepOptions = {}): WholeStep | nu
   const types = {} as Record<HexType, DepokeIteration>;
   const next = {} as Record<HexType, Border>;
   for (const T of HEX_TYPES) {
-    const b = state[T], o = offs[T], gone = marks[T], n = b.mate.length;
+    const b = state[T], o = offs[T], n = b.mate.length;
     // the other crossing of a removed pair
     const partner = new Int32Array(n).fill(-1);
     const removed: DepokePair[] = picked[T].sort((x, y) => x.edge - y.edge || x.i - y.i).map(({ edge, i }) => {
@@ -189,48 +193,9 @@ export function depokeStep(state: State, opts: StepOptions = {}): WholeStep | nu
       const cases = (nb.get(`${T}.${edge}`) ?? []).map(({ U, jj }) => ({ type: U, edge: jj, i: m - 2 - i, turn: turnAt(state[U], offs[U], jj, m - 2 - i) }));
       return { edge, i, kind: b.mate[p] === p + 1 ? 'turn' as const : 'join' as const, lines: [Math.min(p, b.mate[p]), Math.min(p + 1, b.mate[p + 1])] as const, cases };
     });
-    const rank = new Int32Array(n).fill(-1), from: number[] = [];
-    for (let p = 0; p < n; p++) if (!gone[p]) { rank[p] = from.length; from.push(p); }
-    const perEdge = [0, 1, 2, 3, 4, 5].map((j) => { let k = 0; for (let p = o[j]; p < o[j + 1]; p++) if (!gone[p]) k++; return k; });
-    const mate = new Int32Array(from.length).fill(-1), chords = new Float64Array(from.length);
-    const into = new Int32Array(n).fill(-3);
-    for (const start of from) {
-      if (mate[rank[start]] >= 0) continue;
-      const walked: number[] = [];
-      let p = start, tiles = 0;
-      for (;;) {
-        const q = b.mate[p];
-        walked.push(p, q);
-        tiles += b.chords[p];
-        if (!gone[q]) {
-          const lo = Math.min(rank[start], rank[q]);
-          mate[rank[start]] = rank[q];
-          mate[rank[q]] = rank[start];
-          chords[rank[start]] = chords[rank[q]] = tiles;
-          for (const x of walked) into[x] = lo;
-          break;
-        }
-        p = partner[q];
-      }
-    }
-    const closed: { lines: number[]; edges: number[] }[] = [];
-    const edgeAt = (p: number): number => { let j = 0; while (p >= o[j + 1]) j++; return j; };
-    for (let s = 0; s < n; s++) {
-      if (into[s] !== -3) continue;
-      if (b.mate[s] === partner[s]) { into[s] = into[b.mate[s]] = -1; continue; }
-      const lines: number[] = [], edges: number[] = [];
-      let p = s;
-      do {
-        const q = b.mate[p];
-        into[p] = into[q] = -2;
-        lines.push(Math.min(p, q));
-        edges.push(edgeAt(q));
-        p = partner[q];
-      } while (p !== s);
-      closed.push({ lines, edges });
-    }
-    next[T] = { perEdge, mate, chords };
-    types[T] = { state: next[T], removed, closed, from: Int32Array.from(from), into };
+    const t = takeOff(b, o, partner);
+    next[T] = t.state;
+    types[T] = { state: t.state, removed, closed: t.closed, from: t.from, into: t.into };
   }
   return { types, state: next, orbits };
 }
@@ -290,6 +255,24 @@ export function certainPokes(state: State): { certain: number; blocked: number }
 }
 
 /**
+ * Which reduction a stack of levels is built with. `corners` adds corner
+ * steps (`corners.ts`) to depoking, the two in turn until neither changes
+ * anything: `circles` takes off a ring only where every vertex of its
+ * corner class has a closed circle, `cornerLoops` also where one of the
+ * three types joins its two lines instead (a corner-loop: a poke round a
+ * vertex). Left out, the levels are depoked only.
+ */
+export interface ReduceOptions { readonly corners?: 'circles' | 'cornerLoops' }
+
+const reduceKey = (opts: ReduceOptions): string => opts.corners ?? '';
+
+/** Depoking steps, with corner steps if asked for, until nothing is left to take off. */
+export function reduceAll(state: State, opts: ReduceOptions & StepOptions = {}): { steps: WholeStep[]; state: State } {
+  if (!opts.corners) return depokeAll(state, opts);
+  return reduceWith(depokeAll, state, { joins: opts.corners === 'cornerLoops', order: opts.order });
+}
+
+/**
  * A combination's depoked metatiles, level on level, each built from the
  * depoked level below (T3); only the tiles are full metatiles. Each level
  * keeps its own state (its `chords` grow with the level); `id` numbers the
@@ -303,9 +286,9 @@ export class DepokedLevels {
   private readonly distinct: State[] = [];
   private readonly ids: number[] = [];
 
-  constructor(readonly rule: readonly number[], readonly combo: string) {
+  constructor(readonly rule: readonly number[], readonly combo: string, readonly opts: ReduceOptions = {}) {
     const base = baseState([...rule], [...combo].map(Number));
-    this.states = [depokeAll(base).state];
+    this.states = [reduceAll(base, opts).state];
     this.distinct.push(this.states[0]);
     this.ids.push(0);
   }
@@ -314,7 +297,7 @@ export class DepokedLevels {
     while (this.states.length <= level) {
       const L = this.states.length - 1;
       const composed = step(this.states[L]);
-      const done = depokeAll(composed.state);
+      const done = reduceAll(composed.state, this.opts);
       this.ups[L] = { composed, steps: done.steps };
       this.states.push(done.state);
       let hit = this.distinct.findIndex((x) => sameState(x, done.state));
@@ -352,22 +335,25 @@ export class DepokedLevels {
 
 const stacks = new Map<string, DepokedLevels>();
 
-/** The one stack of depoked levels of a combination. */
-export function depokedLevels(rule: readonly number[], combo: string): DepokedLevels {
-  const key = `${rule.join('')}|${combo}`;
+/** Drop every combination's shared stack and full metatiles (`depokedLevels`, `depokeSteps`): for a sweep over many combinations. */
+export function forgetStacks(): void { stacks.clear(); families.clear(); }
+
+/** The one stack of depoked levels of a combination, for each reduction. */
+export function depokedLevels(rule: readonly number[], combo: string, opts: ReduceOptions = {}): DepokedLevels {
+  const key = `${rule.join('')}|${combo}|${reduceKey(opts)}`;
   let d = stacks.get(key);
-  if (!d) stacks.set(key, (d = new DepokedLevels(rule, combo)));
+  if (!d) stacks.set(key, (d = new DepokedLevels(rule, combo, opts)));
   return d;
 }
 
 /** The full metatiles of a combination, for depoking them directly (`depokeSteps`, `depokedLines`). */
-interface Family { readonly raw: State[]; readonly direct: Map<number, WholeStep[]> }
+interface Family { readonly raw: State[]; readonly direct: Map<number, WholeStep[]>; readonly opts: ReduceOptions }
 const families = new Map<string, Family>();
 
-function family(rule: readonly number[], combo: string): Family {
-  const key = `${rule.join('')}|${combo}`;
+function family(rule: readonly number[], combo: string, opts: ReduceOptions = {}): Family {
+  const key = `${rule.join('')}|${combo}|${reduceKey(opts)}`;
   let f = families.get(key);
-  if (!f) families.set(key, (f = { raw: [baseState([...rule], [...combo].map(Number))], direct: new Map() }));
+  if (!f) families.set(key, (f = { raw: [baseState([...rule], [...combo].map(Number))], direct: new Map(), opts }));
   return f;
 }
 
@@ -378,7 +364,7 @@ function rawState(f: Family, level: number): State {
 
 function directSteps(f: Family, level: number): WholeStep[] {
   let s = f.direct.get(level);
-  if (!s) f.direct.set(level, (s = depokeAll(rawState(f, level)).steps));
+  if (!s) f.direct.set(level, (s = reduceAll(rawState(f, level), f.opts).steps));
   return s;
 }
 
@@ -388,8 +374,8 @@ function directSteps(f: Family, level: number): WholeStep[] {
  * positions refer to the state of the iteration before it (the full
  * metatile for the first).
  */
-export function depokeSteps(rule: readonly number[], combo: string, level: number, type: HexType): DepokeIteration[] {
-  return directSteps(family(rule, combo), level).map((s) => s.types[type]);
+export function depokeSteps(rule: readonly number[], combo: string, level: number, type: HexType, opts: ReduceOptions = {}): DepokeIteration[] {
+  return directSteps(family(rule, combo, opts), level).map((s) => s.types[type]);
 }
 
 /**
@@ -400,8 +386,8 @@ export function depokeSteps(rule: readonly number[], combo: string, level: numbe
  * turns given up between children at every level below, so it is less than
  * the `chords` of `depokeSteps`, which counts every tile inside the type.
  */
-export function depokedState(rule: readonly number[], combo: string, level: number): State {
-  return depokedLevels(rule, combo).state(level);
+export function depokedState(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): State {
+  return depokedLevels(rule, combo, opts).state(level);
 }
 
 /**
@@ -409,8 +395,8 @@ export function depokedState(rule: readonly number[], combo: string, level: numb
  * depoked metatiles: what is left to remove once the children are depoked.
  * Empty at level 0.
  */
-export function depokedBuild(rule: readonly number[], combo: string, level: number): WholeStep[] {
-  return depokedLevels(rule, combo).build(level);
+export function depokedBuild(rule: readonly number[], combo: string, level: number, opts: ReduceOptions = {}): WholeStep[] {
+  return depokedLevels(rule, combo, opts).build(level);
 }
 
 /** Where the lines of a full metatile go in the depoked one. */
@@ -427,8 +413,8 @@ export interface DepokedLines {
 }
 
 /** The map from a type's full level-`level` metatile to its depoked one, composed over the steps of `depokeSteps`. */
-export function depokedLines(rule: readonly number[], combo: string, level: number, type: HexType): DepokedLines {
-  const f = family(rule, combo);
+export function depokedLines(rule: readonly number[], combo: string, level: number, type: HexType, opts: ReduceOptions = {}): DepokedLines {
+  const f = family(rule, combo, opts);
   const steps = directSteps(f, level).map((s) => s.types[type]);
   const n = rawState(f, level)[type].mate.length;
   const into = Int32Array.from({ length: n }, (_, p) => p);

@@ -1587,10 +1587,10 @@ export function ExplorerPage(props: ExplorerPageProps): JSX.Element {
                 </label>
                 <label className="control-row">
                   <span>Pyramid line</span>
-                  {/* Log-scaled, 0.01 to 3 tile edges: the useful widths are all well under one. */}
+                  {/* Log-scaled, 0.01 to 3 tile edges; never thinner than the trail's stroke. */}
                   <input
                     type="range"
-                    aria-label="Width in tile edges of a strand drawn from its pyramid"
+                    aria-label="Width in tile edges of a strand drawn from its pyramid, where wider than the trail"
                     data-testid="trail-width"
                     min={Math.log(0.01)}
                     max={Math.log(3)}

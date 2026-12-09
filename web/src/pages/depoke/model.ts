@@ -12,10 +12,12 @@
  * side and meet inside. A line between the two crossings of a pair (a turn)
  * shrinks onto the side, where the pair was. The crossings left move to
  * their new places along the side. A run that closes on itself shrinks to a
- * point.
+ * point. In a corner step (`corners.ts`) the removed arc shrinks into its
+ * corner's vertex.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import type { GridTile } from '../../components/hierarchy/LevelGrid';
+import type { CornerRemoval } from '../../lib/hierarchy/corners';
 import type { DepokeIteration, DepokePair } from '../../lib/hierarchy/depoke';
 import { sideLine, sidePoint } from '../../lib/hierarchy/metatileDrawing';
 import { linePoint, type LineShape } from '../metaExplorer/curves';
@@ -53,7 +55,87 @@ export function stateAt(r: LevelRun, k: number, T: HexType): Border {
 }
 
 /** The pairs step k takes off a type (positions of `stateAt(r, k, T)`). */
-export const pairsAt = (r: LevelRun, k: number, T: HexType): readonly DepokePair[] => r.steps[T][k]?.removed ?? [];
+export const pairsAt = (r: LevelRun, k: number, T: HexType): readonly DepokePair[] => (k < 0 ? [] : r.steps[T][k]?.removed ?? []);
+
+/**
+ * The corner arcs step k takes off a type (positions of `stateAt(r, k, T)`).
+ * Pages take circles only: every removal is an arc.
+ */
+export function cornersAt(r: LevelRun, k: number, T: HexType): readonly CornerRemoval[] {
+  const out = (k < 0 ? undefined : r.steps[T][k]?.corners) ?? [];
+  for (const c of out) if (c.kind !== 'arc' || c.cases.some((x) => !x.circle)) throw new Error(`${T} corner ${c.corner}: not a circle`);
+  return out;
+}
+
+/** Whether step k of a level is a corner step. */
+export const isCornerAt = (r: LevelRun, k: number): boolean => r.steps[HEX_TYPES[0]][k]?.corners !== undefined;
+
+/**
+ * The page's iterations over every level together. A level's steps are runs
+ * of poke steps and corner steps in turn, pokes first (`reduceWith`). Phase
+ * i of the page is the i-th run of every level, as long as the longest: all
+ * levels take their pokes off, then their corner circles, then pokes again
+ * if a corner step made any.
+ */
+export interface Schedule { readonly phases: readonly { readonly kind: 'poke' | 'corner'; readonly length: number }[]; readonly total: number }
+
+const runLengths = new WeakMap<LevelRun, number[]>();
+
+/** A level's runs of poke steps and corner steps, pokes first (the first run may be empty). */
+function runsOf(r: LevelRun): number[] {
+  let out = runLengths.get(r);
+  if (out) return out;
+  out = [0];
+  let corner = false;
+  for (let k = 0; k < stepCount(r); k++) {
+    if (isCornerAt(r, k) !== corner) { out.push(0); corner = !corner; }
+    out[out.length - 1]++;
+  }
+  runLengths.set(r, out);
+  return out;
+}
+
+export function scheduleOf(runs: Iterable<LevelRun>): Schedule {
+  const lengths: number[] = [];
+  for (const r of runs) runsOf(r).forEach((n, i) => { lengths[i] = Math.max(lengths[i] ?? 0, n); });
+  while (lengths.length && lengths[lengths.length - 1] === 0) lengths.pop();
+  return { phases: lengths.map((length, i) => ({ kind: i % 2 ? 'corner' : 'poke', length })), total: lengths.reduce((a, b) => a + b, 0) };
+}
+
+/** Steps a level has taken after k of the page's iterations. */
+export function localStep(s: Schedule, r: LevelRun, k: number): number {
+  const own = runsOf(r);
+  let base = 0, done = 0;
+  for (let i = 0; i < s.phases.length; i++) {
+    const len = s.phases[i].length, mine = own[i] ?? 0;
+    if (k <= base + len) return done + Math.min(k - base, mine);
+    base += len;
+    done += mine;
+  }
+  return done;
+}
+
+/** The level's step taken by iteration k of the page (from k to k + 1), or null if the level waits then. */
+export function stepTaken(s: Schedule, r: LevelRun, k: number): number | null {
+  const a = localStep(s, r, k);
+  return localStep(s, r, k + 1) > a ? a : null;
+}
+
+/** The kind of iteration k of the page, or null when there is none. */
+export function phaseAt(s: Schedule, k: number): 'poke' | 'corner' | null {
+  let base = 0;
+  for (const p of s.phases) { if (k < base + p.length) return p.kind; base += p.length; }
+  return null;
+}
+
+/** The page's iteration in which a level takes its step j. */
+export function iterationOf(s: Schedule, r: LevelRun, j: number): number {
+  for (let k = 0; k < s.total; k++) if (stepTaken(s, r, k) === j) return k;
+  return s.total;
+}
+
+/** What step k takes off a type, pairs or corner arcs: the lines through them. */
+export const markedAt = (r: LevelRun, k: number, T: HexType): readonly { readonly lines: readonly [number, number] }[] => [...pairsAt(r, k, T), ...cornersAt(r, k, T)];
 
 /** A metatile as the grid draws it, with each line's lower border position. */
 export interface Drawn extends GridTile { readonly lows: readonly number[] }
@@ -91,6 +173,23 @@ function lineOf(b: Border, p: number): LineShape {
   return sideLine(ja, ua, jb, ub);
 }
 
+/** Where a point of the neighbour's own drawing lies when its side jj is glued onto side j: turned, then half a turn about the side's middle. */
+export function across(j: number, jj: number): (x: number, y: number) => [number, number] {
+  const a = ((j - jj) * Math.PI) / 3, c = Math.cos(a), s = Math.sin(a);
+  const p = sidePoint(j, 0), q = sidePoint(j, 1), mx = p[0] + q[0], my = p[1] + q[1];
+  return (x, y) => [mx - (c * x - s * y), my - (s * x + c * y)];
+}
+
+/** Corner c of the hexagon: where side c ends and side c + 1 starts. */
+export const cornerPoint = (c: number): [number, number] => sidePoint(c, 1);
+
+/** The line through border position p, as path data. */
+export function linePath(b: Border, p: number): string {
+  const xy: number[] = [];
+  sample(lineOf(b, p), 0, 1, xy);
+  return pathOf([xy]);
+}
+
 /** Points of a curve from parameter s0 to s1, x and y each. */
 function sample(l: LineShape, s0: number, s1: number, out: number[]): void {
   const pt = [0, 0];
@@ -103,6 +202,8 @@ export interface Tween {
   readonly to: readonly number[][];
   /** Per line: whether the step changes it (joined, or taken off). */
   readonly moved: readonly boolean[];
+  /** Per line: its lower border position in the metatile before the step. */
+  readonly lows: readonly number[];
 }
 
 /** One step of one type, from the metatile `before` to `it.state`. */
@@ -110,6 +211,12 @@ export function tween(before: Border, it: DepokeIteration): Tween {
   const after = it.state, o = offsetsOf(before.perEdge);
   const partner = new Map<number, number>();
   for (const r of it.removed) { const p = o[r.edge] + r.i; partner.set(p, p + 1); partner.set(p + 1, p); }
+  // a corner arc: both its crossings, and the corner it shrinks into
+  const vertex = new Map<number, [number, number]>();
+  for (const r of it.corners ?? []) {
+    partner.set(r.at[0], r.at[1]); partner.set(r.at[1], r.at[0]);
+    vertex.set(r.at[0], cornerPoint(r.corner)); vertex.set(r.at[1], cornerPoint(r.corner));
+  }
   // where a crossing taken off goes: the middle of its gap among the crossings left
   const gone = (p: number): [number, number] => {
     const [j] = place(before, p);
@@ -118,7 +225,7 @@ export function tween(before: Border, it: DepokeIteration): Tween {
     return sidePoint(j, (left + 0.5) / (after.perEdge[j] + 1));
   };
   const seen = new Set<number>();
-  const from: number[][] = [], to: number[][] = [], moved: boolean[] = [];
+  const from: number[][] = [], to: number[][] = [], moved: boolean[] = [], lows: number[] = [];
   for (let d = 0; d < after.mate.length; d++) {
     const e = after.mate[d];
     if (!(e > d)) continue;
@@ -137,7 +244,7 @@ export function tween(before: Border, it: DepokeIteration): Tween {
       const f: number[] = [], t: number[] = [];
       sample(sideLine(ja, ua, jb, ub), 0, 1, f);
       sample(big, k / run.length, (k + 1) / run.length, t);
-      from.push(f); to.push(t); moved.push(run.length > 1);
+      from.push(f); to.push(t); moved.push(run.length > 1); lows.push(Math.min(x, y));
     });
   }
   for (let p = 0; p < before.mate.length; p++) {
@@ -146,7 +253,11 @@ export function tween(before: Border, it: DepokeIteration): Tween {
     const f: number[] = [];
     sample(lineOf(before, p), 0, 1, f);
     let t: number[];
-    if (it.into[p] === -1) {
+    const corner = vertex.get(p);
+    if (corner) {
+      // a corner arc: into the corner's vertex
+      t = f.map((_, i) => corner[i % 2]);
+    } else if (it.into[p] === -1) {
       // a turn taken off: onto the side, where its pair was
       const a = gone(p), b = gone(q);
       t = f.map((_, i) => { const k = Math.floor(i / 2) / (POINTS - 1); return i % 2 ? a[1] + (b[1] - a[1]) * k : a[0] + (b[0] - a[0]) * k; });
@@ -156,9 +267,9 @@ export function tween(before: Border, it: DepokeIteration): Tween {
       for (let i = 0; i < f.length; i += 2) { cx += f[i]; cy += f[i + 1]; }
       t = f.map((_, i) => (i % 2 ? cy : cx) / POINTS);
     }
-    from.push(f); to.push(t); moved.push(true);
+    from.push(f); to.push(t); moved.push(true); lows.push(p);
   }
-  return { from, to, moved };
+  return { from, to, moved, lows };
 }
 
 /** SVG path data of points (y up), each list one polyline. */
@@ -187,7 +298,7 @@ export function crossingsAt(r: LevelRun, k: number): number {
 }
 
 /** The lines through the pairs, by line index of `drawnOf`. */
-export function linesThrough(b: Border, pairs: readonly DepokePair[]): Set<number> {
+export function linesThrough(b: Border, pairs: readonly { readonly lines: readonly [number, number] }[]): Set<number> {
   const d = drawnOf(b), index = new Map(d.lows.map((low, i) => [low, i])), out = new Set<number>();
   for (const r of pairs) for (const low of r.lines) { const i = index.get(low); if (i !== undefined) out.add(i); }
   return out;

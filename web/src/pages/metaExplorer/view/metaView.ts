@@ -19,6 +19,7 @@
  * at every level, so this goes on through level switches. Zooming stays
  * with the wheel; a pointer held down pauses both the walk and the pan.
  */
+import { STABLE, stepsAt, type DepokeStep } from '../depokeStep';
 import type { ChainSpec } from '../address';
 import type { TrailStatus } from '../follow';
 import type { Camera, Pt } from '../scene';
@@ -114,8 +115,14 @@ export interface MetaHook {
   readonly plain: boolean;
   /** Lines are drawn as straight segments. */
   readonly straight: boolean;
-  /** Each supertile is drawn from the stable metatiles. */
+  /** Each supertile is drawn from the depoked metatiles. */
   readonly depoke: boolean;
+  /** With `depoke`: the corner circles are off too. */
+  readonly corners: boolean;
+  /** How far: `DepokeStep`. */
+  readonly depokeStep: DepokeStep;
+  /** The phase of every frame of a step of depoking drawn on the board so far. */
+  readonly stepPhases: readonly number[];
   readonly camera: Camera | null;
   /** The angle, in radians, the camera's frame is drawn at: screen = turn · (point − camera) · scale. */
   readonly turn: number;
@@ -195,6 +202,11 @@ export class MetaView {
   private plain = false;
   private straight = false;
   private depoke = false;
+  private corners = false;
+  private depokeStep: DepokeStep = STABLE;
+  /** A step of depoking being drawn on the board: asked for, then played from `start` once the view is on `level`. */
+  private stepping: { id: number; level: number; back: boolean; ready: boolean; start: number } | null = null;
+  private stepId = 0;
   /** Plain zoom: how much larger than its own size the picture is drawn, and what the wheel has asked for. */
   private zoom = 1;
   private zoomWant = 1;
@@ -335,7 +347,7 @@ export class MetaView {
     this.renderer.clear();
     this.home = place?.focus.open ?? 0;
     this.level = this.home; this.wantBase = this.home; this.wheel = 0; this.offset = { x: 0, y: 0 }; this.zoom = 1; this.zoomWant = 1;
-    this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null;
+    this.working = 0; this.tracks.clear(); this.ready.clear(); this.pending = null; this.incoming = null; this.glide = null; this.stepping = null;
     this.drops = 0; this.droppedAt.clear();
     this.anchor = 0; this.asked = 0; this.sent = null; this.roots = 0; this.error = null;
     this.builds = {}; this.cached = []; this.camera = null;
@@ -349,7 +361,7 @@ export class MetaView {
     w.onmessage = (e: MessageEvent<FromWorker>) => { if (this.worker === w) this.onMessage(e.data); };
     w.onerror = (e) => { this.error = e.message || 'the worker failed'; this.invalidate(); };
     this.worker = w;
-    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
+    this.send({ type: 'init', rule, combo, unit: this.unit, depoke: this.depoke, corners: this.corners, ...(place ? { chain: place.chain, focus: place.focus } : {}) });
     if (this.line) this.send({ type: 'light', line: this.line });
     this.invalidate();
   }
@@ -375,12 +387,38 @@ export class MetaView {
     this.invalidate();
   }
 
-  /** Each supertile drawn from the stable metatiles (`depoked.ts`), or the raw ones. The meshes are built again; the camera stays. */
-  setDepoke(on: boolean): void {
+  /** Each supertile drawn from the depoked metatiles (`depoked.ts`: stable, or part way), or the raw ones. The meshes are built again; the camera stays. */
+  setDepoke(on: boolean, at: DepokeStep = STABLE, corners = false): void {
     this.depoke = on;
+    this.corners = corners;
+    this.depokeStep = at;
     this.sent = null;
     this.invalidate();
   }
+
+  /**
+   * Go to another iteration of depoking, one step either way, drawn as the
+   * step (`MetaEngine.stepOverlay`): the view glides to the nearest whole
+   * level, then on its supertiles the lines at each pair taken off slide
+   * together and join, and the turns given up shrink onto their side
+   * (played backwards for a step back). Then the meshes of the new
+   * iteration are drawn.
+   */
+  stepDepoke(to: DepokeStep, ms: number): void {
+    const from = this.depokeStep;
+    if (!this.depoke || !this.renderer || this.plain) { this.setDepoke(this.depoke, to, this.corners); return; }
+    const back = to.iteration < from.iteration;
+    const level = Math.round(this.glide ? this.glide.to : this.level);
+    if (this.stepping) this.renderer.setStep(this.stepping.level, null);
+    this.stepping = { id: ++this.stepId, level, back, ready: false, start: -1 };
+    this.stepMs = ms;
+    this.send({ type: 'stepOverlay', id: this.stepping.id, level, at: back ? to : from, waits: stepsAt(from, level) === stepsAt(to, level) });
+    if (Math.abs(this.level - level) > 1e-9) this.zoomTo(level);
+    this.setDepoke(true, to, this.corners);
+  }
+  private stepMs = 900;
+  /** The phases of the steps drawn, for the tests (`MetaHook.stepPhases`). */
+  private stepPhases: number[] = [];
 
   setPlain(on: boolean): void {
     this.plain = on;
@@ -525,6 +563,11 @@ export class MetaView {
         this.placeAsked = null;
         this.onPlace?.({ level: asked.level, width: asked.width, height: asked.height, unit: asked.unit, view: m.view, trace: m.trace });
       }
+    } else if (m.type === 'stepOverlay') {
+      if (this.stepping && m.id === this.stepping.id && this.renderer) {
+        this.renderer.setStep(m.level, m.verts);
+        this.stepping.ready = true;
+      }
     } else if (m.type === 'trail') {
       this.takeTrail(m);
     } else if (m.type === 'lit') {
@@ -586,7 +629,7 @@ export class MetaView {
     if (now && !next) {
       if (inc.asked !== L) {
         inc.asked = L;
-        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
+        this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep, corners: this.corners });
       }
       return;
     }
@@ -840,6 +883,22 @@ export class MetaView {
     }
     // the one end of the zoom: level 0
     if (this.want < 0) { this.setWant(0); this.glide = null; }
+    // a step of depoking plays once the glide to its level is over; a zoom away from that level ends it
+    let stepPhase: number | null = null;
+    const st = this.stepping;
+    if (st) {
+      if (!this.glide && Math.abs(this.want - st.level) < 1e-6) this.setWant(st.level);
+      if (st.ready && !this.glide && this.level === st.level) {
+        if (st.start < 0) st.start = now;
+        const k = Math.min(1, (now - st.start) / this.stepMs);
+        stepPhase = st.back ? 1 - k : k;
+        this.stepPhases.push(stepPhase);
+        if (k >= 1) { this.renderer.setStep(st.level, null); this.stepping = null; stepPhase = null; }
+      } else if (st.start >= 0 || (!this.glide && Math.abs(this.want - st.level) > 1e-6)) {
+        this.renderer.setStep(st.level, null);
+        this.stepping = null;
+      }
+    }
     // only a reset holds the camera: an anchor asked for and not yet answered does not
     const held = this.pending?.reset === true;
     if (this.incoming) this.adopt();
@@ -876,7 +935,7 @@ export class MetaView {
     // the worker reads the view from its own anchor: none is sent while the two differ
     if (this.camera && !this.pending && !this.incoming) this.view(L, this.camera);
     this.vertexCount = this.camera && this.ready.has(L)
-      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed', mark: this.trail.mark } : null })
+      ? this.renderer.draw({ level: L, t, x: this.camera.x, y: this.camera.y, turn: track!.turn, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: this.edges, look: this.look, trail: this.trail ? { tau: this.trail.tau, closed: this.trail.status === 'closed', mark: this.trail.mark } : null, step: stepPhase })
       : this.renderer.draw({ level: -1, t: 0, x: 0, y: 0, turn: 0, scale, width: this.width, height: this.height, dpr: Math.min(2, window.devicePixelRatio || 1), edges: false, look: this.look });
     const moved = this.level !== before || this.glide !== null || zoomed;
     if (moved && this.moving) { this.frames.push(now - this.lastFrame); if (this.frames.length > 2000) this.frames.shift(); }
@@ -885,7 +944,7 @@ export class MetaView {
     this.lastFrame = now;
     this.askPlace();
     this.emit(waiting);
-    if (following || this.glide || (this.want !== this.level && !waiting && !held) || (this.zoomWant !== this.zoom && !held)) this.invalidate();
+    if (following || this.glide || this.stepping || (this.want !== this.level && !waiting && !held) || (this.zoomWant !== this.zoom && !held)) this.invalidate();
   }
 
   /** Tell the worker what is in view when the level, the size or the place has changed enough. */
@@ -893,7 +952,7 @@ export class MetaView {
     const s = this.sent;
     if (s && s.L === L && s.w === this.width && s.h === this.height && s.anchor === this.anchor && Math.abs(Math.log(this.size / s.size)) < 0.05 && Math.hypot(c.x - s.x, c.y - s.y) < SCALE) return;
     this.sent = { L, x: c.x, y: c.y, w: this.width, h: this.height, anchor: this.anchor, size: this.size };
-    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke });
+    this.send({ type: 'view', seq: ++this.seq, level: this.level, offset: this.offset, width: this.width, height: this.height, unit: this.size, plain: this.plain, straight: this.straight, depoke: this.depoke, depokeStep: this.depokeStep, corners: this.corners });
   }
 
   private emit(waiting = false): void {
@@ -952,6 +1011,9 @@ export class MetaView {
       get plain() { return view.plain; },
       get straight() { return view.straight; },
       get depoke() { return view.depoke; },
+      get corners() { return view.corners; },
+      get depokeStep() { return view.depokeStep; },
+      get stepPhases() { return view.stepPhases; },
       get camera() { return view.camera; },
       get turn() { return view.tracks.get(Math.floor(view.level))?.turn ?? 0; },
       get level() { return Math.floor(view.level); },
