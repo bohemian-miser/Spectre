@@ -19,7 +19,8 @@
 import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
-import { drawShapes, galleryOf, type ComboGallery } from '../src/pages/circuitsGallery/gallery';
+import { drawShapes, galleryOf, nearShapes, withRefs, type ComboGallery } from '../src/pages/circuitsGallery/gallery';
+import { shapeGroups } from '../src/pages/circuitsGallery/groups';
 import type { AttractorIndex, Inventory } from '../src/pages/attractors/data';
 import { turnLetters } from '../src/pages/families/kinds';
 
@@ -84,7 +85,11 @@ for (const a of index.attractors) {
   const mine = JSON.stringify(g.classes.map((c) => [c.step, c.kind, c.type, c.where]));
   const theirs = JSON.stringify(inv.classes.map((c) => [c.step, c.kind, c.type, c.where]));
   if (mine !== theirs) throw new Error(`#${a.n} ${pick}: classes differ from the inventory`);
-  const shapes = drawShapes(g, { maxLevel: MAX_LEVEL });
+  const shapes = withRefs(g, drawShapes(g, { maxLevel: MAX_LEVEL }));
+  const near = nearShapes(shapes);
+  const first = [...new Set(g.classes.map((c) => c.counts[0]))];
+  const groups = shapeGroups(first, near);
+  const unref = Object.keys(shapes).filter((n) => !shapes[n].ref);
   const missing = [...new Set(g.classes.flatMap((c) => c.counts.slice(0, 2)).concat(g.oneOffs.map((o) => o.tiles)))].filter((n) => !shapes[n]);
   // how many shapes share each drawn count, among circuits small enough to compare by word
   const { CircuitShapes } = await import('../src/pages/shapes/circuitShapes');
@@ -96,8 +101,8 @@ for (const a of index.attractors) {
     (words.get(String(b.length)) ?? words.set(String(b.length), new Set()).get(String(b.length))!).add(w);
   }
   const several = [...words].filter(([, s]) => s.size > 1).map(([n, s]) => `${n}: ${s.size} shapes`);
-  console.log(`#${a.n} ${pick}: ${g.classes.length} classes, ${g.oneOffs.length} one-offs, ${g.metatiles.length} metatiles, ${Object.keys(shapes).length} drawings${missing.length ? `, not drawn: ${missing.join(' ')}` : ''}; ${several.length ? several.join(', ') : 'one shape per count'}; ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  out.push({ n: a.n, gallery: { ...g, shapes } });
+  console.log(`#${a.n} ${pick}: ${new Set(groups.values()).size} shapes at the first level (${[...new Set(groups.values())].map((k) => first.filter((n) => groups.get(k === n ? n : n) === k).join('+')).join(', ')}), near ${near.map((x) => `${x[0]}~${x[1]} ${x[2]}`).join(' ')}; no circuit.html line for ${unref.join(' ') || 'none'}; ${g.classes.length} classes, ${g.oneOffs.length} one-offs, ${g.metatiles.length} metatiles, ${Object.keys(shapes).length} drawings${missing.length ? `, not drawn: ${missing.join(' ')}` : ''}; ${several.length ? several.join(', ') : 'one shape per count'}; ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  out.push({ n: a.n, gallery: { ...g, shapes, near } });
 }
 const target = resolve(here, '../public/data/circuits-gallery');
 mkdirSync(target, { recursive: true });

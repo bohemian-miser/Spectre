@@ -282,3 +282,10 @@
     position: static;
   }
 }
+.cg-mini {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+}
