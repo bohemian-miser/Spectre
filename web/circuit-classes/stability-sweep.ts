@@ -10,20 +10,26 @@
  * below (`commutes`) up to the repeat level + 2, while the full metatiles
  * have at most `--full` crossings (1,000,000); with `--commute-every M` only
  * every M-th combination is checked that way, and every combination that
- * does not repeat. Those combinations are also rebuilt with the moves in
- * the other order (`otherOrderDiffers`, `order`: the first level that
- * differs, or null). `--sample M` takes every M-th combination only.
+ * does not repeat. Every combination's levels are also rebuilt from below
+ * in the other order of moves and one move at a time (`guards`: the first
+ * level that differs, or null). `--sample M` takes every M-th combination
+ * only.
  *
  * Writes one JSON line per combination to
  * `circuit-classes/data/stability/<rule>/<shard>.jsonl` as each is done:
- * the outcome, L0 and p, per level [crossings, corner-loops, corner circles
- * taken off, circuits, tile counts as {count: circuits}], the catalogue
- * size, the line fates [always, never, depends] and how far the
- * commutation was checked (`commute`, −1 when not, and `failed`).
+ * the outcome, L0 and p, per level [crossings, corner-loops, kept circles,
+ * facing turns, corner circles taken off, circuits, tile counts as
+ * {count: circuits}], the catalogue size and its `verify`, the line fates
+ * [always, never, depends, depends reaching a growing cycle], whether the
+ * fates graph has [a growing cycle, one without hops], how far the
+ * commutation was checked (`commute`, −1 when not, and `failed`), and the
+ * guards [other order, one at a time, circles first] to `guardsTo`.
  */
 import { mkdirSync, writeFileSync, appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { commutes, otherOrderDiffers, stability } from '../src/lib/hierarchy/stability';
+import { forgetStacks } from '../src/lib/hierarchy/depoke';
+import { commutes, guards, stability } from '../src/lib/hierarchy/stability';
+import { forgetCounts } from '../src/lib/hierarchy/tileCount';
 import { combosOf } from '../src/pages/foundations/liveAnalysis';
 
 const argv = process.argv.slice(2).filter((a) => a !== '--');
@@ -54,24 +60,27 @@ combos.forEach((combo, ci) => {
   if (ci % shards !== shard || ci % sample !== 0) return;
   const s = stability(rule, combo, { maxLevel: K, maxCrossings });
   let commute = { to: -1, failed: null as number | null };
-  let order: number | null = null, checked = false;
   const top = s.start === null ? K : s.start + s.period! + 2;
-  if (s.outcome !== 'stable' || (ci / sample) % commuteEvery === 0) {
-    checked = true;
-    commute = commutes(rule, combo, top, full);
-    order = otherOrderDiffers(rule, combo, s.levels.length - 1);
-  }
+  if (s.outcome !== 'stable' || (ci / sample) % commuteEvery === 0) commute = commutes(rule, combo, top, full);
+  const g = guards(rule, combo, s.levels.length - 1);
   const levels = s.levels.map((l) => {
     const tiles: Record<string, number> = {};
     for (const t of l.tiles) tiles[t ?? 'null'] = (tiles[t ?? 'null'] ?? 0) + 1;
-    return [l.crossings, l.cornerLoops, l.circles, l.circuits, tiles];
+    return [l.crossings, l.cornerLoops, l.keptCircles, l.facingTurns, l.circles, l.circuits, tiles];
   });
   const f = s.fates;
-  appendFileSync(file, `${JSON.stringify({ combo, outcome: s.outcome, start: s.start, period: s.period, stop: s.stop, levels, catalogue: s.catalogue, fates: f && [f.always, f.never, f.depends], commute: commute.to, failed: commute.failed, ...(checked ? { order } : {}) })}\n`);
+  appendFileSync(file, `${JSON.stringify({
+    combo, outcome: s.outcome, start: s.start, period: s.period, stop: s.stop, levels, catalogue: s.catalogue,
+    fates: f && [f.always, f.never, f.depends, f.dependsGrowing], cycles: s.cycles && [s.cycles.growing, s.cycles.hopFree], verify: s.verify,
+    commute: commute.to, failed: commute.failed, guards: [g.order, g.single, g.circlesFirst], guardsTo: s.levels.length - 1,
+  })}\n`);
+  forgetStacks();
+  forgetCounts();
   const key = s.outcome === 'stable' ? `stable L0=${s.start} p=${s.period}` : `${s.outcome} (${s.stop})`;
   tally[key] = (tally[key] ?? 0) + 1;
   if (commute.failed !== null) console.log(`${combo}: commutation fails at level ${commute.failed}`);
-  if (order !== null) console.log(`${combo}: the other order of moves differs at level ${order}`);
+  if (g.order !== null || g.single !== null || g.circlesFirst !== null) console.log(`${combo}: another order of moves differs (${JSON.stringify(g)})`);
+  if (s.verify === 'fail') console.log(`${combo}: the catalogue does not verify`);
   if (++done % 500 === 0) console.log(`${done} done, ${((Date.now() - t0) / done).toFixed(1)} ms each`);
 });
 console.log(`${rule} shard ${shard}/${shards}: ${done} combinations in ${((Date.now() - t0) / 1000).toFixed(0)} s`);

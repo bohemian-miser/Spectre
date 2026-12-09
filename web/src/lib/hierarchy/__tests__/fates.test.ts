@@ -4,6 +4,7 @@ import { Borders } from '../borders';
 import { linesOf } from '../climb';
 import { depokedState } from '../depoke';
 import { Fates, type Fate } from '../fates';
+import { tilesAt } from '../catalogue';
 import { Climb, type Step } from '../graph';
 
 /** Rule 128 combinations: no circuits at all; circuits at level 1 only; circuits every level; circuits at alternate counts. */
@@ -122,5 +123,46 @@ describe('the combinations above between them show every fate', () => {
       for (const T of HEX_TYPES) for (const low of linesOf(borders, 0, T)) seen.add(fates.fate(0, T, low).kind);
     }
     expect([...seen].sort()).toEqual(['always', 'depends', 'never']);
+  });
+});
+
+describe('carried and growing edges (FORMAL.md, Gap 6)', () => {
+  const CASES = [
+    { rule: [2, 5, 8], combo: '001010110' },
+    { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' },
+  ];
+
+  it.each(CASES)('$combo: a carried edge keeps the line\'s tiles, a growing edge adds some', ({ rule, combo }) => {
+    const borders = new Borders(rule, combo, { depoked: true, corners: 'circles' });
+    for (let l = 1; !borders.repeat(); l++) borders.state(l);
+    const fates = Fates.of(borders)!;
+    let carried = 0, growing = 0;
+    for (const e of fates.edges()) {
+      if (!e.to) continue;
+      const a = tilesAt(borders, e.level)[e.type][e.low], b = tilesAt(borders, e.level + 1)[e.to.type][e.to.low];
+      if (e.growing) { growing++; expect(b).toBeGreaterThan(a); } else { carried++; expect(e.hops).toBe(0); expect(b).toBe(a); }
+    }
+    expect(carried).toBeGreaterThan(0);
+    expect(growing).toBeGreaterThan(0);
+  });
+
+  it('023468 · 110000001 and 01234568 · 400420040 have a growing cycle without hops, so infinite strands', () => {
+    for (const [rule, combo] of [[[0, 2, 3, 4, 6, 8], '110000001'], [[0, 1, 2, 3, 4, 5, 6, 8], '400420040']] as const) {
+      const borders = new Borders(rule, combo, { depoked: true, corners: 'circles' });
+      for (let l = 1; !borders.repeat(); l++) borders.state(l);
+      expect(Fates.of(borders)!.cycles()).toEqual({ growing: true, hopFree: true });
+    }
+  });
+
+  it('a depends line is marked growing exactly when a non-closing path from it reaches a cycle with a growing edge', () => {
+    const borders = new Borders([0, 2, 3, 4, 6, 8], '110000001', { depoked: true, corners: 'circles' });
+    for (let l = 1; !borders.repeat(); l++) borders.state(l);
+    const fates = Fates.of(borders)!;
+    const r = borders.repeat()!;
+    for (let level = r.start; level < r.start + r.length; level++) for (const T of HEX_TYPES) for (const low of linesOf(borders, level, T)) {
+      const f = fates.fate(level, T, low);
+      // FORMAL.md: every escape cycle of this combination has a growing edge
+      if (f.kind === 'depends') expect(f.growing).toBe(true);
+    }
   });
 });

@@ -335,6 +335,9 @@ export class DepokedLevels {
 
 const stacks = new Map<string, DepokedLevels>();
 
+/** Drop every combination's shared stack and full metatiles (`depokedLevels`, `depokeSteps`): for a sweep over many combinations. */
+export function forgetStacks(): void { stacks.clear(); families.clear(); }
+
 /** The one stack of depoked levels of a combination, for each reduction. */
 export function depokedLevels(rule: readonly number[], combo: string, opts: ReduceOptions = {}): DepokedLevels {
   const key = `${rule.join('')}|${combo}|${reduceKey(opts)}`;

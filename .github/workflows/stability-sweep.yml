@@ -160,7 +160,7 @@ jobs:
           {
             echo '## Stability sweep'
             echo '```'
-            grep -h "commutation fails\|other order" logs/*.log || true
+            grep -h "commutation fails\|differs\|does not verify" logs/*.log || true
             node node_modules/.bin/vite-node circuit-classes/stability-index.ts
             du -ab public/data/stability
             echo '```'
