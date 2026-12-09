@@ -54,8 +54,8 @@ describe('the committed chunks of 01234568', () => {
       const { chunk, at } = chunkOf(r.combo, summary.counts);
       if (!views.has(chunk)) views.set(chunk, new DataView(await unpackBytes(new Uint8Array(readFileSync(resolve(dir, `01234568/${chunk}.bin.gz`))).buffer)));
       const x = unpackRecord(views.get(chunk)!, at * RECORD);
-      expect([x.L0, x.p, x.crossings, x.cornerLoops, x.catalogue, x.verify, x.always, x.never, x.depends, x.dependsGrowing, x.infinite, x.commute, x.levels])
-        .toEqual([r.L0, r.p, r.crossings, r.cornerLoops, r.catalogue, r.verify, r.always, r.never, r.depends, r.dependsGrowing, r.infinite, r.commute, r.levels]);
+      expect([x.L0, x.p, x.crossings, x.catalogue, x.verify, x.always, x.never, x.depends, x.dependsGrowing, x.infinite, x.commute, x.levels])
+        .toEqual([r.L0, r.p, r.crossings, r.catalogue, r.verify, r.always, r.never, r.depends, r.dependsGrowing, r.infinite, r.commute, r.levels]);
       expect(x.failed).toBe(r.checks !== '');
     }
   });

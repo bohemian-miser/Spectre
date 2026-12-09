@@ -165,10 +165,9 @@ export default function ProofPage(): JSX.Element {
           <Clip got={got} name="across" t0={t0} label="A circuit closing across an edge" link={{ page: 'depoke.html', q: L258, text: 'Meta (depoke)' }} caption={(f) => `Across an edge, turn against turn: ${f.type}.${f.edge} and ${f.other}. 258 · 001010110, level 2.`} />
           <Clip got={got} name="vertex" t0={t0} label="A circuit closing round a vertex" link={{ page: 'depoke.html', q: `${L258}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `Round a vertex: ${f.config}. 258 · 001010110, level 1.`} />
         </div>
-        <p className="pf-lead">Two that stay in the reduced metatiles.</p>
+        <p className="pf-lead">One that stays in the reduced metatiles.</p>
         <div className="pf-grid3">
           <Clip got={got} name="kept" t0={t0} label="A corner circle at only some configurations" link={{ page: 'depoke.html', q: `${L012}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `Closes at ${f.closes}, not at ${f.open}: kept. 01234568 · 400420040, level ${f.level}.`} />
-          <Clip got={got} name="corner-loop" t0={t0} label="A corner-loop" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `A corner-loop, ${f.config}: a poke round a vertex. Not a circuit: the strand goes on into the third supertile. 023468 · 110000001, level ${f.level}.`} />
         </div>
       </Section>
 

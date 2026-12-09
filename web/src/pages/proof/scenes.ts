@@ -8,14 +8,14 @@
  *  - `cornerFilm`, `vertexFilm`: a circle round a vertex, in each configuration of its class.
  *  - `commuteFilms`: reduce then build up, against build up then reduce.
  *  - `insideFilm`, `acrossFilm`: a circuit closing inside a supertile, and across an edge.
- *  - `keptFilm`, `cornerLoopFilm`: a circle at only some configurations of its class, and a corner-loop.
+ *  - `keptFilm`: a circle at only some configurations of its class.
  *  - `climbFilm`: a line's way up the hierarchy, link by link.
  *  - `catalogueFilm`: one circle at the levels where the metatiles repeat.
  */
 import { HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
 import type { Link } from '../../lib/hierarchy/climb';
-import { cornerArcs, cornerClasses, configName, rings, type CornerCase, type VertexConfig } from '../../lib/hierarchy/corners';
+import { cornerArcs, cornerClasses, configName, type CornerCase, type VertexConfig } from '../../lib/hierarchy/corners';
 import { depokeSteps, depokedBuild, depokedLevels, depokedState, type DepokeIteration, type ReduceOptions } from '../../lib/hierarchy/depoke';
 import { inspectEdge } from '../../lib/hierarchy/edgeInspect';
 import { Fates } from '../../lib/hierarchy/fates';
@@ -287,20 +287,6 @@ export function keptFilm(c: Combo, top = 8): Film & { level: number; closes: str
     }
   }
   throw new Error(`${name(c)}: every class closes at all of its configurations or none, to level ${top}`);
-}
-
-/** A poke round a vertex: two of the three metatiles have the arc and the third goes round through them. */
-export function cornerLoopFilm(c: Combo, top = 6): (Film & { level: number; config: string }) | null {
-  for (let level = 0; level <= top; level++) {
-    const s = depokedState(c.rule, c.combo, level, { corners: 'circles' });
-    for (const r of rings(s, { joins: true })) for (const cs of r.cases) {
-      if (cs.arcs.filter(Boolean).length !== 2) continue;
-      const states = cs.config.map((y) => s[y.type]), lines = caseLines(states, cs);
-      const shots = vertexShots(states, cs.config, (i, low) => (lines[i].has(low) ? (cs.arcs[i] ? 'lit' : 'lit2') : null), `${configName(cs.config)}: two arcs, the third goes round them`, 1800);
-      return { shots: framed(shots), level, config: configName(cs.config) };
-    }
-  }
-  return null;
 }
 
 // ---- 4. commutation ---------------------------------------------------------------
