@@ -27,21 +27,21 @@ const label = (n: number): string => `#${n}${NAME[n] ? ` (${NAME[n]})` : ''}`;
 /** Levels the page builds the renormalisation to for a typed combination. */
 const MAX_LEVEL = 8;
 
-type Sort = 'cycle' | 'tiles' | 'level';
+type Sort = 'largest' | 'cycle' | 'tiles' | 'level';
 
 interface View { a: string; rule: string; sort: Sort; up: boolean; oneOffs: boolean; q: string }
 
 function readView(): View {
   const q = new URLSearchParams(window.location.search);
   const sort = q.get('sort');
-  return { a: q.get('a') ?? 'all', rule: q.get('rule') ?? 'all', sort: sort === 'tiles' || sort === 'level' ? sort : 'cycle', up: q.get('up') === '1', oneOffs: q.get('oneoffs') === '1', q: q.get('q') ?? '' };
+  return { a: q.get('a') ?? 'all', rule: q.get('rule') ?? 'all', sort: sort === 'tiles' || sort === 'level' || sort === 'cycle' ? sort : 'largest', up: q.get('up') === '1', oneOffs: q.get('oneoffs') === '1', q: q.get('q') ?? '' };
 }
 
 function writeView(v: View): void {
   const q = new URLSearchParams();
   if (v.a !== 'all') q.set('a', v.a);
   if (v.rule !== 'all') q.set('rule', v.rule);
-  if (v.sort !== 'cycle') q.set('sort', v.sort);
+  if (v.sort !== 'largest') q.set('sort', v.sort);
   if (v.up) q.set('up', '1');
   if (v.oneOffs) q.set('oneoffs', '1');
   if (v.q) q.set('q', v.q);
@@ -73,10 +73,34 @@ function itemsOf(n: number, g: ComboGallery, j: number, oneOffs: boolean): Item[
 
 const cmpBig = (a: string, b: string): number => { const x = BigInt(a), y = BigInt(b); return x < y ? -1 : x > y ? 1 : 0; };
 
-function sorted(items: Item[], sort: Sort): Item[] {
-  if (sort === 'cycle') return items;
-  return [...items].sort((a, b) => (sort === 'tiles' ? cmpBig(a.tiles, b.tiles) || a.level - b.level : a.level - b.level || cmpBig(a.tiles, b.tiles)));
+/** Classes of one attractor drawn as one shape: the same tile count gives the same drawing (one per count, `gallery.ts`), and a one-off is never grouped with a class. */
+interface Card {
+  readonly key: string;
+  readonly n: number;
+  readonly tiles: string;
+  readonly oneOff: boolean;
+  /** In cycle order. */
+  readonly items: readonly Item[];
+  readonly level: number;
 }
+
+function cardsOf(items: readonly Item[], shapes: Readonly<Record<string, Shape>>): Card[] {
+  const by = new Map<string, Item[]>();
+  for (const it of items) {
+    // the drawing is the shape compared; an undrawn count keeps its classes together by count alone
+    const key = `${it.oneOff ? 'o' : 'c'}|${it.tiles}|${shapes[it.tiles] ? 'drawn' : 'undrawn'}`;
+    (by.get(key) ?? by.set(key, []).get(key)!).push(it);
+  }
+  return [...by.values()].map((its) => ({ key: its[0].key, n: its[0].n, tiles: its[0].tiles, oneOff: its[0].oneOff, items: its, level: Math.min(...its.map((x) => x.level)) }));
+}
+
+function sorted(cards: Card[], sort: Sort): Card[] {
+  if (sort === 'cycle') return cards;
+  if (sort === 'largest') return [...cards].sort((a, b) => cmpBig(b.tiles, a.tiles) || a.items.length - b.items.length || a.level - b.level);
+  return [...cards].sort((a, b) => (sort === 'tiles' ? cmpBig(a.tiles, b.tiles) || a.level - b.level : a.level - b.level || cmpBig(a.tiles, b.tiles)));
+}
+
+const kindsOf = (items: readonly Item[]): string => [...new Set(items.map((x) => KIND[x.kind]))].join(', ');
 
 /** Children rendered once the box comes near the screen. */
 function Lazy(props: { children: () => JSX.Element; size: number; className?: string }): JSX.Element {
@@ -93,25 +117,44 @@ function Lazy(props: { children: () => JSX.Element; size: number; className?: st
   return <div ref={ref} className={props.className} style={{ minWidth: props.size, minHeight: props.size }}>{seen ? props.children() : null}</div>;
 }
 
-function Tile(props: { item: Item; g: ComboGallery; shapes: Readonly<Record<string, Shape>>; missing: string; onOpen: () => void }): JSX.Element {
-  const { item, g } = props;
+function Members(props: { items: readonly Item[] }): JSX.Element {
   return (
-    <button type="button" className={`cg-tile${item.oneOff ? ' is-oneoff' : ''}`} onClick={props.onOpen} data-testid="cg-tile" data-n={item.n} data-tiles={item.tiles} data-level={item.level} data-kind={item.kind} data-oneoff={item.oneOff ? 1 : 0}>
-      <Lazy size={84}>{() => <CircuitDrawing shape={props.shapes[item.tiles]} size={84} missing={props.missing} />}</Lazy>
-      <span className="cg-text">
-        <span className="cg-head"><strong>{big(item.tiles)}</strong> tiles</span>
-        <span>level {item.level} · {label(item.n)}</span>
-        <span className="cg-muted">{KIND[item.kind]}</span>
-        <span className="cg-muted cg-where">{item.where || item.type}</span>
-        <span className="cg-muted">{item.growth === null ? 'once' : `×${item.growth.toFixed(4)} a level`}</span>
-        <span className={`cg-tag${item.oneOff ? ' is-oneoff' : ''}`}>{item.oneOff ? 'one-off' : `harmonic, every ${g.p === 1 ? 'level' : `${g.p} levels`}`}</span>
-      </span>
-      <Lazy size={52} className="cg-form-box">{() => <FormDrawing form={item.form} metatiles={g.metatiles} size={52} />}</Lazy>
-    </button>
+    <ul className="cg-members" data-testid="cg-members">
+      {props.items.map((x) => <li key={x.key}><span className="mono">{x.where || x.type}</span> <span className="cg-muted">{KIND[x.kind]}, level {x.level}</span></li>)}
+    </ul>
   );
 }
 
-function Big(props: { item: Item; g: ComboGallery; shapes: Readonly<Record<string, Shape>>; missing: string; up: boolean; onStep: (up: boolean) => void; onClose: () => void }): JSX.Element {
+function Tile(props: { card: Card; g: ComboGallery; shapes: Readonly<Record<string, Shape>>; missing: string; onOpen: () => void }): JSX.Element {
+  const { card, g } = props;
+  const item = card.items[0], copies = card.items.length;
+  const [listed, setListed] = useState(false);
+  const levels = [...new Set(card.items.map((x) => x.level))].sort((a, b) => a - b);
+  return (
+    <article className={`cg-tile${card.oneOff ? ' is-oneoff' : ''}`} data-testid="cg-tile" data-n={card.n} data-tiles={card.tiles} data-level={card.level} data-copies={copies} data-oneoff={card.oneOff ? 1 : 0}>
+      <button type="button" className="cg-open" onClick={props.onOpen} data-testid="cg-open">
+        <Lazy size={84}>{() => <CircuitDrawing shape={props.shapes[card.tiles]} size={84} missing={props.missing} />}</Lazy>
+        <span className="cg-text">
+          <span className="cg-head"><strong>{big(card.tiles)}</strong> tiles{copies > 1 && <b className="cg-copies" data-testid="cg-copies"> ×{copies}</b>}</span>
+          <span>level {levels.join(', ')} · {label(card.n)}</span>
+          <span className="cg-muted">{kindsOf(card.items)}</span>
+          {copies === 1 && <span className="cg-muted cg-where">{item.where || item.type}</span>}
+          <span className="cg-muted">{item.growth === null ? 'once' : `×${item.growth.toFixed(4)} a level`}</span>
+          <span className={`cg-tag${card.oneOff ? ' is-oneoff' : ''}`}>{card.oneOff ? 'one-off' : `harmonic, every ${g.p === 1 ? 'level' : `${g.p} levels`}`}</span>
+        </span>
+        <Lazy size={52} className="cg-form-box">{() => <FormDrawing form={item.form} metatiles={g.metatiles} size={52} />}</Lazy>
+      </button>
+      {copies > 1 && (
+        <>
+          <button type="button" className="cg-list" aria-expanded={listed} onClick={() => setListed((x) => !x)} data-testid="cg-list">{listed ? 'Hide' : 'List'} the {copies} {card.oneOff ? 'one-offs' : 'classes'}</button>
+          {listed && <Members items={card.items} />}
+        </>
+      )}
+    </article>
+  );
+}
+
+function Big(props: { item: Item; members: readonly Item[]; g: ComboGallery; shapes: Readonly<Record<string, Shape>>; missing: string; up: boolean; onStep: (up: boolean) => void; onClose: () => void }): JSX.Element {
   const { item, g } = props;
   const base = import.meta.env.BASE_URL;
   const shape = props.shapes[item.tiles];
@@ -140,7 +183,7 @@ function Big(props: { item: Item; g: ComboGallery; shapes: Readonly<Record<strin
     <div className="cg-overlay" onClick={props.onClose} data-testid="cg-big-overlay">
       <div className="cg-big" role="dialog" aria-modal="true" aria-label={`${big(item.tiles)} tiles`} tabIndex={-1} ref={ref} onClick={(e) => e.stopPropagation()} data-testid="cg-big" data-tiles={item.tiles} data-level={item.level}>
         <header className="cg-big-head">
-          <h2>{big(item.tiles)} tiles <span className="cg-muted">level {item.level} · {label(item.n)} · {g.rule}·{g.combo}</span></h2>
+          <h2>{big(item.tiles)} tiles{props.members.length > 1 ? ` ×${props.members.length}` : ''} <span className="cg-muted">level {item.level} · {label(item.n)} · {g.rule}·{g.combo}</span></h2>
           <button type="button" className="cg-close" onClick={props.onClose} aria-label="Close" data-testid="cg-close">×</button>
         </header>
         {cls && (
@@ -154,7 +197,9 @@ function Big(props: { item: Item; g: ComboGallery; shapes: Readonly<Record<strin
           <FormDrawing form={item.form} metatiles={g.metatiles} size={Math.min(260, size)} frame="all" />
         </div>
         <dl className="cg-facts">
-          <div><dt>Kind</dt><dd>{KIND[item.kind]}{item.where ? ` · ${item.where}` : ` · ${item.type}`}</dd></div>
+          {props.members.length > 1
+            ? <div><dt>Classes</dt><dd><Members items={props.members} /></dd></div>
+            : <div><dt>Kind</dt><dd>{KIND[item.kind]}{item.where ? ` · ${item.where}` : ` · ${item.type}`}</dd></div>}
           {cls ? <div><dt>Closes</dt><dd>from state {cls.step} of the cycle, at levels {cls.first}, {cls.first + g.p}, {cls.first + 2 * g.p}, …</dd></div> : <div><dt>Closes</dt><dd>once, at level {item.level}, before the cycle (L0 {g.start})</dd></div>}
           {cls && <div><dt>Tiles</dt><dd>{cls.counts.map(big).join(' → ')} → …</dd></div>}
           {item.growth !== null && <div><dt>Growth</dt><dd>×{item.growth.toFixed(4)} a level</dd></div>}
@@ -258,12 +303,16 @@ export default function CircuitsGalleryPage(): JSX.Element {
         const g = own ?? file.attractors.find((x) => x.n === a.n)?.gallery ?? null;
         const shapes = own ? custom!.shapes : g?.shapes ?? {};
         const missing = own && !custom!.done ? 'drawing…' : own ? `above level ${custom!.level}` : '';
-        return { a, g, own: !!own, shapes, missing, items: g ? sorted(itemsOf(a.n, g, j, view.oneOffs), view.sort) : [] };
+        const items = g ? itemsOf(a.n, g, j, view.oneOffs) : [];
+        return { a, g, own: !!own, shapes, missing, items, cards: sorted(cardsOf(items, shapes), view.sort) };
       });
   }, [index, file, view, custom, customN, j]);
-  const shown = sections.reduce((s, x) => s + x.items.length, 0);
-  const openItem = open ? sections.flatMap((s) => s.items.map((it) => ({ it, s }))).find((x) => x.it.key === open.key) : undefined;
-  // the open item at the level asked for in the big view
+  const classes = sections.reduce((s, x) => s + x.items.filter((it) => !it.oneOff).length, 0);
+  const oneOffs = sections.reduce((s, x) => s + x.items.filter((it) => it.oneOff).length, 0);
+  const cardCount = sections.reduce((s, x) => s + x.cards.length, 0);
+  const openCard = open ? sections.flatMap((s) => s.cards.map((c) => ({ c, s }))).find((x) => x.c.key === open.key) : undefined;
+  const openItem = openCard && { it: openCard.c.items[0], s: openCard.s };
+  // the open card at the level asked for in the big view
   const bigItem = openItem && open && !openItem.it.oneOff && open.up !== view.up ? itemsOf(openItem.it.n, openItem.s.g!, open.up ? 1 : 0, false)[openItem.it.index] : openItem?.it;
 
   return (
@@ -292,8 +341,9 @@ export default function CircuitsGalleryPage(): JSX.Element {
             </label>
             <label>Sort{' '}
               <select value={view.sort} onChange={(e) => set({ sort: e.target.value as Sort })} data-testid="cg-sort">
+                <option value="largest">largest first</option>
                 <option value="cycle">cycle order</option>
-                <option value="tiles">tiles</option>
+                <option value="tiles">fewest tiles first</option>
                 <option value="level">closing level</option>
               </select>
             </label>
@@ -306,31 +356,32 @@ export default function CircuitsGalleryPage(): JSX.Element {
               <input type="search" value={view.q} onChange={(e) => set({ q: e.target.value })} placeholder="023468·000100000" size={20} data-testid="cg-combo" />
             </label>
           </div>
-          <p className="cg-status" data-testid="cg-status" data-shown={shown} data-custom={custom ? `${custom.rule}.${custom.combo}` : ''} data-custom-n={customN ?? ''} data-done={custom?.done ? 1 : 0}>
+          <p className="cg-status" data-testid="cg-status" data-classes={classes} data-shapes={cardCount} data-custom={custom ? `${custom.rule}.${custom.combo}` : ''} data-custom-n={customN ?? ''} data-done={custom?.done ? 1 : 0}>
             {note ?? (custom
               ? custom.error ?? (custom.gallery
                 ? `${custom.rule}·${custom.combo} falls into ${customN === null ? 'an attractor not in the sweep' : label(customN)}, L0 ${custom.gallery.L0}. ${custom.done ? `Drawn from the renormalisation to level ${custom.level}.` : `Drawing, level ${custom.level} of ${MAX_LEVEL}…`}`
                 : `Working out ${custom.rule}·${custom.combo}…`)
-              : view.oneOffs ? `${nf(shown)} tiles, one-offs included` : `${nf(shown)} circuit classes`)}
+              : `${nf(classes)} circuit classes${oneOffs ? ` and ${nf(oneOffs)} one-offs` : ''} · ${nf(cardCount)} shapes`)}
           </p>
-          {sections.map(({ a, g, own, shapes, missing, items }) => (
-            <section key={a.n} className="cg-section" id={`a${a.n}`} data-testid="cg-section" data-n={a.n} data-tiles={items.length} data-combo={g ? `${g.rule}.${g.combo}` : ''}>
+          {sections.map(({ a, g, own, shapes, missing, items, cards }) => (
+            <section key={a.n} className="cg-section" id={`a${a.n}`} data-testid="cg-section" data-n={a.n} data-classes={items.length} data-shapes={cards.length} data-combo={g ? `${g.rule}.${g.combo}` : ''}>
               <header className="cg-section-head">
                 <h2>{label(a.n)}</h2>
                 <span>period {a.p}</span>
                 <span>{nf(a.total)} combinations</span>
+                {g && <span data-testid="cg-section-count">{items.length} {items.length === 1 ? 'circuit' : 'circuits'}, {cards.length} {cards.length === 1 ? 'shape' : 'shapes'}</span>}
                 <span className="cg-feeds" data-testid="cg-feeds">{Object.entries(a.rules).map(([r, t]) => <span key={r}><span className="mono">{r}</span> {nf(t.n)}</span>)}</span>
                 {g ? <span className="cg-muted">{own ? 'typed' : 'drawn from'} <span className="mono">{g.rule}·{g.combo}</span>, L0 {g.L0}</span> : <span className="cg-muted">no circuits close in this cycle</span>}
                 <a href={`${base}attractors.html#a${a.n}`}>Attractors</a>
               </header>
               {g && (
                 <div className="cg-grid">
-                  {items.map((it) => <Tile key={it.key} item={it} g={g} shapes={shapes} missing={missing} onOpen={() => setOpen({ key: it.key, up: view.up })} />)}
+                  {cards.map((c) => <Tile key={c.key} card={c} g={g} shapes={shapes} missing={missing} onOpen={() => setOpen({ key: c.key, up: view.up })} />)}
                 </div>
               )}
             </section>
           ))}
-          {openItem && bigItem && <Big item={bigItem} g={openItem.s.g!} shapes={openItem.s.shapes} missing={openItem.s.missing} up={!!open?.up} onStep={(up) => setOpen((o) => (o ? { ...o, up } : o))} onClose={() => setOpen(null)} />}
+          {openItem && bigItem && <Big item={bigItem} members={openCard!.c.items} g={openItem.s.g!} shapes={openItem.s.shapes} missing={openItem.s.missing} up={!!open?.up} onStep={(up) => setOpen((o) => (o ? { ...o, up } : o))} onClose={() => setOpen(null)} />}
         </>
       )}
     </div>

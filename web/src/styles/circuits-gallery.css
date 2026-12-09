@@ -92,22 +92,54 @@
 }
 .cg-tile {
   display: grid;
-  grid-template-columns: 84px minmax(0, 1fr) 52px;
-  gap: 8px;
+  gap: 4px;
   padding: 8px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
+  font-size: 12px;
+  min-width: 0;
+  align-content: start;
+}
+.cg-tile:hover,
+.cg-tile:focus-within {
+  border-color: var(--accent);
+}
+.cg-open {
+  display: grid;
+  grid-template-columns: 84px minmax(0, 1fr) 52px;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
   text-align: left;
   cursor: pointer;
   min-width: 0;
 }
-.cg-tile:hover,
-.cg-tile:focus-visible {
-  border-color: var(--accent);
+.cg-copies {
+  color: var(--cg-circuit);
+}
+.cg-list {
+  justify-self: start;
+  font: inherit;
+  font-size: 11px;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel-2);
+  color: var(--text);
+  cursor: pointer;
+}
+.cg-members {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 1px;
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }
 .cg-tile.is-oneoff {
   border-style: dashed;
