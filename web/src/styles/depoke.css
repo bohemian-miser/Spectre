@@ -81,3 +81,4 @@
 .dp-circle__line { margin: 0; }
 .dp-circle__configs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .dp-circle__open { opacity: 0.75; font-size: 0.9em; overflow-wrap: anywhere; }
+.dp-circle__head b { display: inline-flex; align-items: center; gap: 4px; }

@@ -249,8 +249,8 @@ export default function DepokePage(): JSX.Element {
   const [built, setBuilt] = useState(FIRST_LEVELS);
   /** The iteration asked for; Infinity is stable, however many levels come in. */
   const [wantIter, setIter] = useState(0);
-  /** The corner arc tapped, and which of the circles it closes is lit. */
-  const [circle, setCircle] = useState<{ readonly tapped: TappedArc; readonly shown: number } | null>(null);
+  /** The corner arc tapped, which of the circles it closes is lit, and the level's run and step it was tapped at. */
+  const [tappedCircle, setCircle] = useState<{ readonly tapped: TappedArc; readonly shown: number; readonly run: LevelRun; readonly k: number } | null>(null);
   const [morph, setMorph] = useState<Morph | null>(null);
   const [now, setNow] = useState(0);
   const [size, setSize] = useState(110);
@@ -371,6 +371,8 @@ export default function DepokePage(): JSX.Element {
   const at = (r: LevelRun): number => localStep(sched, r, iter);
   const nextOf = (r: LevelRun): number => stepTaken(sched, r, iter) ?? -1;
   useEffect(() => { setCircle(null); }, [runs, iter]);
+  // the circle tapped holds positions of the metatiles it was tapped in: none once they are not the ones shown
+  const circle = tappedCircle && runs.get(tappedCircle.tapped.level) === tappedCircle.run && at(tappedCircle.run) === tappedCircle.k ? tappedCircle : null;
   const shownCircle = circle ? circle.tapped.at.filter((x) => x.arcs)[circle.shown]?.arcs ?? null : null;
   /** The arcs of the circle lit that lie in cell (T, l), or the tapped arc alone if it closes no circle; null for none. */
   const circleAt = (T: string, l: number): readonly CircleArc[] | null => {
@@ -384,7 +386,7 @@ export default function DepokePage(): JSX.Element {
     if (!corners || morph || !r) return false;
     const k = at(r), pos = drawnOf(stateAt(r, k, T)).lows[line];
     const t = pos === undefined ? null : tapArc(r, l, k, T, pos);
-    setCircle(t ? { tapped: t, shown: 0 } : null);
+    setCircle(t ? { tapped: t, shown: 0, run: r, k } : null);
     return t !== null;
   };
   /** Set when a tap on a cell picked a corner arc, so that the same tap does not open the cell. */

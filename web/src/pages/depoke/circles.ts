@@ -123,5 +123,5 @@ function lineTilesAt(rule: readonly number[], combo: string, opts: ReduceOptions
 /** Tiles of a circle: its three arcs' counts after `k` of the level's steps; null where a count depends on what lies across. */
 export function circleTiles(rule: readonly number[], combo: string, opts: ReduceOptions, level: number, r: LevelRun, k: number, arcs: readonly CircleArc[]): bigint | null {
   const t = lineTilesAt(rule, combo, opts, level, r, Math.min(k, stepCount(r)));
-  return arcs.reduce<bigint | null>((a, x) => PARTIAL.add(a, t[x.type][x.p]), 0n);
+  return arcs.reduce<bigint | null>((a, x) => PARTIAL.add(a, t[x.type][x.p] ?? null), 0n);
 }

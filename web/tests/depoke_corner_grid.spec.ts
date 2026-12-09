@@ -136,5 +136,10 @@ test('tapping a corner arc lights its circle in the three metatiles round the ve
     expect(circles).toContain(tiles);
   }
   expect(found, 'a marked arc whose circle is in three cells').toBe(true);
+  // the circle belongs to the iteration it was tapped at: Run to stable drops it
+  await page.getByTestId('dp-stable').click();
+  await expect(iter).toHaveAttribute('data-stable', 'yes');
+  await expect(page.getByTestId('dp-circle')).toHaveCount(0);
+  await expect(page.locator('[data-testid="dp-circle-arc"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
