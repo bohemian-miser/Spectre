@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { HEX_TYPES } from '../src/core';
 import { depokeSteps, depokedState } from '../src/lib/hierarchy/depoke';
 import { depokedCircuits } from '../src/lib/hierarchy/tileCount';
+import { sameBorder } from '../src/pages/period/period';
 
 /**
  * Meta (depoke) with corner circles removed, on 023468 · 110000001: the
@@ -84,9 +85,10 @@ test('the iterations: pokes on every level, then corner circles, to the library\
   await expect(iter).toHaveAttribute('data-iter', String(total));
   await expect(head(page, 4)).toHaveAttribute('data-crossings', '60');
   await expect(head(page, 3)).toHaveAttribute('data-crossings', '52');
-  // the levels repeat with period 2 from level 3: level 5's metatiles are level 3's
+  // the levels repeat with period 2 from level 3: level 5's metatiles are level 3's, and the cell says which earlier one it equals
   for (const T of HEX_TYPES) {
-    await expect(page.locator(`[data-testid="lg-cell"][data-type="${T}"][data-level="5"] .lg-caption`)).toContainText('L3');
+    expect(sameBorder(depokedState(RULE, COMBO, 5, C)[T], depokedState(RULE, COMBO, 3, C)[T])).toBe(true);
+    await expect(page.locator(`[data-testid="lg-cell"][data-type="${T}"][data-level="5"] .lg-caption`)).toHaveText(/^same as .*L[13]$/);
   }
   expect(errors).toEqual([]);
 });
@@ -132,7 +134,6 @@ test('tapping a corner arc lights its circle in the three metatiles round the ve
     const tiles = BigInt((await info.getAttribute('data-tiles'))!);
     const circles = [0, 1, 2, 3, 4].flatMap((l) => depokedCircuits(RULE, COMBO, l, C).filter((x) => x.kind === 'corners').map((x) => x.tiles));
     expect(circles).toContain(tiles);
-    await page.getByTestId('dp-grid').screenshot({ path: 'out/corner-grid-circle.png', timeout: LONG });
   }
   expect(found, 'a marked arc whose circle is in three cells').toBe(true);
   expect(errors).toEqual([]);
