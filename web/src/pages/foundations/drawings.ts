@@ -10,7 +10,7 @@
  * (`drawings.worker.ts`) with a main-thread fallback.
  */
 import { closingGroups, buildShapes, type Group } from './foundations';
-import type { CircuitShapes } from '../shapes/circuitShapes';
+import type { BornCircuit, CircuitShapes } from '../shapes/circuitShapes';
 
 export interface DrawJob {
   readonly subset: readonly number[];
@@ -41,12 +41,13 @@ export const BUDGET = 900;
 
 let last: { key: string; cs: CircuitShapes; groups: Group[] } | null = null;
 
-function coarseWithin(cs: CircuitShapes, g: Group): { pts: { x: number; y: number }[]; tiles: number[] } {
+/** A circuit as at most `budget` points (`CircuitShapes.coarse`), the runs longer the more points it would take. */
+export function coarseWithin(cs: CircuitShapes, c: BornCircuit, budget = BUDGET): { pts: { x: number; y: number }[]; tiles: number[] } {
   let share = SHARE;
-  let out = cs.coarse(g.rep, share);
-  while (out.pts.length > BUDGET) {
-    share *= Math.max(1.2, Math.sqrt(out.pts.length / BUDGET));
-    out = cs.coarse(g.rep, share);
+  let out = cs.coarse(c, share);
+  while (out.pts.length > budget) {
+    share *= Math.max(1.2, Math.sqrt(out.pts.length / budget));
+    out = cs.coarse(c, share);
   }
   return out;
 }
@@ -64,7 +65,7 @@ export function drawCircuits(job: DrawJob): Drawing[] {
     const g = groups[w.place];
     if (!g || g.level !== w.level || g.length !== w.length || (w.family !== undefined && g.family !== w.family))
       throw new Error(`place ${w.place} of ${job.combo} is not the ${w.length}-tile circuit at level ${w.level}`);
-    const { pts, tiles } = coarseWithin(cs, g);
+    const { pts, tiles } = coarseWithin(cs, g.rep);
     const xy = new Float64Array(2 * pts.length);
     pts.forEach((p, i) => { xy[2 * i] = p.x; xy[2 * i + 1] = p.y; });
     const first = cs.firstTile(g.rep);

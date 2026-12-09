@@ -72,6 +72,7 @@ function Card({ a, inv, rules, open }: { a: Attractor; inv: Inventory | undefine
         <div className="at-controls">
           <label><input type="checkbox" checked={byFate} onChange={(e) => setByFate(e.target.checked)} data-testid="at-by-fate" /> colour lines by fate</label>
           {byFate && <span className="at-legend"><span className="at-key is-always">closes on every chain</span> <span className="at-key is-never">closes on no chain</span> <span className="at-key">depends</span></span>}
+          {inv && inv.classes.length > 0 && <a href={`${import.meta.env.BASE_URL}circuits-gallery.html#a${a.n}`} data-testid="at-gallery">Its {inv.classes.length} circuits drawn</a>}
         </div>
         <LevelGrid
           testid="at-grid"
@@ -271,6 +272,7 @@ export default function AttractorsPage(): JSX.Element {
       <header className="bu-head">
         <h1>Attractors</h1>
         <a href={`${base}stability.html`}>Stability</a>
+        <a href={`${base}circuits-gallery.html`}>Circuits gallery</a>
       </header>
       {error && <p className="bu-error">{error}</p>}
       {!index && !error && <p>Loading…</p>}
