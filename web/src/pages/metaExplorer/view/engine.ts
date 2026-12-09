@@ -747,23 +747,38 @@ export class MetaEngine {
    * two parts of a depoked line, the turn shrinks to the point where the
    * two meet, so that the line stays one curve while its parts close up;
    * where the joined run is itself a turn given up later, to where that one
-   * goes, and so on. Turns that end on a run the joins close go to its point
-   * and fade with it. A turn whose supertile across gave up a turn at the
-   * same pair (the two close on each other) keeps its own place.
+   * goes, and so on; where it is a crossing the supertile across keeps, to
+   * that crossing, so a turn shrinks into the line it is joined to even when
+   * the two supertiles keep different crossings of the side. Turns that end
+   * on a run the joins close go to its point and fade with it. A turn whose
+   * supertile across gave up a turn at the same pair (the two close on each
+   * other) keeps its own place.
    */
   turnTargets(L: number, node: Node): Map<number, TurnTarget> {
     const out = new Map<number, TurnTarget>();
     const d = this.local(L, node.type).depoked;
     if (!d) return out;
     for (const [index, start] of d.turns) {
-      const g = this.landing(L, node, start);
+      const g = this.turnLanding(L, node, start, new Set());
       if (g) out.set(index, g);
     }
     return out;
   }
 
+  /**
+   * Where a turn given up at the pair of composed crossing s goes at t = 1: where either crossing of the pair lands across
+   * its side, s's first. `seen` holds the turns already on the way, so that turns given up at overlapping pairs on the two
+   * sides, which land in each other, go on to the line one of them is joined to, or keep their places if none is.
+   */
+  private turnLanding(L: number, node: Node, s: number, seen: Set<string>): TurnTarget | null {
+    const key = `${nodeKey(node)}|${s}`;
+    if (seen.has(key)) return null;
+    seen.add(key);
+    return this.landing(L, node, s, seen) ?? this.landing(L, node, this.depokedLevels().above(L, node.type).partner[s], seen);
+  }
+
   /** Where the crossing taken off at composed position x of a placed supertile is at t = 1, as the supertile across draws it, in this one's frame. */
-  private landing(L: number, node: Node, x: number): TurnTarget | null {
+  private landing(L: number, node: Node, x: number, seen: Set<string>): TurnTarget | null {
     const composed = this.depokedLevels().composed(L);
     const here = composed[node.type].perEdge, o = offsetsOf(here);
     let j = 0;
@@ -775,11 +790,9 @@ export class MetaEngine {
     const m = there.meets.get(y);
     if (!m) return null;
     let g: TurnTarget | null;
-    if (m.kind === 'turn') {
-      // that run was given up at a later step than this pair, at another pair: it goes where that one does
-      const s = there.turns.get(m.index)!;
-      g = s === y || this.depokedLevels().above(L, nb.node.type).partner[s] === y ? null : this.landing(L, nb.node, s);
-    } else g = { x: m.x, y: m.y, line: m.kind === 'line' };
+    // that run was given up as a turn itself: it goes where that one does
+    if (m.kind === 'turn') g = this.turnLanding(L, nb.node, there.turns.get(m.index)!, seen);
+    else g = { x: m.x, y: m.y, line: m.kind === 'line' };
     if (!g) return null;
     // the supertile across, in this one's frame: its corner nb.edge + 1 is this one's corner j, its corner nb.edge this one's j + 1
     const a = this.local(L, node.type).depoked!.corners, b = there.corners;
