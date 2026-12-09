@@ -65,16 +65,16 @@ export interface DepokedCluster {
   readonly arcs: ReadonlyMap<number, number>;
   /** By composed crossing taken off where a depoked line joins: that line (index into `follow.strands`) and the parameter of the join on it. */
   readonly joins: ReadonlyMap<number, { readonly index: number; readonly u: number }>;
-  /** By composed crossing taken off: what it is part of at t = 1 (`Meet`). */
+  /** By composed crossing: what it is part of at t = 1 (`Meet`). */
   readonly meets: ReadonlyMap<number, Meet>;
   /** The supertile's corners at t = 1, x, y each. */
   readonly corners: Float64Array;
 }
 
 /**
- * Where a crossing taken off is at t = 1: on a depoked line, where the two
- * lines joined there meet (`line`); in the run that became turn `index` of
- * `follow.loops` (`turn`), which is drawn where the supertile across has it
+ * Where a composed crossing is at t = 1: on a depoked line, where the two
+ * lines joined there meet, or the depoked crossing for one left (`line`);
+ * in the run that became turn `index` of `follow.loops` (`turn`), which is drawn where the supertile across has it
  * (`turnTargets` of `view/engine.ts`); in a corner arc, at its vertex
  * (`corner`); or on a run the joins close, carried by the mesh (`closed`). x, y: the point at t = 1 as drawn by this
  * supertile.
@@ -147,13 +147,13 @@ export function depokeCluster(c: MorphCluster, above: Above, straight: boolean, 
   const arcs = new Map<number, number>();
   const joins = new Map<number, { index: number; u: number }>();
   const meets = new Map<number, Meet>();
-  /** Each crossing taken off along a run just added, with where its part ends at t = 1. */
+  /** Each crossing along a run just added, with where its part ends at t = 1. */
   const meet = (kind: Meet['kind'], index: number, ins: readonly number[], outs: readonly number[], drawn: readonly DepokedLine[]): void => {
     const parts = drawn.slice(drawn.length - ins.length);
     parts.forEach((part, k) => {
       const n = part.to.length / 2;
-      if (above.partner[ins[k]] >= 0) meets.set(ins[k], { kind, index, x: part.to[0], y: part.to[1] });
-      if (above.partner[outs[k]] >= 0) meets.set(outs[k], { kind, index, x: part.to[2 * n - 2], y: part.to[2 * n - 1] });
+      meets.set(ins[k], { kind, index, x: part.to[0], y: part.to[1] });
+      meets.set(outs[k], { kind, index, x: part.to[2 * n - 2], y: part.to[2 * n - 1] });
     });
   };
   /**
