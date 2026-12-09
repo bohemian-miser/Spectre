@@ -63,6 +63,7 @@ export default defineConfig({
         stability: resolve(__dirname, 'stability.html'),
         attractors: resolve(__dirname, 'attractors.html'),
         'circuits-gallery': resolve(__dirname, 'circuits-gallery.html'),
+        'meta-attractor': resolve(__dirname, 'meta-attractor.html'),
         circuit: resolve(__dirname, 'circuit.html'),
         proof: resolve(__dirname, 'proof.html'),
         repeating: resolve(__dirname, 'repeating.html'),
