@@ -25,7 +25,7 @@ import { takeOff } from '../../lib/hierarchy/takeOff';
 import { tileColor } from '../../lib/palette';
 import { linePoint } from '../metaExplorer/curves';
 import { depokedCircuits } from '../../lib/hierarchy/tileCount';
-import { POINTS, across, cornerPoint, drawnOf, offsetsOf, tween } from '../depoke/model';
+import { POINTS, across, cornerPoint, crossingPoint, drawnOf, offsetsOf, tween } from '../depoke/model';
 import { buildCluster, type ClusterSource, type MorphCluster } from '../metaExplorer/cluster';
 import { IDENTITY } from '../metaExplorer/lattice';
 import { INFLATION, clusterShape, handAt } from '../metaExplorer/shape';
@@ -63,7 +63,63 @@ function sliding(items: readonly Item[], from: Map2, to: Map2): Item[] {
 
 const lowAt = (b: Border, p: number): number => Math.min(p, b.mate[p]);
 
-/** One step of a type's reduction as a morph, placed by `f`. Lines in `track` are lit and followed; the rest show the change when `changes`. */
+/**
+ * Where each crossing a step takes off goes on the edge: a pair to the gap it
+ * leaves among the crossings kept, a corner arc's two to the corner.
+ */
+function gapPoints(before: Border, it: DepokeIteration): Map<number, [number, number]> {
+  const o = offsetsOf(before.perEdge), off = new Set<number>(), out = new Map<number, [number, number]>();
+  for (const r of it.removed) off.add(o[r.edge] + r.i).add(o[r.edge] + r.i + 1);
+  for (const r of it.removed) {
+    const p = o[r.edge] + r.i;
+    let left = 0;
+    for (let x = o[r.edge]; x < p; x++) if (!off.has(x)) left++;
+    const g = sidePoint(r.edge, (left + 0.5) / (it.state.perEdge[r.edge] + 1));
+    out.set(p, g).set(p + 1, g);
+  }
+  for (const r of it.corners ?? []) { const g = cornerPoint(r.corner); out.set(r.at[0], g).set(r.at[1], g); }
+  return out;
+}
+
+/**
+ * One step of a type's reduction as a morph in two parts, placed by `f`.
+ * First every end at a crossing taken off slides to where its pair goes on
+ * the edge, and a turn taken off shrinks there; the lines that join then
+ * meet on the edge, where the neighbour's turn ends, so a line never comes
+ * apart. Then the joined lines take their new shape. Lines in `track` are
+ * lit and followed; the rest show the change when `changes`.
+ */
+function stepItems2(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean): { first: Item[]; then: Item[]; track: Set<number>; ended: boolean } {
+  const tw = tween(before, it), gaps = gapPoints(before, it);
+  const ends = [...gaps].map(([p, g]) => ({ at: crossingPoint(before, p), g }));
+  const gapAt = (x: number, y: number): [number, number] | null => ends.find((e) => Math.hypot(e.at[0] - x, e.at[1] - y) < 1e-9)?.g ?? null;
+  const groups = [new Map<string, Item & { from: number[][]; to: number[][] }>(), new Map<string, Item & { from: number[][]; to: number[][] }>()];
+  const put = (k: number, ink: Ink, fade: readonly [number, number] | undefined, a: number[], b: number[]): void => {
+    const key = `${ink}|${fade ?? ''}`;
+    if (!groups[k].has(key)) groups[k].set(key, { ink, ...(fade ? { fade } : {}), from: [], to: [] });
+    const g = groups[k].get(key)!;
+    g.from.push(mapLine(a, f)); g.to.push(mapLine(b, f));
+  };
+  let ended = false;
+  const next = new Set<number>();
+  tw.from.forEach((f0, i) => {
+    const low = tw.lows[i], into = it.into[low], gone = into < 0;
+    if (track.has(low)) { if (gone) ended = true; else next.add(into); }
+    const ink: Ink = track.has(low) ? 'lit' : gone ? 'warn' : changes && tw.moved[i] ? 'lit2' : 'line';
+    let mid: number[];
+    if (gone) mid = tw.to[i];
+    else {
+      const n = f0.length / 2, a = gapAt(f0[0], f0[1]), z = gapAt(f0[f0.length - 2], f0[f0.length - 1]);
+      const da = a ? [a[0] - f0[0], a[1] - f0[1]] : [0, 0], dz = z ? [z[0] - f0[f0.length - 2], z[1] - f0[f0.length - 1]] : [0, 0];
+      mid = f0.map((v, k) => { const w = Math.floor(k / 2) / (n - 1), c = k % 2; return v + da[c] * (1 - w) + dz[c] * w; });
+    }
+    put(0, ink, gone ? [1, 0.6] : undefined, f0, mid);
+    put(1, ink, gone ? [0.6, 0] : undefined, mid, tw.to[i]);
+  });
+  return { first: [...groups[0].values()], then: [...groups[1].values()], track: next, ended };
+}
+
+/** One step of a type's reduction as a morph in one part (`stepItems2` for the step told in two). */
 function stepItems(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean): { items: Item[]; track: Set<number>; ended: boolean } {
   const tw = tween(before, it);
   const groups = new Map<string, { ink: Ink; fade?: readonly [number, number]; from: number[][]; to: number[][] }>();
@@ -84,14 +140,17 @@ function stepItems(before: Border, it: DepokeIteration, f: Map2, track: Readonly
   return { items: [...groups.values()], track: next, ended };
 }
 
-/** The steps of a type's reduction as shots, from `start`, placed by `f`, with an outline. */
+/** The share of a step's time its first part takes. */
+const FIRST = 0.45;
+
+/** The steps of a type's reduction as shots, two to a step, from `start`, placed by `f`, with an outline. */
 function stepShots(start: Border, its: readonly DepokeIteration[], f: Map2, track: ReadonlySet<number>, changes: boolean, ms: number, note?: string): { shots: Omit<Shot, 'box'>[]; end: Border; track: Set<number>; ended: boolean } {
   const shots: Omit<Shot, 'box'>[] = [];
   let cur = start, lit = new Set(track), ended = false;
   for (const it of its) {
     if (it.removed.length === 0 && !(it.corners?.length)) { cur = it.state; continue; }
-    const s = stepItems(cur, it, f, lit, changes);
-    shots.push({ ms, items: [hexItem(f), ...s.items], note });
+    const s = stepItems2(cur, it, f, lit, changes);
+    shots.push({ ms: ms * FIRST, items: [hexItem(f), ...s.first], note }, { ms: ms * (1 - FIRST), items: [hexItem(f), ...s.then], note });
     cur = it.state; lit = s.track; ended ||= s.ended;
   }
   return { shots, end: cur, track: lit, ended };
@@ -292,16 +351,21 @@ export function depokeFilm(pc: PokeCase): Film & { top: number; bottom: number }
   shots.push({ ms: 1100, items: [...tops(false), ...bots(last, 0, false)], stage: 'line up' });
   shots.push({ ms: 500, items: [...tops(true), ...bots(0, 0, true)], stage: 'line up' });
 
-  // pull across: the top turns leave their sides; a turn comes into each bottom side through its edge
+  // pull across: each top turn flips over the edge into the bottom side under it; a bottom side with no top side over it has its turn grow out of the edge
   const topSteps = pc.top.map((x) => pairOff(at(x).b, x.edge, x.i));
   const botSteps = pc.bottom.map((x) => pairOff(at(x).b, x.edge, x.i));
   const turns = pc.bottom.map((x) => turnPoints(x.edge, x.i, at(x).m));
   const ghosts = pc.bottom.map((_, b) => mapLine(turns[b], botMap(b, 0)));
-  const mirror = (xy: readonly number[]): number[] => xy.map((v, k) => (k % 2 ? -v : v));
+  const flat = (xy: readonly number[]): number[] => xy.map((v, k) => (k % 2 ? 0 : v));
   const pull: Item[] = [
-    ...pc.top.flatMap((x, a) => { const f = topMap(a), { b, p } = at(x); return [{ ...hexItem(f), fill: tileColor(x.type) }, ...stepItems(b, topSteps[a], f, new Set([p]), false).items]; }),
+    ...pc.top.flatMap((x, a) => {
+      const f = topMap(a), { b, p } = at(x), items = stepItems(b, topSteps[a], f, new Set([p]), false).items;
+      // a top turn with a bottom side under it is the one that flips, drawn below
+      return [{ ...hexItem(f), fill: tileColor(x.type) }, ...(a < nb ? items.filter((it) => it.ink !== 'lit') : items)];
+    }),
     ...bots(0, 0, true),
-    { ink: 'lit', from: ghosts.map(mirror), to: ghosts },
+    ...pc.top.flatMap((x, a): Item[] => (a < nb ? [{ ink: 'lit', from: [mapLine(turnPoints(x.edge, x.i, at(x).m), topMap(a))], to: [ghosts[a]] }] : [])),
+    ...ghosts.flatMap((g, b): Item[] => (b >= nt ? [{ ink: 'lit', from: [flat(g)], to: [g], fade: [0, 1] }] : [])),
   ];
   shots.push({ ms: 1600, items: pull, stage: 'pull across' });
 
@@ -448,11 +512,13 @@ export function commuteFilms(c: Combo, n: number, opts: ReduceOptions = {}, most
   const left: Omit<Shot, 'box'>[] = [{ ms: 900, items: kids.flatMap((k) => tile(raw.state(n)[k.type], k.f).map(dimHex)), note: `${levelName(n)}, full` }];
   const most2 = Math.max(...kids.map((k) => childSteps[k.type].length));
   for (let s = 0; s < most2; s++) {
-    const items = kids.flatMap((k) => {
+    const parts = kids.map((k) => {
       const st = childSteps[k.type], before = s === 0 ? raw.state(n)[k.type] : st[Math.min(s, st.length) - 1].state;
-      return s < st.length ? [hexItem(k.f, 'hex-dim'), ...stepItems(before, st[s], k.f, new Set(), true).items] : tile(before, k.f).map(dimHex);
+      if (s >= st.length) { const still = tile(before, k.f).map(dimHex); return { first: still, then: still }; }
+      const x = stepItems2(before, st[s], k.f, new Set(), true);
+      return { first: [hexItem(k.f, 'hex-dim'), ...x.first], then: [hexItem(k.f, 'hex-dim'), ...x.then] };
     });
-    left.push({ ms: 1200, items, note: 'reduce' });
+    left.push({ ms: 1200 * FIRST, items: parts.flatMap((x) => x.first), note: 'reduce' }, { ms: 1200 * (1 - FIRST), items: parts.flatMap((x) => x.then), note: 'reduce' });
   }
   for (const k of kids) if (!sameBorder(childSteps[k.type].length ? childSteps[k.type][childSteps[k.type].length - 1].state : raw.state(n)[k.type], reduced[k.type])) throw new Error(`${k.type}: reduced two ways differently`);
   left.push({ ms: 1700, items: morphItems(L.cl, new Set()).items, note: 'build up' });
