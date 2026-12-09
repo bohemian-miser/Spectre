@@ -5,7 +5,7 @@ import { Borders } from '../borders';
 import { catalogue } from '../catalogue';
 import { DepokedLevels, reduceAll } from '../depoke';
 import { depokedCircuits } from '../tileCount';
-import { commutes, stability } from '../stability';
+import { commutes, otherOrderDiffers, stability } from '../stability';
 
 const CIRCLES = { corners: 'circles' } as const;
 
@@ -102,5 +102,11 @@ describe('commutation', () => {
       expect(sameState(reduceAll(full, CIRCLES).state, stack.state(l))).toBe(true);
     }
     expect(commutes('258', combo, 4, 1_000_000)).toEqual({ to: 4, failed: null });
+  });
+});
+
+describe('order of moves', () => {
+  it('taking orbits from the other end of each class gives the same levels', () => {
+    for (const [rule, combo] of [['01234568', '400420040'], ['023468', '110000001'], ['258', '001010110']] as const) expect(otherOrderDiffers(rule, combo, 5)).toBeNull();
   });
 });

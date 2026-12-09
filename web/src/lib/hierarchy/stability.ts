@@ -98,8 +98,8 @@ export function stability(rule: string, combo: string, opts: StabilityOptions): 
       tiles = t.tiles;
       circuits = t.circuits;
     } else {
-      const c = tilesComposed(stack.state(level - 1), tiles!, PARTIAL);
-      const t = tilesThrough(c.state, c.tiles, stack.build(level), PARTIAL);
+      const c = tilesComposed<bigint | null>(stack.state(level - 1), tiles!, PARTIAL);
+      const t = tilesThrough<bigint | null>(c.state, c.tiles, stack.build(level), PARTIAL);
       tiles = t.tiles;
       circuits = [...c.circuits, ...t.circuits];
     }
@@ -145,4 +145,19 @@ export function commutes(rule: string, combo: string, top: number, maxCrossings:
     to = level;
   }
   return { to, failed: null };
+}
+
+/**
+ * Whether each level from 1 to `top` comes out the same when the moves are
+ * made in the other order along each class (`order: 'down'`): a check on
+ * the claim that the reduction does not depend on the order of moves.
+ * Returns the first level that differs, or null.
+ */
+export function otherOrderDiffers(rule: string, combo: string, top: number): number | null {
+  const stack = new DepokedLevels([...rule].map(Number), combo, CIRCLES);
+  for (let level = 1; level <= top; level++) {
+    const down = reduceAll(step(stack.state(level - 1)).state, { ...CIRCLES, order: 'down' }).state;
+    if (!sameState(down, stack.state(level))) return level;
+  }
+  return null;
 }
