@@ -148,6 +148,7 @@ export default function StabilityPage(): JSX.Element {
     <div className="bu-page st-page">
       <header className="bu-head">
         <h1>Stability</h1>
+        <a href={`${base}attractors.html`}>Attractors: the cycles they repeat</a>
       </header>
       {error && <p className="bu-error">{error}</p>}
       {!index && !error && <p>Loading…</p>}

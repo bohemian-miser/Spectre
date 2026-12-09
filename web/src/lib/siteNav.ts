@@ -401,6 +401,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'For every hexagon combination, how many levels its reduced metatiles take to repeat.',
   },
   {
+    id: 'attractors',
+    label: 'Attractors',
+    short: 'Attractors',
+    entry: 'attractors.html',
+    status: 'ready',
+    added: '2026-12-09',
+    blurb: 'The 13 cycles the reduced metatiles of all 1,953,569 hexagon combinations fall into, each drawn with its circuits and line fates; look up any combination.',
+  },
+  {
     id: 'legacy',
     label: 'Legacy p5 app',
     short: 'Legacy',
