@@ -383,6 +383,15 @@ export const SITE_NAV: readonly NavItem[] = Object.freeze([
     blurb: 'Step through taking the pokes out of the metatiles, then see the whole tiling drawn from what is left.',
   },
   {
+    id: 'spectra',
+    label: 'Spectra',
+    short: 'Spectra',
+    entry: 'spectra.html',
+    status: 'ready',
+    added: '2026-12-08',
+    blurb: 'Eigenvalues of the substitution, diffraction of the tiling, and the exact growth rate and dimension of every circuit.',
+  },
+  {
     id: 'proof',
     label: 'Proof',
     short: 'Proof',

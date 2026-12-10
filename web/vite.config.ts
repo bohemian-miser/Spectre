@@ -75,6 +75,7 @@ export default defineConfig({
         breakdowns: resolve(__dirname, 'breakdowns.html'),
         hierarchies: resolve(__dirname, 'hierarchies.html'),
         ancestry: resolve(__dirname, 'ancestry.html'),
+        spectra: resolve(__dirname, 'spectra.html'),
         legacy: resolve(__dirname, 'legacy.html'),
         widgets: resolve(__dirname, 'widgets.html'),
       },
