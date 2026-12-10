@@ -6,7 +6,8 @@
 import { depokedLevels } from '../../lib/hierarchy/depoke';
 import { sameState, type State } from '../period/period';
 import { slowed, type Film } from './film';
-import { acrossFilm, catalogueFilm, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, vertexFilm } from './scenes';
+import { cornerGraph, type CornerGraph } from './cornerGraph';
+import { acrossFilm, catalogueFilm, chainFilm, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, pokeChain, vertexFilm } from './scenes';
 
 export const C258 = { rule: [2, 5, 8], combo: '001010110' };
 export const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -25,6 +26,7 @@ export type Facts = Readonly<Record<string, string | number | boolean | readonly
 export type FromWorker =
   | { readonly type: 'film'; readonly key: string; readonly film: Film; readonly facts: Facts }
   | { readonly type: 'grid'; readonly grid: Grid }
+  | { readonly type: 'cornerGraph'; readonly graph: CornerGraph }
   | { readonly type: 'none'; readonly key: string; readonly message: string }
   | { readonly type: 'error'; readonly key: string; readonly message: string };
 
@@ -38,7 +40,13 @@ const jobs: [string, () => void][] = [
     const sides = (xs: typeof pc.top): string[] => xs.map((x) => `${x.type}.${x.edge}`);
     scope.postMessage({ type: 'film', key: 'depoke', film: f, facts: { rule: pc.combo.rule.join(''), combo: pc.combo.combo, level: pc.level, label: pc.label, top: f.top, bottom: f.bottom, topSides: sides(pc.top), bottomSides: sides(pc.bottom), topPair: pc.top[0].i, bottomPair: pc.bottom[0].i } });
   }],
+  ['depoke-next', () => {
+    const chain = pokeChain(pokeCase([C258, C023, C012, C128], [0, 1, 2])), next = chain[1], f = depokeFilm(next), c = chainFilm(chain);
+    scope.postMessage({ type: 'film', key: 'depoke-next', film: f, facts: { label: next.label, top: next.top.map((x) => x.type), bottom: next.bottom.map((x) => x.type) } });
+    scope.postMessage({ type: 'film', key: 'depoke-chain', film: c, facts: { pokes: c.pokes } });
+  }],
   ['corner', () => { const f = cornerFilm(C023, 2); scope.postMessage({ type: 'film', key: 'corner', film: f, facts: { configs: f.configs } }); }],
+  ['corner-graph', () => { scope.postMessage({ type: 'cornerGraph', graph: cornerGraph(C023.rule, C023.combo, 2) }); }],
   ['commute-depoke', () => {
     const x = commuteFilms(C258, 1);
     scope.postMessage({ type: 'film', key: 'commute-depoke-left', film: slowed(x.left, COMMUTE_SLOW), facts: { type: x.type, equal: x.equal } });

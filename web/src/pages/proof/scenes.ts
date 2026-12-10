@@ -63,94 +63,91 @@ function sliding(items: readonly Item[], from: Map2, to: Map2): Item[] {
 
 const lowAt = (b: Border, p: number): number => Math.min(p, b.mate[p]);
 
+/** One line of a step's morph, placed: its points before and after, and where its ends at crossings taken off go. */
+interface StepLine {
+  ink: Ink;
+  gone: boolean;
+  readonly from: number[];
+  to: number[];
+  /** A turn taken off: its two ends, placed. */
+  readonly turn?: readonly [[number, number], [number, number]];
+  /** The ends of a line at crossings taken off, placed: where each is and where it goes. */
+  readonly ends: readonly { readonly at: [number, number]; readonly to: [number, number]; readonly ink: Ink }[];
+}
+
+/** One step of a type's reduction as lines, placed by `f`. Lines in `track` are lit and followed; the rest show the change when `changes`. */
+function stepLines(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean): { lines: StepLine[]; track: Set<number>; ended: boolean } {
+  const tw = tween(before, it), o = offsetsOf(before.perEdge), off: [number, number][] = [];
+  for (const r of it.removed) off.push(crossingPoint(before, o[r.edge] + r.i), crossingPoint(before, o[r.edge] + r.i + 1));
+  for (const r of it.corners ?? []) off.push(crossingPoint(before, r.at[0]), crossingPoint(before, r.at[1]));
+  const isOff = (x: number, y: number): boolean => off.some((c) => Math.hypot(c[0] - x, c[1] - y) < 1e-9);
+  let ended = false;
+  const next = new Set<number>();
+  const lines = tw.from.map((f0, i): StepLine => {
+    const low = tw.lows[i], into = it.into[low], gone = into < 0, t0 = tw.to[i], n = f0.length;
+    if (track.has(low)) { if (gone) ended = true; else next.add(into); }
+    const ink: Ink = track.has(low) ? 'lit' : gone ? 'warn' : changes && tw.moved[i] ? 'lit2' : 'line';
+    const ends: StepLine['ends'][number][] = [];
+    if (!gone) for (const [k, j] of [[0, 0], [n - 2, t0.length - 2]]) if (isOff(f0[k], f0[k + 1])) ends.push({ at: f(f0[k], f0[k + 1]), to: f(t0[j], t0[j + 1]), ink });
+    return { ink, gone, from: mapLine(f0, f), to: mapLine(t0, f), ends, ...(into === -1 ? { turn: [f(f0[0], f0[1]), f(f0[n - 2], f0[n - 1])] as [[number, number], [number, number]] } : {}) };
+  });
+  return { lines, track: next, ended };
+}
+
 /**
- * Where each crossing a step takes off goes on the edge: a pair to the gap it
- * leaves among the crossings kept, a corner arc's two to the corner.
+ * Lines of several metatiles' steps side by side, made to stay one line as
+ * they join. A turn taken off one metatile, whose two ends lie on the ends
+ * of lines in its neighbour that the step joins, shrinks into the point
+ * where those lines meet. Two joined ends with no such turn drawn (its
+ * metatile is not shown) are bridged along the edge, the bridge shrinking
+ * into the same point.
  */
-function gapPoints(before: Border, it: DepokeIteration): Map<number, [number, number]> {
-  const o = offsetsOf(before.perEdge), off = new Set<number>(), out = new Map<number, [number, number]>();
-  for (const r of it.removed) off.add(o[r.edge] + r.i).add(o[r.edge] + r.i + 1);
-  for (const r of it.removed) {
-    const p = o[r.edge] + r.i;
-    let left = 0;
-    for (let x = o[r.edge]; x < p; x++) if (!off.has(x)) left++;
-    const g = sidePoint(r.edge, (left + 0.5) / (it.state.perEdge[r.edge] + 1));
-    out.set(p, g).set(p + 1, g);
+function joinAcross(lines: StepLine[]): void {
+  const near = (p: readonly number[], q: readonly number[]): boolean => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
+  const ends = lines.flatMap((l) => l.ends), used = new Set<StepLine['ends'][number]>();
+  const segment = (a: readonly number[], z: readonly number[]): number[] => { const out: number[] = []; for (let k = 0; k < POINTS; k++) { const t = k / (POINTS - 1); out.push(a[0] + (z[0] - a[0]) * t, a[1] + (z[1] - a[1]) * t); } return out; };
+  for (const l of lines) {
+    if (!l.turn) continue;
+    const a = ends.find((e) => near(e.at, l.turn![0])), z = ends.find((e) => near(e.at, l.turn![1]));
+    if (!a || !z) continue;
+    used.add(a).add(z);
+    l.to = segment(a.to, z.to); l.gone = false; l.ink = a.ink;
   }
-  for (const r of it.corners ?? []) { const g = cornerPoint(r.corner); out.set(r.at[0], g).set(r.at[1], g); }
-  return out;
+  const free = ends.filter((e) => !used.has(e));
+  for (const [k, a] of free.entries()) {
+    const z = free.slice(k + 1).find((e) => !used.has(e) && near(e.to, a.to));
+    if (!z || used.has(a)) continue;
+    used.add(a).add(z);
+    lines.push({ ink: a.ink, gone: false, from: segment(a.at, z.at), to: segment(a.to, z.to), ends: [] });
+  }
 }
 
-/**
- * One step of a type's reduction as a morph in two parts, placed by `f`.
- * First every end at a crossing taken off slides to where its pair goes on
- * the edge, and a turn taken off shrinks there; the lines that join then
- * meet on the edge, where the neighbour's turn ends, so a line never comes
- * apart. Then the joined lines take their new shape. Lines in `track` are
- * lit and followed; the rest show the change when `changes`.
- */
-function stepItems2(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean): { first: Item[]; then: Item[]; track: Set<number>; ended: boolean } {
-  const tw = tween(before, it), gaps = gapPoints(before, it);
-  const ends = [...gaps].map(([p, g]) => ({ at: crossingPoint(before, p), g }));
-  const gapAt = (x: number, y: number): [number, number] | null => ends.find((e) => Math.hypot(e.at[0] - x, e.at[1] - y) < 1e-9)?.g ?? null;
-  const groups = [new Map<string, Item & { from: number[][]; to: number[][] }>(), new Map<string, Item & { from: number[][]; to: number[][] }>()];
-  const put = (k: number, ink: Ink, fade: readonly [number, number] | undefined, a: number[], b: number[]): void => {
-    const key = `${ink}|${fade ?? ''}`;
-    if (!groups[k].has(key)) groups[k].set(key, { ink, ...(fade ? { fade } : {}), from: [], to: [] });
-    const g = groups[k].get(key)!;
-    g.from.push(mapLine(a, f)); g.to.push(mapLine(b, f));
-  };
-  let ended = false;
-  const next = new Set<number>();
-  tw.from.forEach((f0, i) => {
-    const low = tw.lows[i], into = it.into[low], gone = into < 0;
-    if (track.has(low)) { if (gone) ended = true; else next.add(into); }
-    const ink: Ink = track.has(low) ? 'lit' : gone ? 'warn' : changes && tw.moved[i] ? 'lit2' : 'line';
-    let mid: number[];
-    if (gone) mid = tw.to[i];
-    else {
-      const n = f0.length / 2, a = gapAt(f0[0], f0[1]), z = gapAt(f0[f0.length - 2], f0[f0.length - 1]);
-      const da = a ? [a[0] - f0[0], a[1] - f0[1]] : [0, 0], dz = z ? [z[0] - f0[f0.length - 2], z[1] - f0[f0.length - 1]] : [0, 0];
-      mid = f0.map((v, k) => { const w = Math.floor(k / 2) / (n - 1), c = k % 2; return v + da[c] * (1 - w) + dz[c] * w; });
-    }
-    put(0, ink, gone ? [1, 0.6] : undefined, f0, mid);
-    put(1, ink, gone ? [0.6, 0] : undefined, mid, tw.to[i]);
-  });
-  return { first: [...groups[0].values()], then: [...groups[1].values()], track: next, ended };
-}
-
-/** One step of a type's reduction as a morph in one part (`stepItems2` for the step told in two). */
-function stepItems(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean): { items: Item[]; track: Set<number>; ended: boolean } {
-  const tw = tween(before, it);
+/** Lines as items, one per ink; a line taken off fades. */
+function lineItems(lines: readonly StepLine[]): Item[] {
   const groups = new Map<string, { ink: Ink; fade?: readonly [number, number]; from: number[][]; to: number[][] }>();
-  const put = (ink: Ink, fade: readonly [number, number] | undefined, f0: number[], t0: number[]): void => {
-    const key = `${ink}|${fade ?? ''}`;
-    if (!groups.has(key)) groups.set(key, { ink, fade, from: [], to: [] });
-    const g = groups.get(key)!;
-    g.from.push(mapLine(f0, f)); g.to.push(mapLine(t0, f));
-  };
-  let ended = false;
-  const next = new Set<number>();
-  tw.from.forEach((f0, i) => {
-    const low = tw.lows[i], into = it.into[low], gone = into < 0;
-    if (track.has(low)) { if (gone) ended = true; else next.add(into); }
-    const ink: Ink = track.has(low) ? 'lit' : gone ? 'warn' : changes && tw.moved[i] ? 'lit2' : 'line';
-    put(ink, gone ? [1, 0] : undefined, f0, tw.to[i]);
-  });
-  return { items: [...groups.values()], track: next, ended };
+  for (const l of lines) {
+    const key = `${l.ink}|${l.gone}`;
+    if (!groups.has(key)) groups.set(key, { ink: l.ink, ...(l.gone ? { fade: [1, 0] as const } : {}), from: [], to: [] });
+    groups.get(key)!.from.push(l.from); groups.get(key)!.to.push(l.to);
+  }
+  return [...groups.values()];
 }
 
-/** The share of a step's time its first part takes. */
-const FIRST = 0.45;
+/** One step of a type's reduction as a morph, placed by `f`. Lines in `track` are lit and followed; the rest show the change when `changes`. */
+function stepItems(before: Border, it: DepokeIteration, f: Map2, track: ReadonlySet<number>, changes: boolean, bridge = true): { items: Item[]; track: Set<number>; ended: boolean } {
+  const s = stepLines(before, it, f, track, changes);
+  if (bridge) joinAcross(s.lines);
+  return { items: lineItems(s.lines), track: s.track, ended: s.ended };
+}
 
-/** The steps of a type's reduction as shots, two to a step, from `start`, placed by `f`, with an outline. */
+/** The steps of a type's reduction as shots, from `start`, placed by `f`, with an outline. */
 function stepShots(start: Border, its: readonly DepokeIteration[], f: Map2, track: ReadonlySet<number>, changes: boolean, ms: number, note?: string): { shots: Omit<Shot, 'box'>[]; end: Border; track: Set<number>; ended: boolean } {
   const shots: Omit<Shot, 'box'>[] = [];
   let cur = start, lit = new Set(track), ended = false;
   for (const it of its) {
     if (it.removed.length === 0 && !(it.corners?.length)) { cur = it.state; continue; }
-    const s = stepItems2(cur, it, f, lit, changes);
-    shots.push({ ms: ms * FIRST, items: [hexItem(f), ...s.first], note }, { ms: ms * (1 - FIRST), items: [hexItem(f), ...s.then], note });
+    const s = stepItems(cur, it, f, lit, changes);
+    shots.push({ ms, items: [hexItem(f), ...s.items], note });
     cur = it.state; lit = s.track; ended ||= s.ended;
   }
   return { shots, end: cur, track: lit, ended };
@@ -339,10 +336,9 @@ function turnPoints(j: number, i: number, m: number): number[] {
  * with a turn at the pair; bottom row: every side of the other sign. `meet`:
  * the bottom row slides past the top, stopping at each place where a bottom
  * side lies against a top one. `line up`: the rows come back with bottom
- * side k under top side k, the longer row's extra side at the end. `pull
- * across`: each turn leaves its top side and a turn comes across into each
- * bottom side. `join`: on each bottom side the two lines there and the turn
- * between them shrink as one line into the line they become.
+ * side k under top side k, the longer row's extra side at the end. `join`:
+ * each top turn and the two bottom lines it links are one line, which
+ * shrinks into the line the two become.
  */
 export function depokeFilm(pc: PokeCase): Film & { top: number; bottom: number } {
   const st = pc.state;
@@ -368,25 +364,10 @@ export function depokeFilm(pc: PokeCase): Film & { top: number; bottom: number }
   shots.push({ ms: 1100, items: [...tops(false), ...bots(last, 0, false)], stage: 'line up' });
   shots.push({ ms: 500, items: [...tops(true), ...bots(0, 0, true)], stage: 'line up' });
 
-  // pull across: each top turn flips over the edge into the bottom side under it; a bottom side with no top side over it has its turn grow out of the edge
+  // join: each top turn and the two bottom lines it links are one line; the turn shrinks into the point where the two lines meet as they become one
   const topSteps = pc.top.map((x) => pairOff(at(x).b, x.edge, x.i));
   const botSteps = pc.bottom.map((x) => pairOff(at(x).b, x.edge, x.i));
-  const turns = pc.bottom.map((x) => turnPoints(x.edge, x.i, at(x).m));
-  const ghosts = pc.bottom.map((_, b) => mapLine(turns[b], botMap(b, 0)));
-  const flat = (xy: readonly number[]): number[] => xy.map((v, k) => (k % 2 ? 0 : v));
-  const pull: Item[] = [
-    ...pc.top.flatMap((x, a) => {
-      const f = topMap(a), { b, p } = at(x), items = stepItems(b, topSteps[a], f, new Set([p]), false).items;
-      // a top turn with a bottom side under it is the one that flips, drawn below
-      return [{ ...hexItem(f), fill: tileColor(x.type) }, ...(a < nb ? items.filter((it) => it.ink !== 'lit') : items)];
-    }),
-    ...bots(0, 0, true),
-    ...pc.top.flatMap((x, a): Item[] => (a < nb ? [{ ink: 'lit', from: [mapLine(turnPoints(x.edge, x.i, at(x).m), topMap(a))], to: [ghosts[a]] }] : [])),
-    ...ghosts.flatMap((g, b): Item[] => (b >= nt ? [{ ink: 'lit', from: [flat(g)], to: [g], fade: [0, 1] }] : [])),
-  ];
-  shots.push({ ms: 1600, items: pull, stage: 'pull across' });
-
-  // join: the turn ends where the two crossings of the pair end, so the lines and the turn stay one line
+  /** Where crossings i and i + 1 of a bottom side go in its step, placed: points from one to the other. */
   const turnTo = (x: Side, b: number): number[] => {
     const tw = tween(at(x).b, botSteps[b]), { m } = at(x);
     const end = (u: number): [number, number] => {
@@ -400,20 +381,62 @@ export function depokeFilm(pc: PokeCase): Film & { top: number; bottom: number }
       });
       return best;
     };
-    const a = end((x.i + 1) / (m + 1)), z = end((x.i + 2) / (m + 1));
-    return mapLine(turns[b].map((_, i) => { const k = Math.floor(i / 2) / (POINTS - 1); return i % 2 ? a[1] + (z[1] - a[1]) * k : a[0] + (z[0] - a[0]) * k; }), botMap(b, 0));
+    const a = end((x.i + 1) / (m + 1)), z = end((x.i + 2) / (m + 1)), out: number[] = [];
+    for (let k = 0; k < POINTS; k++) { const t = k / (POINTS - 1); out.push(a[0] + (z[0] - a[0]) * t, a[1] + (z[1] - a[1]) * t); }
+    return mapLine(out, botMap(b, 0));
   };
+  // a bottom side with no top side over it: the turn it meets lies flat on the edge
+  const flat = (x: Side, b: number): number[] => mapLine(turnPoints(x.edge, x.i, at(x).m), botMap(b, 0)).map((v, k) => (k % 2 ? 0 : v));
   const join: Item[] = [
-    ...pc.top.flatMap((x, a) => [{ ...hexItem(topMap(a)), fill: tileColor(x.type) }, ...metaItems(topSteps[a].state, topMap(a))]),
-    ...pc.bottom.flatMap((x, b) => { const f = botMap(b, 0); return [{ ...hexItem(f), fill: tileColor(x.type) }, ...stepItems(at(x).b, botSteps[b], f, pairLines(x), false).items]; }),
-    // a turn that meets a turn closes a circuit, and both fade on the side
-    ...pc.bottom.map((x, b): Item => ({ ink: 'lit', from: [ghosts[b]], to: [turnTo(x, b)], ...(x.turn ? { fade: [1, 0] as const } : {}) })),
+    ...pc.top.flatMap((x, a) => {
+      const f = topMap(a), { b, p } = at(x), items = stepItems(b, topSteps[a], f, new Set([p]), false).items;
+      return [{ ...hexItem(f), fill: tileColor(x.type) }, ...(a < nb ? items.filter((it) => it.ink !== 'lit') : items)];
+    }),
+    ...pc.bottom.flatMap((x, b) => { const f = botMap(b, 0); return [{ ...hexItem(f), fill: tileColor(x.type) }, ...stepItems(at(x).b, botSteps[b], f, pairLines(x), false, false).items]; }),
+    // a turn against a turn closes a circuit: both fade on the side
+    ...pc.bottom.map((x, b): Item => ({ ink: 'lit', from: [b < nt ? mapLine(turnPoints(pc.top[b].edge, pc.top[b].i, at(pc.top[b]).m), topMap(b)) : flat(x, b)], to: [turnTo(x, b)], ...(x.turn ? { fade: [1, 0] as const } : {}) })),
   ];
-  const joined: Omit<Shot, 'box'> = { ms: 1600, items: join, stage: 'join' };
+  const joined: Omit<Shot, 'box'> = { ms: 2000, items: join, stage: 'join' };
   shots.push(joined, { ...hold({ ...joined, box: [0, 0, 1, 1] }, 1800), stage: 'join' });
   // the window holds the rows lined up; in the passing, bottom sides come in at one end and go out at the other
   const box = boxOf(join, 0.04);
   return { shots: shots.map((x) => ({ ...x, box })), wide: true, top: nt, bottom: nb };
+}
+
+/**
+ * The pokes that follow one, on the same metatiles: each time the best poke
+ * left (`pokeCase`'s order) once the one before is taken off, until none is
+ * left.
+ */
+export function pokeChain(pc: PokeCase, most = 60): PokeCase[] {
+  const chain = [pc];
+  for (let k = 0; k < most; k++) {
+    let best: PokeCase | null = null, bestScore: number[] = [];
+    for (const x of pokeCases(afterPoke(chain[chain.length - 1]), pc.combo, pc.level)) {
+      const score = pokeScore(x), d = score.findIndex((v, n) => v !== bestScore[n]);
+      if (!best || (d >= 0 && score[d] > bestScore[d])) { best = x; bestScore = score; }
+    }
+    if (!best) return chain;
+    chain.push(best);
+  }
+  throw new Error(`more than ${most} pokes`);
+}
+
+/** Shots in one box: the largest, each shot's own centred in it, so the metatiles keep their size. */
+function oneBox(shots: readonly Shot[]): Shot[] {
+  const W = Math.max(...shots.map((s) => s.box[2])), H = Math.max(...shots.map((s) => s.box[3]));
+  return shots.map((s) => { const [x, y, w, h] = s.box; return { ...s, box: [x - (W - w) / 2, y - (H - h) / 2, W, H] }; });
+}
+
+/**
+ * Every poke after the first of a chain (`pokeChain`), each lined up, pulled
+ * across and joined as `depokeFilm` has it, without the meet; each shot's
+ * stage names its poke.
+ */
+export function chainFilm(chain: readonly PokeCase[]): Film & { pokes: string[] } {
+  const named = (x: PokeCase): string => `${x.label}: ${x.top.map((s) => s.type).join(' ')} over ${x.bottom.map((s) => s.type).join(' ')}`;
+  const shots = chain.slice(1).flatMap((x, k) => depokeFilm(x).shots.filter((s) => s.stage !== 'meet').map((s) => ({ ...s, ms: s.ms * 0.6, stage: `${k + 2} of ${chain.length} · ${s.stage}` })));
+  return { shots: oneBox(shots), wide: true, pokes: chain.map(named) };
 }
 
 // ---- 3. circles round a vertex ---------------------------------------------------
@@ -544,13 +567,15 @@ export function commuteFilms(c: Combo, n: number, opts: ReduceOptions = {}, most
   const left: Omit<Shot, 'box'>[] = [{ ms: 900, items: kids.flatMap((k) => tile(raw.state(n)[k.type], k.f).map(dimHex)), note: `${levelName(n)}, full` }];
   const most2 = Math.max(...kids.map((k) => childSteps[k.type].length));
   for (let s = 0; s < most2; s++) {
-    const parts = kids.map((k) => {
+    const still: Item[] = [], lines: StepLine[] = [];
+    for (const k of kids) {
       const st = childSteps[k.type], before = s === 0 ? raw.state(n)[k.type] : st[Math.min(s, st.length) - 1].state;
-      if (s >= st.length) { const still = tile(before, k.f).map(dimHex); return { first: still, then: still }; }
-      const x = stepItems2(before, st[s], k.f, new Set(), true);
-      return { first: [hexItem(k.f, 'hex-dim'), ...x.first], then: [hexItem(k.f, 'hex-dim'), ...x.then] };
-    });
-    left.push({ ms: 1200 * FIRST, items: parts.flatMap((x) => x.first), note: 'reduce' }, { ms: 1200 * (1 - FIRST), items: parts.flatMap((x) => x.then), note: 'reduce' });
+      if (s >= st.length) { still.push(...tile(before, k.f).map(dimHex)); continue; }
+      still.push(hexItem(k.f, 'hex-dim'));
+      lines.push(...stepLines(before, st[s], k.f, new Set(), true).lines);
+    }
+    joinAcross(lines);
+    left.push({ ms: 1200, items: [...still, ...lineItems(lines)], note: 'reduce' });
   }
   for (const k of kids) if (!sameBorder(childSteps[k.type].length ? childSteps[k.type][childSteps[k.type].length - 1].state : raw.state(n)[k.type], reduced[k.type])) throw new Error(`${k.type}: reduced two ways differently`);
   left.push({ ms: 1700, items: morphItems(L.cl, new Set()).items, note: 'build up' });

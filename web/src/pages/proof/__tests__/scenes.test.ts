@@ -8,7 +8,8 @@ import { filmMs, type Film } from '../film';
 import { slowed } from '../film';
 import { depokeStep } from '../../../lib/hierarchy/depoke';
 import { cornerClasses, configName } from '../../../lib/hierarchy/corners';
-import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, vertexFilm } from '../scenes';
+import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, pokeCases, pokeChain, chainFilm, afterPoke, vertexFilm } from '../scenes';
+import { cornerGraph } from '../cornerGraph';
 
 const C258 = { rule: [2, 5, 8], combo: '001010110' };
 const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -66,7 +67,7 @@ describe('proof films', () => {
     expect([d.top, d.bottom]).toEqual([pc.top.length, pc.bottom.length]);
     // stages in order, each once
     const stages = d.shots.map((s) => s.stage).filter((s, k, a) => s !== a[k - 1]);
-    expect(stages).toEqual(['meet', 'line up', 'pull across', 'join']);
+    expect(stages).toEqual(['meet', 'line up', 'join']);
     const c = cornerFilm(C023, 2); drawn(c); expect(c.configs.length).toBeGreaterThan(1);
     drawn(vertexFilm(C258, 1));
     const k = keptFilm(C012); drawn(k); expect(k.closes).not.toBe(k.open);
@@ -91,6 +92,31 @@ describe('proof films', () => {
       expect(r!.kind).toBe(x.turn ? 'turn' : 'join');
     }
   }, 120_000);
+
+  it('follows a poke with the next until none is left, each one an orbit the library takes off', () => {
+    const chain = pokeChain(pokeCase([C258, C023, C012, C128], [0, 1, 2]));
+    expect(chain.length).toBeGreaterThan(2);
+    for (const x of chain) {
+      // the library's whole step from the same metatiles takes this orbit off
+      const step = depokeStep(x.state)!;
+      for (const side of [...x.top, ...x.bottom]) expect(step.types[side.type].removed.some((r) => r.edge === side.edge && r.i === side.i), `${x.label} ${side.type}.${side.edge}:${side.i}`).toBe(true);
+    }
+    expect(pokeCases(afterPoke(chain[chain.length - 1]), chain[0].combo, chain[0].level)).toEqual([]);
+    const f = chainFilm(chain); drawn(f);
+    expect(new Set(f.shots.map((s) => s.box.join(','))).size).toBe(1);
+    expect(f.shots.some((s) => s.stage?.includes('meet'))).toBe(false);
+  }, 120_000);
+
+  it('finds the ring of the corner step\'s class as a closed component of the crossing graph', () => {
+    const g = cornerGraph(C023.rule, C023.combo, 2);
+    const ring = new Set(g.cls.ring.flatMap((r) => r.at ?? []));
+    expect(new Set(g.component)).toEqual(ring);
+    expect(g.libraryAgrees).toBe(true);
+    // no link leaves the component
+    const comp = new Set(g.component);
+    expect(g.edges.filter((e) => comp.has(e.a) !== comp.has(e.b))).toEqual([]);
+    expect(g.circles.length).toBe(cornerClasses().find((c) => c.corners.map((x) => `${x.type}.${x.corner}`).join(' ') === g.cls.corners.join(' '))!.configs.length);
+  });
 
   it('slows a film by a factor', () => {
     const x = commuteFilms(C258, 1);

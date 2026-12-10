@@ -12,7 +12,7 @@ test.use({
 });
 
 const FILMS = [
-  'metatiles', 'depoke', 'corner',
+  'metatiles', 'depoke', 'depoke-next', 'depoke-chain', 'corner', 'corner-graph',
   'commute-depoke-left', 'commute-depoke-right', 'commute-corner-left', 'commute-corner-right', 'repeat',
   'inside', 'across', 'vertex', 'kept',
   'catalogue', 'infinite', 'depends-closes', 'depends-never',
@@ -64,7 +64,7 @@ test('depoke draws two rows of the counts its caption gives, runs forward throug
     await page.clock.runFor(100);
   }
   expect(counted, 'rows counted while lined up').toBe(true);
-  expect(stages).toEqual(['meet', 'line up', 'pull across', 'join']);
+  expect(stages).toEqual(['meet', 'line up', 'join']);
 
   for (const [name, before] of Object.entries(COMMUTE_MS_BEFORE)) {
     const f = page.locator(`[data-testid=pf-film][data-name="${name}"]`);
@@ -120,6 +120,7 @@ for (const width of [1280, 400]) {
       await expect(film).toBeVisible();
       if (name === 'metatiles') await expect(film.getByTestId('mx-canvas')).toBeVisible();
       else if (name === 'repeat') expect(await film.locator('svg').count()).toBeGreaterThan(9);
+      else if (name === 'corner-graph') expect(await film.locator('.pf-cg__side').count(), 'a box per side').toBeGreaterThanOrEqual(2);
       else {
         const d = await film.locator('path').evaluateAll((ps) => ps.map((p) => p.getAttribute('d') ?? '').filter((x) => x.length > 0).length);
         expect(d, `${name} draws paths`).toBeGreaterThanOrEqual(2);

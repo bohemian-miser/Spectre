@@ -14,6 +14,8 @@ import type { MetaView } from './metaExplorer/view/metaView';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { Film } from './proof/film';
 import { FilmView, SPEED } from './proof/FilmView';
+import { CornerGraphView } from './proof/CornerGraphView';
+import type { CornerGraph } from './proof/cornerGraph';
 import type { Facts, FromWorker, Grid } from './proof/proof.worker';
 import '../styles/climb.css';
 import '../styles/proof.css';
@@ -22,10 +24,10 @@ const BASE = import.meta.env.BASE_URL;
 const href = (page: string, q: string): string => `${BASE}${page}?${q}`;
 const L258 = 'rule=258&combo=001010110', L023 = 'rule=023468&combo=110000001', L012 = 'rule=01234568&combo=400420040', L128 = 'rule=128&combo=010100000';
 
-interface Got { readonly films: ReadonlyMap<string, { film: Film; facts: Facts }>; readonly missing: ReadonlyMap<string, { none: boolean; message: string }>; readonly grid: Grid | null }
+interface Got { readonly films: ReadonlyMap<string, { film: Film; facts: Facts }>; readonly missing: ReadonlyMap<string, { none: boolean; message: string }>; readonly grid: Grid | null; readonly graph: CornerGraph | null }
 
 function useWorker(): Got {
-  const [got, setGot] = useState<Got>({ films: new Map(), missing: new Map(), grid: null });
+  const [got, setGot] = useState<Got>({ films: new Map(), missing: new Map(), grid: null, graph: null });
   useEffect(() => {
     const w = new Worker(new URL('./proof/proof.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -33,6 +35,7 @@ function useWorker(): Got {
       setGot((g) => {
         if (m.type === 'film') return { ...g, films: new Map(g.films).set(m.key, { film: m.film, facts: m.facts }) };
         if (m.type === 'grid') return { ...g, grid: m.grid };
+        if (m.type === 'cornerGraph') return { ...g, graph: m.graph };
         return { ...g, missing: new Map(g.missing).set(m.key, { none: m.type === 'none', message: m.message }) };
       });
     };
@@ -142,10 +145,15 @@ export default function ProofPage(): JSX.Element {
 
       <Section n={2} title="Depoke" lead="Where every side of one sign turns straight back at a pair of crossings, the turns come off, and on every side of the other sign the two lines there join.">
         <Clip got={got} name="depoke" t0={t0} label="A poke taken off" link={{ page: 'depoke.html', q: poke ? `rule=${poke.rule}&combo=${poke.combo}` : L258, text: 'Meta (depoke)' }} caption={(f) => `Top: the ${f.top} ${f.label} sides, crossings ${Number(f.topPair)}–${Number(f.topPair) + 1}; bottom: the ${f.bottom} ${neg(String(f.label))} sides. ${f.rule} · ${f.combo}, level ${f.level}.`} />
+        <p className="pf-lead">That pair is the only one of its class. The next poke is on other sides: the largest left once it is off.</p>
+        <Clip got={got} name="depoke-next" t0={t0} label="The next poke" link={{ page: 'depoke.html', q: poke ? `rule=${poke.rule}&combo=${poke.combo}` : L258, text: 'Meta (depoke)' }} caption={(f) => `Top: ${list(f.top)}, ${f.label}; bottom: ${list(f.bottom)}.`} />
+        <p className="pf-lead">And so on, the largest left each time, until no poke is left.</p>
+        <Clip got={got} name="depoke-chain" t0={t0} label="Every poke in turn" link={{ page: 'depoke.html', q: poke ? `rule=${poke.rule}&combo=${poke.combo}` : L258, text: 'Meta (depoke)' }} caption={(f) => `${(f.pokes as readonly string[]).length} pokes in all, ${(f.pokes as readonly string[]).length - 1} after the first.`} />
       </Section>
 
-      <Section n={3} title="Corner circles" lead="Three arcs round a vertex make a circle. Closed at every vertex of its class, it comes off.">
+      <Section n={3} title="Corner circles" lead="Three arcs round a vertex make a circle. Closed at every vertex of its class, its crossings are a closed component of the crossing graph, and it comes off.">
         <Clip got={got} name="corner" t0={t0} label="A corner circle taken off" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `${list(f.configs)}. 023468 · 110000001, level 2.`} />
+        {got.graph ? <CornerGraphView graph={got.graph} /> : <div className="pf-wait" data-testid="pf-clip" data-name="corner-graph" data-state={got.missing.get('corner-graph') ? 'error' : 'working'}>{got.missing.get('corner-graph')?.message ?? 'Working it out…'}</div>}
       </Section>
 
       <Section n={4} title="Commutation" lead="Reduce then build up, or build up then reduce: the same metatiles. So the reduced levels build themselves, and one repeat two levels up repeats for ever.">
