@@ -12,7 +12,7 @@ test.use({
 });
 
 const FILMS = [
-  'metatiles', 'depoke', 'corner',
+  'metatiles', 'depoke', 'depoke-next', 'depoke-chain', 'corner', 'corner-graph',
   'commute-depoke-left', 'commute-depoke-right', 'commute-corner-left', 'commute-corner-right', 'repeat',
   'inside', 'across', 'vertex', 'kept',
   'catalogue', 'infinite', 'depends-closes', 'depends-never',
@@ -64,7 +64,7 @@ test('depoke draws two rows of the counts its caption gives, runs forward throug
     await page.clock.runFor(100);
   }
   expect(counted, 'rows counted while lined up').toBe(true);
-  expect(stages).toEqual(['meet', 'line up', 'pull across', 'join']);
+  expect(stages).toEqual(['meet', 'line up', 'join']);
 
   for (const [name, before] of Object.entries(COMMUTE_MS_BEFORE)) {
     const f = page.locator(`[data-testid=pf-film][data-name="${name}"]`);
@@ -72,6 +72,31 @@ test('depoke draws two rows of the counts its caption gives, runs forward throug
     expect(Number(await f.getAttribute('data-ms')), name).toBe(3 * before);
   }
   expect(errors).toEqual([]);
+});
+
+test('corner circles: every configuration the caption lists, three filled metatiles round the vertex in each', async ({ page }) => {
+  test.setTimeout(600_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.clock.install();
+  await page.goto('proof.html');
+  const film = page.locator('[data-testid=pf-film][data-name="corner"]');
+  await expect(film).toBeVisible({ timeout: 300_000 });
+  await film.scrollIntoViewIfNeeded();
+  const clip = page.locator('[data-testid=pf-clip][data-name="corner"]');
+  const configs = (JSON.parse((await clip.getAttribute('data-facts'))!) as { configs: string[] }).configs;
+  await page.clock.pauseAt(Date.now() + 1000);
+  const ms = Number(await film.getAttribute('data-ms'));
+  const notes = new Set<string>();
+  for (let t = 0; t < ms; t += 100) {
+    const note = (await film.getByTestId('pf-note').textContent())!;
+    if (configs.includes(note) && (await film.locator('path[opacity]').count()) === 0) {
+      // held: one configuration, its three metatiles filled
+      expect(await film.locator('path[data-fill]').count(), note).toBe(3);
+      notes.add(note);
+    }
+    await page.clock.runFor(100);
+  }
+  expect([...notes].sort()).toEqual([...configs].sort());
 });
 
 for (const width of [1280, 400]) {
@@ -95,6 +120,7 @@ for (const width of [1280, 400]) {
       await expect(film).toBeVisible();
       if (name === 'metatiles') await expect(film.getByTestId('mx-canvas')).toBeVisible();
       else if (name === 'repeat') expect(await film.locator('svg').count()).toBeGreaterThan(9);
+      else if (name === 'corner-graph') expect(await film.locator('.pf-cg__side').count(), 'a box per side').toBeGreaterThanOrEqual(2);
       else {
         const d = await film.locator('path').evaluateAll((ps) => ps.map((p) => p.getAttribute('d') ?? '').filter((x) => x.length > 0).length);
         expect(d, `${name} draws paths`).toBeGreaterThanOrEqual(2);
