@@ -14,7 +14,7 @@ import { fx, fy, mod6 } from '../metaExplorer/lattice';
 import type { Sim } from '../metaExplorer/shape';
 
 /** What a polyline is drawn as: a class of `proof.css`. */
-export type Ink = 'hex' | 'hex-dim' | 'line' | 'dim' | 'lit' | 'lit2' | 'warn' | 'same';
+export type Ink = 'hex' | 'hex-dim' | 'line' | 'dim' | 'lit' | 'lit2' | 'warn' | 'same' | 'cross';
 
 export interface Item {
   readonly ink: Ink;

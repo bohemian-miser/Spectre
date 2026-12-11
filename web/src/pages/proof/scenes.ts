@@ -15,7 +15,7 @@
 import { HEX_EDGE_LABELS, HEX_TYPES, type HexType } from '../../core';
 import { Borders } from '../../lib/hierarchy/borders';
 import type { Link } from '../../lib/hierarchy/climb';
-import { cornerArcs, cornerClasses, configName, type CornerCase, type VertexConfig } from '../../lib/hierarchy/corners';
+import { cornerArcs, cornerClasses, cornerName, configName, vertexAtlas, type CornerCase, type CornerClass, type VertexConfig } from '../../lib/hierarchy/corners';
 import { depokeSteps, depokedBuild, depokedLevels, depokedState, edgeClasses, type DepokeIteration, type ReduceOptions } from '../../lib/hierarchy/depoke';
 import { inspectEdge } from '../../lib/hierarchy/edgeInspect';
 import { Fates } from '../../lib/hierarchy/fates';
@@ -481,10 +481,7 @@ function assembled(at: { before: State }, cs: CornerCase): Item[] {
   return cs.config.flatMap((y, i) => [{ ...hexItem(maps[i]), fill: tileColor(y.type) }, ...metaItems(states[i], maps[i], (low) => (lines[i].has(low) ? 'lit' : null))]);
 }
 
-/** The items faded from `a` to `b` over a shot. */
-const faded = (items: readonly Item[], a: number, b: number): Item[] => items.map((it) => ({ ...it, fade: [a, b] as const }));
-
-/** Every configuration of the class of the first circle a corner step takes off, each round its vertex with its arcs lit, one after another; then the arcs go. */
+/** Every configuration of the class of the first circle a corner step takes off, each round its vertex with its arcs lit, one cut after another; then the arcs go. */
 export function cornerFilm(c: Combo, level: number, holdMs = 4200): Film & { configs: string[] } {
   const at = cornerStepAt(c, level);
   if (!at) throw new Error(`${name(c)} ${levelName(level)}: no corner step`);
@@ -495,20 +492,119 @@ export function cornerFilm(c: Combo, level: number, holdMs = 4200): Film & { con
   const seen = new Map<string, CornerCase>();
   for (const T of HEX_TYPES) for (const r of at.its[T].corners ?? []) if (mine(T, r.corner)) for (const cs of r.cases) if (!seen.has(configName(cs.config))) seen.set(configName(cs.config), cs);
   const cases = cls.configs.map((g) => seen.get(configName(g))!);
-  // a configuration holds for a share of `holdMs`, from 500 to 1400 ms, and gives way to the next by a cross-fade
+  // a configuration holds for a share of `holdMs`, from 500 to 1400 ms, then the next is cut in
   const each = Math.min(1400, Math.max(500, Math.round(holdMs / cases.length))), shots: Omit<Shot, 'box'>[] = [];
-  cases.forEach((cs, k) => {
-    const items = assembled(at, cs), note = configName(cs.config);
-    if (k > 0) shots.push({ ms: 450, items: [...faded(assembled(at, cases[k - 1]), 1, 0), ...faded(items, 0, 1)], note });
-    shots.push({ ms: each, items, note });
-  });
+  for (const cs of cases) shots.push({ ms: each, items: assembled(at, cs), note: configName(cs.config) });
   // the arcs go: each metatile's step, at the first configuration
   const cs = cases[0], { maps } = vertexMaps(cs.config), lines = caseLines(cs.config.map((y) => at.before[y.type]), cs);
-  shots.push({ ms: 450, items: [...faded(assembled(at, cases[cases.length - 1]), 1, 0), ...faded(assembled(at, cs), 0, 1)], note: configName(cs.config) });
   const go = cs.config.flatMap((y, i) => stepItems(at.before[y.type], at.its[y.type], maps[i], lines[i], false).items);
   const gone: Omit<Shot, 'box'> = { ms: 1300, items: [...cs.config.map((y, i) => ({ ...hexItem(maps[i]), fill: tileColor(y.type) })), ...go], note: 'closed at every configuration: taken off' };
   shots.push(gone, { ...hold({ ...gone, box: [0, 0, 1, 1] }, 900) });
   return { shots: framed(shots), configs: cases.map((x) => configName(x.config)) };
+}
+
+/** Whether a metatile has the innermost arc at a corner: the crossings nearest the vertex on its two edges joined. */
+function hasArc(b: Border, corner: number): boolean {
+  const o = offsetsOf(b.perEdge), c1 = (corner + 1) % 6;
+  return b.perEdge[corner] > 0 && b.perEdge[c1] > 0 && b.mate[o[corner + 1] - 1] === o[c1];
+}
+
+/**
+ * Every way a class's corners fill the three places round a vertex
+ * (`vertexAtlas`), in the order a search tries them: by the first place,
+ * then the second, then the third, each in the class's order from corner
+ * `from`. Given `closes`, the seconds whose every case closes come first,
+ * and under each second the thirds that close.
+ */
+function placements(cls: CornerClass, from = 0, closes?: (g: VertexConfig) => boolean): VertexConfig[] {
+  const n = cls.corners.length, order = new Map(cls.corners.map((c, k) => [cornerName(c), (k - from + n) % n])), seen = new Map<string, VertexConfig>();
+  for (const g of vertexAtlas()) {
+    if (!g.every((y) => order.has(cornerName(y)))) continue;
+    for (let r = 0; r < 3; r++) { const h = [g[r], g[(r + 1) % 3], g[(r + 2) % 3]] as const; seen.set(configName(h), h); }
+  }
+  const all = [...seen.values()], at = (g: VertexConfig, i: number): number => order.get(cornerName(g[i]))!;
+  const shut = (g: VertexConfig): number => (closes && !closes(g) ? 1 : 0);
+  const pairShut = (g: VertexConfig): number => (all.some((h) => at(h, 0) === at(g, 0) && at(h, 1) === at(g, 1) && shut(h)) ? 1 : 0);
+  return all.sort((a, b) => at(a, 0) - at(b, 0) || pairShut(a) - pairShut(b) || at(a, 1) - at(b, 1) || shut(a) - shut(b) || at(a, 2) - at(b, 2));
+}
+
+export interface SearchCase { readonly config: string; readonly closes: boolean }
+
+/**
+ * A search of a class's corners round a vertex, place by place: the first
+ * tile on its own, then each tile that fits beside it, then each third tile;
+ * when every third is tried the next second comes, and when every second is
+ * tried the next first. Each full vertex has its three ring arcs lit when
+ * they close into a circle, and a cross over it when one is missing.
+ * `stop` ends the search at the first that does not close.
+ */
+function searchShots(state: State, cls: CornerClass, stop: boolean, from = 0, closes?: (g: VertexConfig) => boolean): { shots: Omit<Shot, 'box'>[]; cases: SearchCase[] } {
+  const shots: Omit<Shot, 'box'>[] = [], cases: SearchCase[] = [];
+  const placed = (g: VertexConfig, n: number, ink: (i: number) => Ink | null): Item[] => {
+    const { maps } = vertexMaps(g);
+    return g.slice(0, n).flatMap((y, i) => {
+      const b = state[y.type], o = offsetsOf(b.perEdge), c1 = (y.corner + 1) % 6, ring = new Set<number>();
+      if (b.perEdge[y.corner]) ring.add(lowAt(b, o[y.corner + 1] - 1));
+      if (b.perEdge[c1]) ring.add(lowAt(b, o[c1]));
+      const k = ink(i);
+      return [{ ...hexItem(maps[i]), fill: tileColor(y.type) }, ...metaItems(b, maps[i], (low) => (k && ring.has(low) ? k : null))];
+    });
+  };
+  let prev: VertexConfig | null = null;
+  for (const g of placements(cls, from, closes)) {
+    const name = (n: number): string => [...g.slice(0, n).map(cornerName), ...Array(3 - n).fill('?')].join(' ');
+    if (!prev || cornerName(prev[0]) !== cornerName(g[0])) shots.push({ ms: 900, items: placed(g, 1, () => null), note: name(1), stage: 'first' });
+    if (!prev || cornerName(prev[0]) !== cornerName(g[0]) || cornerName(prev[1]) !== cornerName(g[1])) shots.push({ ms: 800, items: placed(g, 2, () => null), note: name(2), stage: 'second' });
+    const arcs = g.map((y) => hasArc(state[y.type], y.corner)), closes = arcs.every(Boolean);
+    const items = placed(g, 3, (i) => (arcs[i] ? 'lit' : 'warn'));
+    cases.push({ config: configName(g), closes });
+    if (closes) shots.push({ ms: 1100, items, note: `${name(3)}: closes`, stage: 'third' });
+    else {
+      const [vx, vy] = vertexMaps(g).vertex, r = 0.75;
+      shots.push({ ms: stop ? 3200 : 1600, items: [...items, { ink: 'cross', from: [[vx - r, vy - r, vx + r, vy + r], [vx - r, vy + r, vx + r, vy - r]] }], note: `${name(3)}: does not close`, stage: 'fails' });
+      if (stop) break;
+    }
+    prev = g;
+  }
+  return { shots, cases };
+}
+
+/** The search (`searchShots`) of the class the first corner step of a level takes off: every case closes, and the class comes off. */
+export function closedSearchFilm(c: Combo, level: number): Film & { cases: SearchCase[]; corners: string[] } {
+  const at = cornerStepAt(c, level);
+  if (!at) throw new Error(`${name(c)} ${levelName(level)}: no corner step`);
+  const T0 = HEX_TYPES.find((T) => at.its[T].corners?.length)!, c0 = at.its[T0].corners![0].corner;
+  const cls = cornerClasses().find((k) => k.corners.some((x) => x.type === T0 && x.corner === c0))!;
+  const { shots, cases } = searchShots(at.before, cls, false);
+  if (!cases.every((x) => x.closes)) throw new Error(`${name(c)}: the class the corner step takes off has a case that does not close`);
+  const end = shots[shots.length - 1];
+  shots.push({ ...end, ms: 1600, note: `every case closes: taken off`, stage: 'done' });
+  return { shots: framed(shots, 0.06), cases, corners: cls.corners.map(cornerName) };
+}
+
+/**
+ * The search (`searchShots`) of a class that is kept, up to the first case
+ * that does not close, trying the cases that close first where the order is
+ * free: of the classes of the reduced metatiles and the corners a search
+ * can start from, the one that meets the fewest that close first, at least
+ * `few`, on the lowest level that has one.
+ */
+export function failSearchFilm(c: Combo, top = 8, few = 3): Film & { cases: SearchCase[]; corners: string[]; level: number } {
+  type Found = { shots: Omit<Shot, 'box'>[]; cases: SearchCase[]; corners: string[]; level: number };
+  let best = null as Found | null;
+  for (let level = 1; level <= top && !best; level++) {
+    const s = depokedState(c.rule, c.combo, level, { corners: 'circles' });
+    for (const k of cornerClasses()) for (let from = 0; from < k.corners.length; from++) {
+      // the search starts from corner `from` of the class
+      const closes = (g: VertexConfig): boolean => g.every((y) => hasArc(s[y.type], y.corner));
+      const all = placements(k, from, closes).map(closes);
+      const first = all.indexOf(false);
+      if (first < few) continue;
+      if (!best || first < best.cases.length - 1) best = { ...searchShots(s, k, true, from, closes), corners: [...k.corners.slice(from), ...k.corners.slice(0, from)].map(cornerName), level };
+    }
+  }
+  if (!best) throw new Error(`${name(c)}: no class has ${few} cases that close before one that does not, to level ${top}`);
+  return { shots: framed(best.shots, 0.06), cases: best.cases, corners: best.corners, level: best.level };
 }
 
 /** One circle closing round a vertex, the three metatiles coming together. */

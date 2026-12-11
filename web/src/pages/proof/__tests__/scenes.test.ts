@@ -8,8 +8,7 @@ import { filmMs, type Film } from '../film';
 import { slowed } from '../film';
 import { depokeStep } from '../../../lib/hierarchy/depoke';
 import { cornerClasses, configName } from '../../../lib/hierarchy/corners';
-import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, pokeCases, pokeChain, chainFilm, afterPoke, vertexFilm } from '../scenes';
-import { cornerGraph } from '../cornerGraph';
+import { acrossFilm, catalogueFilm, childMaps, clusterOf, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, closedSearchFilm, failSearchFilm, pokeCase, pokeCases, pokeChain, chainFilm, afterPoke, vertexFilm } from '../scenes';
 
 const C258 = { rule: [2, 5, 8], combo: '001010110' };
 const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
@@ -107,15 +106,20 @@ describe('proof films', () => {
     expect(f.shots.some((s) => s.stage?.includes('meet'))).toBe(false);
   }, 120_000);
 
-  it('finds the ring of the corner step\'s class as a closed component of the crossing graph', () => {
-    const g = cornerGraph(C023.rule, C023.combo, 2);
-    const ring = new Set(g.cls.ring.flatMap((r) => r.at ?? []));
-    expect(new Set(g.component)).toEqual(ring);
-    expect(g.libraryAgrees).toBe(true);
-    // no link leaves the component
-    const comp = new Set(g.component);
-    expect(g.edges.filter((e) => comp.has(e.a) !== comp.has(e.b))).toEqual([]);
-    expect(g.circles.length).toBe(cornerClasses().find((c) => c.corners.map((x) => `${x.type}.${x.corner}`).join(' ') === g.cls.corners.join(' '))!.configs.length);
+  it('searches a class tile by tile: every case of the class the corner step takes off closes, and a kept class stops at a case that does not', () => {
+    const closed = closedSearchFilm(C023, 2); drawn(closed);
+    // the cases are the class's configurations, each in every rotation the vertex atlas gives
+    const cls = cornerClasses().find((k) => k.corners.map((x) => `${x.type}.${x.corner}`).join(' ') === closed.corners.join(' '))!;
+    const rotations = new Set(cls.configs.flatMap((g) => [0, 1, 2].map((r) => configName([g[r], g[(r + 1) % 3], g[(r + 2) % 3]]))));
+    expect(new Set(closed.cases.map((x) => x.config))).toEqual(rotations);
+    expect(closed.cases.every((x) => x.closes)).toBe(true);
+    // nothing slides: every shot a cut
+    expect(closed.shots.every((s) => s.items.every((it) => !it.to))).toBe(true);
+    const fail = failSearchFilm({ rule: [1, 2, 8], combo: '000100001' }); drawn(fail);
+    expect(fail.cases[fail.cases.length - 1].closes).toBe(false);
+    expect(fail.cases.slice(0, -1).length).toBeGreaterThan(2);
+    expect(fail.cases.slice(0, -1).every((x) => x.closes)).toBe(true);
+    expect(fail.shots[fail.shots.length - 1].items.some((it) => it.ink === 'cross')).toBe(true);
   });
 
   it('slows a film by a factor', () => {

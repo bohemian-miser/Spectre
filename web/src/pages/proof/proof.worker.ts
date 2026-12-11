@@ -6,13 +6,13 @@
 import { depokedLevels } from '../../lib/hierarchy/depoke';
 import { sameState, type State } from '../period/period';
 import { slowed, type Film } from './film';
-import { cornerGraph, type CornerGraph } from './cornerGraph';
-import { acrossFilm, catalogueFilm, chainFilm, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, pokeChain, vertexFilm } from './scenes';
+import { acrossFilm, catalogueFilm, chainFilm, closedSearchFilm, failSearchFilm, commuteFilms, cornerFilm, dependsFilms, depokeFilm, infiniteFilm, insideFilm, keptFilm, pokeCase, pokeChain, vertexFilm } from './scenes';
 
 export const C258 = { rule: [2, 5, 8], combo: '001010110' };
 export const C023 = { rule: [0, 2, 3, 4, 6, 8], combo: '110000001' };
 export const C012 = { rule: [0, 1, 2, 3, 4, 5, 6, 8], combo: '400420040' };
 export const C128 = { rule: [1, 2, 8], combo: '010100000' };
+export const C128B = { rule: [1, 2, 8], combo: '000100001' };
 
 /** The commutation films play this many times slower than they are cut. */
 export const COMMUTE_SLOW = 3;
@@ -26,7 +26,6 @@ export type Facts = Readonly<Record<string, string | number | boolean | readonly
 export type FromWorker =
   | { readonly type: 'film'; readonly key: string; readonly film: Film; readonly facts: Facts }
   | { readonly type: 'grid'; readonly grid: Grid }
-  | { readonly type: 'cornerGraph'; readonly graph: CornerGraph }
   | { readonly type: 'none'; readonly key: string; readonly message: string }
   | { readonly type: 'error'; readonly key: string; readonly message: string };
 
@@ -46,7 +45,8 @@ const jobs: [string, () => void][] = [
     scope.postMessage({ type: 'film', key: 'depoke-chain', film: c, facts: { pokes: c.pokes } });
   }],
   ['corner', () => { const f = cornerFilm(C023, 2); scope.postMessage({ type: 'film', key: 'corner', film: f, facts: { configs: f.configs } }); }],
-  ['corner-graph', () => { scope.postMessage({ type: 'cornerGraph', graph: cornerGraph(C023.rule, C023.combo, 2) }); }],
+  ['corner-search', () => { const f = closedSearchFilm(C023, 2); scope.postMessage({ type: 'film', key: 'corner-search', film: f, facts: { corners: f.corners, cases: f.cases.length } }); }],
+  ['corner-fail', () => { const f = failSearchFilm(C128B); scope.postMessage({ type: 'film', key: 'corner-fail', film: f, facts: { rule: C128B.rule.join(''), combo: C128B.combo, corners: f.corners, level: f.level, closes: f.cases.filter((x) => x.closes).length, fails: f.cases.find((x) => !x.closes)!.config } }); }],
   ['commute-depoke', () => {
     const x = commuteFilms(C258, 1);
     scope.postMessage({ type: 'film', key: 'commute-depoke-left', film: slowed(x.left, COMMUTE_SLOW), facts: { type: x.type, equal: x.equal } });
