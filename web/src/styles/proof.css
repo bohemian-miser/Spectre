@@ -23,6 +23,7 @@
 .pf-ink--lit { stroke: var(--accent); stroke-width: 2.6px; }
 .pf-ink--lit2 { stroke: var(--pf-lit2); stroke-width: 2.2px; }
 .pf-ink--warn { stroke: var(--warn); stroke-width: 2.4px; }
+.pf-ink--cross { stroke: var(--warn); stroke-width: 7px; }
 .pf-ink--same { stroke: var(--pf-same); stroke-width: 2.2px; }
 .pf-pair { display: grid; gap: 6px; min-width: 0; }
 .pf-pair__row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
@@ -35,23 +36,3 @@
   .pf-pair__row, .pf-pair[data-kind='depends'] .pf-pair__row { grid-template-columns: minmax(0, 1fr); }
   .pf-eq { justify-self: center; }
 }
-
-/* the search over the crossing graph of a corner step */
-.pf-cg { display: grid; gap: 6px; padding: 8px 10px; }
-.pf-cg__tree { display: block; width: 100%; height: auto; max-height: 460px; color: var(--text); }
-.pf-cg__side .pf-cg__under { fill: var(--panel); fill-opacity: 1; stroke: none; }
-.pf-cg__side rect { stroke: var(--muted); stroke-width: 1; fill-opacity: 0.55; transition: opacity 0.3s; }
-.pf-cg__side.is-hidden { opacity: 0; }
-.pf-cg__side.is-current rect { stroke: var(--warn); stroke-width: 3; }
-.pf-cg__side.is-closed rect { stroke: var(--accent); stroke-width: 3; }
-.pf-cg__label { fill: var(--text); text-anchor: middle; font: 600 14px var(--mono); }
-.pf-cg__tl { fill: var(--muted); text-anchor: middle; font: 12px var(--mono); paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
-.pf-cg__link path { fill: none; stroke: currentColor; stroke-width: 2; }
-.pf-cg__link--across path { stroke-dasharray: 6 4; }
-.pf-cg__link.is-back path { stroke: var(--muted); }
-.pf-cg__link.is-current path { stroke: var(--warn); stroke-width: 3.5; }
-.pf-cg__link.is-closed path { stroke: var(--accent); }
-.pf-cg__bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 13px; line-height: 1.45; }
-.pf-cg__text { flex: 1 1 320px; min-height: 2.9em; }
-.pf-cg__controls { display: flex; gap: 6px; }
-.pf-cg__controls button { font: 12px/1.5 var(--mono); padding: 2px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); cursor: pointer; }

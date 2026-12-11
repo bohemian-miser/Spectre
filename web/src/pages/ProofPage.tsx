@@ -14,8 +14,6 @@ import type { MetaView } from './metaExplorer/view/metaView';
 import { TypeIcon } from './strongHarmonics/SupertilePicture';
 import type { Film } from './proof/film';
 import { FilmView, SPEED } from './proof/FilmView';
-import { CornerGraphView } from './proof/CornerGraphView';
-import type { CornerGraph } from './proof/cornerGraph';
 import type { Facts, FromWorker, Grid } from './proof/proof.worker';
 import '../styles/climb.css';
 import '../styles/proof.css';
@@ -24,10 +22,10 @@ const BASE = import.meta.env.BASE_URL;
 const href = (page: string, q: string): string => `${BASE}${page}?${q}`;
 const L258 = 'rule=258&combo=001010110', L023 = 'rule=023468&combo=110000001', L012 = 'rule=01234568&combo=400420040', L128 = 'rule=128&combo=010100000';
 
-interface Got { readonly films: ReadonlyMap<string, { film: Film; facts: Facts }>; readonly missing: ReadonlyMap<string, { none: boolean; message: string }>; readonly grid: Grid | null; readonly graph: CornerGraph | null }
+interface Got { readonly films: ReadonlyMap<string, { film: Film; facts: Facts }>; readonly missing: ReadonlyMap<string, { none: boolean; message: string }>; readonly grid: Grid | null }
 
 function useWorker(): Got {
-  const [got, setGot] = useState<Got>({ films: new Map(), missing: new Map(), grid: null, graph: null });
+  const [got, setGot] = useState<Got>({ films: new Map(), missing: new Map(), grid: null });
   useEffect(() => {
     const w = new Worker(new URL('./proof/proof.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (e: MessageEvent<FromWorker>) => {
@@ -35,7 +33,6 @@ function useWorker(): Got {
       setGot((g) => {
         if (m.type === 'film') return { ...g, films: new Map(g.films).set(m.key, { film: m.film, facts: m.facts }) };
         if (m.type === 'grid') return { ...g, grid: m.grid };
-        if (m.type === 'cornerGraph') return { ...g, graph: m.graph };
         return { ...g, missing: new Map(g.missing).set(m.key, { none: m.type === 'none', message: m.message }) };
       });
     };
@@ -151,9 +148,12 @@ export default function ProofPage(): JSX.Element {
         <Clip got={got} name="depoke-chain" t0={t0} label="Every poke in turn" link={{ page: 'depoke.html', q: poke ? `rule=${poke.rule}&combo=${poke.combo}` : L258, text: 'Meta (depoke)' }} caption={(f) => `${(f.pokes as readonly string[]).length} pokes in all, ${(f.pokes as readonly string[]).length - 1} after the first.`} />
       </Section>
 
-      <Section n={3} title="Corner circles" lead="Three arcs round a vertex make a circle. Closed at every vertex of its class, its crossings are a closed component of the crossing graph, and it comes off.">
+      <Section n={3} title="Corner circles" lead="Three arcs round a vertex make a circle. Closed at every vertex of its class, it comes off.">
         <Clip got={got} name="corner" t0={t0} label="A corner circle taken off" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `${list(f.configs)}. 023468 · 110000001, level 2.`} />
-        {got.graph ? <CornerGraphView graph={got.graph} /> : <div className="pf-wait" data-testid="pf-clip" data-name="corner-graph" data-state={got.missing.get('corner-graph') ? 'error' : 'working'}>{got.missing.get('corner-graph')?.message ?? 'Working it out…'}</div>}
+        <p className="pf-lead">Every case, tile by tile: the first tile, each tile that fits beside it, each third tile. Each case closes, so the class comes off.</p>
+        <Clip got={got} name="corner-search" t0={t0} label="Every case of a class, tile by tile" link={{ page: 'depoke.html', q: `${L023}&corners=1`, text: 'Meta (depoke), corners' }} caption={(f) => `${list(f.corners)}: ${f.cases} cases, every one closes. 023468 · 110000001, level 2.`} />
+        <p className="pf-lead">A class that stays: the search goes on until a case does not close.</p>
+        <Clip got={got} name="corner-fail" t0={t0} label="A case that does not close" link={{ page: 'depoke.html', q: 'rule=128&combo=000100001&corners=1', text: 'Meta (depoke), corners' }} caption={(f) => `${f.closes} cases close, then ${f.fails} does not. ${f.rule} · ${f.combo}, level ${f.level}.`} />
       </Section>
 
       <Section n={4} title="Commutation" lead="Reduce then build up, or build up then reduce: the same metatiles. So the reduced levels build themselves, and one repeat two levels up repeats for ever.">
