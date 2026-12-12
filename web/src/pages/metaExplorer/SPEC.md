@@ -201,6 +201,10 @@ lines onto a line that was drawn without regard to the children. The tests
 check, at sampled t, that every strand point is inside its supertile's
 outline; this is not proved.
 
+`docs/research/isotopy/ISOTOPY.md` measures where this rule makes a strand
+cross itself or a fading circuit, and gives a motion in which no lines
+meet (`isotopy/`). The page does not use it.
+
 ### The line on a metatile
 
 A line is a cubic from one crossing to another that leaves each side at a
@@ -434,6 +438,8 @@ The tests compare points on the curves.
 | `check.ts` | `leastArea`, `leastMeshArea`, `outlineAt`, `inside` |
 | `line.ts` | the infinite line's rule, combination and a chain |
 | `debug/frames.ts` | writes SVG frames |
+| `isotopy/` | `buildIsotopy`: a supertile's lines moved with none ever meeting; `firstContact`: whether lines moving in straight lines ever touch (ISOTOPY.md) |
+| `debug/isotopyFrames.ts` | writes one supertile's morph, as drawn and as an isotopy, as a strip of SVG panels |
 
 The page (`pages/MetaExplorerPage.tsx`) draws with the files in `view/`:
 

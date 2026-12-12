@@ -1,0 +1,91 @@
+name: Isotopy jobs
+
+# Heavy measurements and animations for docs/research/isotopy, off the Pi.
+# Each line of the job list is "<id> runner <args of isotopy/runner.ts after
+# the output file>" or "<id> anim <args of debug/isotopyAnim.ts after the
+# output base>". One job per line; its files come back as the artifact
+# "isotopy-<id>".
+#
+#   gh workflow run isotopy-jobs.yml --ref isotopy -f jobs='flow-258-2 runner flow 258 001010110 2 2'
+#
+# or, from a branch where the workflow cannot be dispatched yet, commit the
+# lines to .github/isotopy-jobs/jobs.txt on the isotopy branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      jobs:
+        description: 'Job lines, separated by ";"'
+        required: true
+  push:
+    branches: [isotopy]
+    paths: ['.github/isotopy-jobs/jobs.txt']
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.read.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        env:
+          INPUT_JOBS: ${{ inputs.jobs }}
+        run: |
+          if [ -n "$INPUT_JOBS" ]; then printf '%s\n' "$INPUT_JOBS" | tr ';' '\n' > lines.txt; else cp .github/isotopy-jobs/jobs.txt lines.txt; fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re
+          jobs = []
+          for line in open('lines.txt'):
+              line = line.strip()
+              if not line or line.startswith('#'):
+                  continue
+              parts = line.split()
+              if len(parts) < 3 or parts[1] not in ('runner', 'anim') or not all(re.fullmatch(r'[A-Za-z0-9_.,=-]+', p) for p in parts):
+                  raise SystemExit(f'bad job line: {line}')
+              jobs.append({'id': parts[0], 'kind': parts[1], 'args': ' '.join(parts[2:])})
+          print('matrix=' + json.dumps({'include': jobs}))
+          PY
+
+  run:
+    needs: list
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.list.outputs.matrix) }}
+    name: ${{ matrix.id }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - if: matrix.kind == 'anim'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends librsvg2-bin ffmpeg fonts-dejavu-core
+      - name: Run
+        working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=12000
+          JOB_ID: ${{ matrix.id }}
+          JOB_KIND: ${{ matrix.kind }}
+          JOB_ARGS: ${{ matrix.args }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          if [ "$JOB_KIND" = runner ]; then
+            node_modules/.bin/vite-node src/pages/metaExplorer/isotopy/runner.ts -- "$GITHUB_WORKSPACE/out/$JOB_ID.jsonl" $JOB_ARGS
+          else
+            node_modules/.bin/vite-node src/pages/metaExplorer/debug/isotopyAnim.ts -- "$GITHUB_WORKSPACE/out/$JOB_ID" $JOB_ARGS
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isotopy-${{ matrix.id }}
+          path: out/
+          if-no-files-found: warn
