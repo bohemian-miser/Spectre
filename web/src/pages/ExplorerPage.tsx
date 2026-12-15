@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_TRACE_PACE,
+  EXPLORER_START_STATE,
   FAMILIES,
   FAMILY_DISPLAY_NAMES,
   FIND_CEILINGS,
@@ -306,7 +307,7 @@ function InfiniteFoundStats(props: {
 
 export function ExplorerPage(props: ExplorerPageProps): JSX.Element {
   const route = props.route ?? EXPLORER_ROUTE;
-  const { state, dispatch } = useExplorerStore({ syncUrl: props.syncUrl ?? true, route });
+  const { state, dispatch } = useExplorerStore({ syncUrl: props.syncUrl ?? true, route, initialState: EXPLORER_START_STATE });
 
   const family = state.family;
   /**

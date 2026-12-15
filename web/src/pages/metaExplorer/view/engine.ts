@@ -193,6 +193,8 @@ export interface Instance {
 export const UNKNOWN = 128;
 /** A circuit is lifted or lowered, to be named, only through levels whose borders have at most this many crossings: their clusters are quick to build. */
 const NAME_BUDGET = 500;
+/** Most parts of a circuit walked across the sides at one level before it is named by the part it started from (`depokedLoopEnd`). */
+const WALK_PARTS = 10_000;
 /** Steps of walking given to one strand before the next has its turn. */
 const SLICE = 512;
 
@@ -347,12 +349,20 @@ export function circuitColour(id: Extract<StrandId, { closed: true }>): [number,
   return textColour(`${id.level}|${id.type}|${id.circuit}|${id.in}`);
 }
 
-/** A colour for a name: the same for the same name, different for most others. */
+/** Hues 30° apart, and lightnesses far enough apart to tell two of one hue apart: 36 colours, no two alike. */
+const HUES = 12, LIGHTS = [0.4, 0.53, 0.66] as const;
+
+/**
+ * A colour for a name: the same for the same name, one of `HUES` × `LIGHTS`
+ * picked by its hash. Two names share a colour one time in 36; any two
+ * colours that differ are told apart at a glance.
+ */
 export function textColour(text: string): [number, number, number] {
   let h = 2166136261;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   h ^= h >>> 15; h = Math.imul(h, 2246822519); h ^= h >>> 13;
-  const hue = ((h >>> 0) % 360) / 60, light = 0.46 + (((h >>> 9) & 7) / 7) * 0.14, sat = 0.78;
+  const k = (h >>> 0) % (HUES * LIGHTS.length);
+  const hue = ((k % HUES) * 360) / HUES / 60, light = LIGHTS[Math.floor(k / HUES)], sat = 0.8;
   const chroma = (1 - Math.abs(2 * light - 1)) * sat, x = chroma * (1 - Math.abs((hue % 2) - 1)), m = light - chroma / 2;
   const [r, g, b] = hue < 1 ? [chroma, x, 0] : hue < 2 ? [x, chroma, 0] : hue < 3 ? [0, chroma, x] : hue < 4 ? [0, x, chroma] : hue < 5 ? [x, 0, chroma] : [chroma, 0, x];
   return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
@@ -613,6 +623,7 @@ export class MetaEngine {
     this.depokedBorders = null;
     this.depokedFates = null;
     this.depokedNames.clear();
+    this.loopCrossings.clear();
     this.locals.clear();
     // the camera moves with the clusters drawn
     this.tiling.setGeometry(this.geometry());
@@ -919,6 +930,63 @@ export class MetaEngine {
   /** By `level|node|line`: the circuit a depoked line is on, or null if none is found within the climb. */
   private readonly depokedNames = new Map<string, string | null>();
 
+  /** By (level, type): a composed crossing of each loop of `follow` that reaches the border (a turn, a corner arc, a run the joins close). */
+  private readonly loopCrossings = new Map<string, Map<number, number>>();
+
+  /**
+   * Where loop `index` of a level-(level + 1) supertile in the Depoked mode
+   * (node written against the first chain) goes on. A turn, a corner arc or
+   * a run the joins close is made of composed lines that reach the border:
+   * the circuit they are on is walked across the sides, composed line by
+   * composed line, as `next` walks it. If it comes onto a depoked line of
+   * a supertile across, the climb goes on from there (`pos`); if it comes
+   * back round, it closes at this level and is named by the least of its
+   * parts' names, so every part has the one name. A circuit closed inside
+   * has its own name.
+   */
+  private depokedLoopEnd(level: number, parent: Node, index: number): { name: string } | { pos: Pos } {
+    const own = `${level + 1}|${nodeKey(parent)}|${index}`;
+    const start = this.loopCrossing(level, parent.type, index);
+    if (start === undefined) return { name: own };
+    const d = this.depokedLevels(), composed = d.composed(level);
+    const home = nodeKey(parent);
+    let node = parent, x = start, best = own;
+    for (let k = 0; k < WALK_PARTS; k++) {
+      // across the side of crossing x
+      const o = offsetsOf(composed[node.type].perEdge);
+      let j = 0;
+      while (x >= o[j + 1]) j++;
+      const nb = across(this.firstChain, level + 1, node, j);
+      if (!nb) return { name: own };
+      const z = offsetsOf(composed[nb.node.type].perEdge)[nb.edge] + composed[node.type].perEdge[j] - 1 - (x - o[j]);
+      const m = this.local(level, nb.node.type).depoked!.meets.get(z);
+      if (!m) return { name: own };
+      if (m.kind === 'line') {
+        const line = this.followLines(level, nb.node.type).strands[m.index];
+        return { pos: { level: level + 1, node: nb.node, a: line.ends!.p, b: line.ends!.q, u: 0.5 } };
+      }
+      // along the composed line from z to its other end
+      const y = d.above(level, nb.node.type).composed.mate[z];
+      if (nodeKey(nb.node) === home && y === start) return { name: best };
+      const name = `${level + 1}|${nodeKey(nb.node)}|${m.index}`;
+      if (name < best) best = name;
+      node = nb.node;
+      x = y;
+    }
+    return { name: own };
+  }
+
+  private loopCrossing(level: number, type: HexType, index: number): number | undefined {
+    const key = `${level}|${type}`;
+    let m = this.loopCrossings.get(key);
+    if (!m) {
+      m = new Map();
+      for (const [x, meet] of this.local(level, type).depoked!.meets) if (meet.kind !== 'line' && !m.has(meet.index)) m.set(meet.index, x);
+      this.loopCrossings.set(key, m);
+    }
+    return m.get(index);
+  }
+
   /**
    * A supertile in the Depoked mode, coloured by the depoked lines alone: a
    * line is climbed (`up`, a turn across to the line it joins) until it is
@@ -930,7 +998,6 @@ export class MetaEngine {
     const src = this.followSource();
     const node = this.toFirst(L + 1, p.node);
     const colours = new Uint8Array(4 * (mesh.strandCount + mesh.loopCount));
-    const loopName = (level: number, parent: Node, index: number): string => `${level + 1}|${nodeKey(parent)}|${index}`;
     const climb = (start: Pos, key: string): string | null => {
       const hit = this.depokedNames.get(key);
       if (hit !== undefined) return hit;
@@ -938,8 +1005,8 @@ export class MetaEngine {
       for (let k = 0; k <= CLIMB && at && name === null; k++) {
         const s = seat(src, at);
         if (s.loop) {
-          const t: Pos | null = src.turnUp?.(at.level, s.parent, s.index) ?? null;
-          if (t) at = t; else name = loopName(at.level, s.parent, s.index);
+          const r = this.depokedLoopEnd(at.level, s.parent, s.index);
+          if ('pos' in r) at = r.pos; else name = r.name;
         } else at = up(src, at);
       }
       this.depokedNames.set(key, name);
@@ -952,8 +1019,8 @@ export class MetaEngine {
     };
     lines.strands.forEach((l, i) => paint(i, climb({ level: L + 1, node, a: l.ends!.p, b: l.ends!.q, u: 0.5 }, `${L + 1}|${nodeKey(node)}|${l.ends!.p}`)));
     lines.loops.forEach((_, j) => {
-      const t = src.turnUp?.(L, node, j) ?? null;
-      paint(mesh.strandCount + j, t ? climb(t, `${t.level}|${nodeKey(t.node)}|${Math.min(t.a, t.b)}`) : loopName(L, node, j));
+      const r = this.depokedLoopEnd(L, node, j);
+      paint(mesh.strandCount + j, 'pos' in r ? climb(r.pos, `${r.pos.level}|${nodeKey(r.pos.node)}|${Math.min(r.pos.a, r.pos.b)}`) : r.name);
     });
     const f = fromXf(p), t = toXf(this.tiling.morph(L).sim, p);
     return { key: p.key, mesh: mesh.key, from: [f.re, f.im, f.tx, f.ty], to: [t.re, t.im, t.tx, t.ty], colours, open, unknown: 0 };
