@@ -408,6 +408,18 @@ export const DEFAULT_EXPLORER_STATE: ExplorerState = Object.freeze({
 });
 
 /**
+ * What the Explorer opens with when its address names no state: the
+ * hexagon tiling drawn as Spectres. Links are still read and written
+ * against {@link DEFAULT_EXPLORER_STATE}, so a link means what it meant.
+ */
+export const EXPLORER_START_STATE: ExplorerState = Object.freeze({
+  ...DEFAULT_EXPLORER_STATE,
+  family: 'hex' as TileFamilyId,
+  matching: Object.freeze(leafOrder('hex').map(() => 0)) as readonly number[],
+  shape: 'spectre' as const,
+});
+
+/**
  * Base state for a link into the Explorer built by another page: the
  * page-load default with {@link LINK_FLAGS}. Spread this, not
  * {@link DEFAULT_EXPLORER_STATE}, when building such a link.
